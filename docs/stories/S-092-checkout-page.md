@@ -132,7 +132,7 @@ $ bash scripts/check.sh
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P1** `CheckoutClient.tsx:89` (card) and `:118` (bank) — `setSubmitting(false)` fires before `await refreshCart()` in the error branches; the button re-enables during the network round-trip, allowing a second concurrent submit. Fix: move `setSubmitting(false)` to after `refreshCart()` resolves. (full-review 2026-11-29)
 
 ## After this merges
 

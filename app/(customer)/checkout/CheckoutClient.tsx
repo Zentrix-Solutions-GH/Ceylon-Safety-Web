@@ -86,7 +86,6 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
 
     if (paymentMethod === "card") {
       const result = await createCheckoutAction(input);
-      setSubmitting(false);
 
       if (!result.ok) {
         const code = result.code as string;
@@ -104,18 +103,20 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
         } else if (code === "payment_unavailable") {
           setError("payment_unavailable");
         } else if (code === "not_authenticated" || code === "not_allowed") {
+          setSubmitting(false);
           router.push("/sign-in?next=/checkout");
           return;
         } else {
           setError("generic");
         }
+        setSubmitting(false);
         return;
       }
 
+      setSubmitting(false);
       if (result.data) setPayhereFields(result.data.payhereFields);
     } else {
       const result = await createBankOrderAction(input);
-      setSubmitting(false);
 
       if (!result.ok) {
         const code = result.code as string;
@@ -125,14 +126,17 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
         } else if (code === "rate_limited") {
           setError("rate_limited");
         } else if (code === "not_authenticated" || code === "not_allowed") {
+          setSubmitting(false);
           router.push("/sign-in?next=/checkout");
           return;
         } else {
           setError("generic");
         }
+        setSubmitting(false);
         return;
       }
 
+      setSubmitting(false);
       if (result.data) router.push(`/checkout/pending?order=${result.data.orderId}`);
     }
   }

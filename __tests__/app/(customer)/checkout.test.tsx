@@ -117,6 +117,17 @@ function renderCheckout(overrides?: Partial<React.ComponentProps<typeof Checkout
   return render(React.createElement(CheckoutClient, { ...defaults, ...overrides }));
 }
 
+describe("CheckoutClient — AC3: BillingForm pre-fill", () => {
+  it("pre-fills fields from the prefill prop", () => {
+    renderCheckout();
+    expect((screen.getByDisplayValue("Kasun") as HTMLInputElement).value).toBe("Kasun");
+    expect((screen.getByDisplayValue("Silva") as HTMLInputElement).value).toBe("Silva");
+    expect((screen.getByDisplayValue("0771234567") as HTMLInputElement).value).toBe("0771234567");
+    expect((screen.getByDisplayValue("123 Main St") as HTMLInputElement).value).toBe("123 Main St");
+    expect((screen.getByDisplayValue("Colombo") as HTMLInputElement).value).toBe("Colombo");
+  });
+});
+
 describe("CheckoutClient — AC4: payment method picker", () => {
   it("defaults to card payment method", () => {
     renderCheckout();
