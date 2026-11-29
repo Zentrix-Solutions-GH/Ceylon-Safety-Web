@@ -66,9 +66,16 @@ export async function checkExportRateLimit(adminId: string): Promise<ExportRateL
     if (count === 1) {
       try {
         await redis.expire(key, retryAfterSeconds);
-      } catch {
-        // Best-effort: if expire fails the counter has no TTL this day.
-        // The next day's first call creates a fresh key so it self-heals.
+      } catch (expireErr) {
+        // Best-effort: if expire fails the counter has no TTL and is never
+        // evicted. The admin will be permanently blocked (count keeps climbing
+        // across days) until the key is manually deleted:
+        //   DEL export:orders:<adminId>
+        console.error(
+          "[csv-rate-limit] expire failed — key has no TTL, manual recovery needed:",
+          `export:orders:${adminId}`,
+          (expireErr as Error).message,
+        );
       }
     }
   } catch {

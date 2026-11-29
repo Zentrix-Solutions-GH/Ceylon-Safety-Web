@@ -163,6 +163,10 @@ All previous findings resolved. No new findings.
 - **P2** `route.ts:175` — `actorName: user.id` passed bare UUID. Now uses `role:uuid` prefix. ✓ Fixed
 - **P2** `csv-rate-limit.ts:30` — `_mem` Map missing per-process warning. Added comment. ✓ Fixed
 
+## Review notes
+
+- **P1** `lib/admin/export/csv-rate-limit.ts:71` — Comment "self-heals" is factually wrong: a failed `expire` leaves the Redis key with no TTL and never evicts it; the admin is permanently blocked after 3 lifetime exports until the key is manually deleted. Fix: correct the comment; optionally log on expire failure with the key name. (full-review 2026-11-29)
+
 ## After this merges
 
 - S-103 (admin orders list) can add the "Export CSV" button
