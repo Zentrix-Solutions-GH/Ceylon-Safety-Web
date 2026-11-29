@@ -510,7 +510,7 @@ const en = {
   "admin.orders.filter.date_from": "From",
   "admin.orders.filter.date_to": "To",
   "admin.orders.filter.search_label": "Search",
-  "admin.orders.filter.search_placeholder": "Order number…",
+  "admin.orders.filter.search_placeholder": "Order #, buyer name or email…",
   "admin.orders.filter.apply": "Apply",
   "admin.orders.empty": "No orders match these filters.",
   "admin.orders.load_error": "Could not load orders. Please try again.",

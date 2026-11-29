@@ -226,6 +226,22 @@ describe("AC5: row click", () => {
     await userEvent.click(row);
     expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("/admin/orders/ord-001"));
   });
+
+  it("pressing Enter on a row pushes to /admin/orders/[id]", async () => {
+    await renderPage();
+    const row = screen.getByRole("row", { name: /CS-00001/i });
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("/admin/orders/ord-001"));
+  });
+
+  it("pressing Space on a row pushes to /admin/orders/[id]", async () => {
+    await renderPage();
+    const row = screen.getByRole("row", { name: /CS-00001/i });
+    row.focus();
+    await userEvent.keyboard(" ");
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("/admin/orders/ord-001"));
+  });
 });
 
 // ─── AC1: pagination ─────────────────────────────────────────────────────────
