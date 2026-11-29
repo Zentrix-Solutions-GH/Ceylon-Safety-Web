@@ -21,7 +21,7 @@ The admin orders list at `/admin/orders`: filter, find and open an order. Read-o
 
 ## Acceptance criteria
 
-- [x] AC1: `/admin/orders` lists orders with columns: order number, date and time (Sri Lanka), buyer name, ~~items count~~ (scope cut), total (LKR two decimals via the shared helper), payment method, status. 20 per page (backend PAGE_SIZE), page numbers, filters kept in the address.
+- [ ] AC1: `/admin/orders` lists orders with columns: order number, date and time (Sri Lanka), buyer name, ~~items count~~ (scope cut — see Out of scope), total (LKR two decimals via the shared helper), payment method, status. 20 per page (backend PAGE_SIZE), page numbers, filters kept in the address.
 - [x] AC2: Filters: status (including a "needs review" filter), payment method, date range. Search by order number.
 - [x] AC3: Requires `orders.read`; a person without it sees the normal "not found" page. The menu item shows only with the permission.
 - [x] AC4: Empty result: "No orders match these filters."
@@ -104,7 +104,11 @@ $ npx vitest run __tests__/admin/orders-list.test.tsx
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P0** `app/admin/orders/OrdersListClient.tsx:177–178` — Date range filter silently fails: `<input type="date">` emits `YYYY-MM-DD` but backend `OrdersListFilterSchema` uses `z.string().datetime({ offset: true })`, causing `validation_failed` → blank list with no error. Fix: append `T00:00:00+05:30` / `T23:59:59+05:30` before passing to action, or coordinate with backend to widen schema. (full-review 2026-11-25)
+- **P1** `app/admin/orders/page.tsx:40–47` — Non-`not_allowed` errors render identically to "no results". Add a minimal error state. (full-review 2026-11-25)
+- **P1** `__tests__/admin/orders-list.test.tsx:97` — Timezone assertion only checks year presence. Assert that `2026-11-01T10:30:00Z` renders with `16:00` (UTC+5:30). (full-review 2026-11-25)
+- **P1** `__tests__/admin/orders-list.test.tsx` (missing) — No test that filter form submit calls `router.push` with correct query string. (full-review 2026-11-25)
+- **P1** `__tests__/admin/orders-list.test.tsx:189` — EC2 null buyerName untested; type may allow `null`. (full-review 2026-11-25)
 
 ## After this merges, a user can:
 

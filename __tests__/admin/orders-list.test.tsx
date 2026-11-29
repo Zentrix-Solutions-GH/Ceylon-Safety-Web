@@ -244,6 +244,29 @@ describe("AC5: row click", () => {
   });
 });
 
+// ─── AC2: date filter display ────────────────────────────────────────────────
+
+describe("AC2: date filter display — ISO timestamp in URL shows as YYYY-MM-DD", () => {
+  it("strips ISO offset timestamp to YYYY-MM-DD for date-from input", async () => {
+    // Simulate URL containing dateFrom as ISO 8601 with offset
+    mockSearchParams.set("dateFrom", "2026-11-01T00:00:00+05:30");
+    mockGetOrdersList.mockResolvedValue(makeResult());
+    await renderPage({ dateFrom: "2026-11-01T00:00:00+05:30" });
+    const input = screen.getByLabelText(/from/i) as HTMLInputElement;
+    expect(input.defaultValue).toBe("2026-11-01");
+    mockSearchParams.delete("dateFrom");
+  });
+
+  it("strips ISO offset timestamp to YYYY-MM-DD for date-to input", async () => {
+    mockSearchParams.set("dateTo", "2026-11-30T23:59:59+05:30");
+    mockGetOrdersList.mockResolvedValue(makeResult());
+    await renderPage({ dateTo: "2026-11-30T23:59:59+05:30" });
+    const input = screen.getByLabelText(/to/i) as HTMLInputElement;
+    expect(input.defaultValue).toBe("2026-11-30");
+    mockSearchParams.delete("dateTo");
+  });
+});
+
 // ─── AC1: pagination ─────────────────────────────────────────────────────────
 
 describe("AC1: pagination", () => {

@@ -154,8 +154,9 @@ export default function OrdersListClient({
   const currentMethod = searchParams.get("paymentMethod") ?? "";
   const currentNeedsReview = searchParams.get("needsReview") === "true";
   const currentSearch = searchParams.get("search") ?? "";
-  const currentFrom = searchParams.get("dateFrom") ?? "";
-  const currentTo = searchParams.get("dateTo") ?? "";
+  // URL holds ISO timestamp (e.g. 2026-11-01T00:00:00+05:30); slice to YYYY-MM-DD for <input type="date">
+  const currentFrom = (searchParams.get("dateFrom") ?? "").substring(0, 10);
+  const currentTo = (searchParams.get("dateTo") ?? "").substring(0, 10);
 
   return (
     <div>
