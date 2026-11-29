@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { t } from "@/messages/en";
 import OrderSummary from "@/components/checkout/OrderSummary";
@@ -40,6 +40,8 @@ type CheckoutError =
 
 export default function CheckoutClient({ initialCart, email, prefill }: Props) {
   const router = useRouter();
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const [cart, setCart] = useState(initialCart);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
@@ -62,9 +64,9 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
   async function refreshCart() {
     try {
       const res = await fetch("/api/cart/calculate", { method: "POST" });
-      if (res.ok) {
+      if (res.ok && mountedRef.current) {
         const updated = (await res.json()) as CartCalculateResponse;
-        setCart(updated);
+        if (mountedRef.current) setCart(updated);
       }
     } catch {
       // best-effort; stale cart shown until next reload
@@ -110,7 +112,7 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
         return;
       }
 
-      setPayhereFields(result.data!.payhereFields);
+      if (result.data) setPayhereFields(result.data.payhereFields);
     } else {
       const result = await createBankOrderAction(input);
       setSubmitting(false);
@@ -131,7 +133,7 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
         return;
       }
 
-      router.push(`/checkout/pending?order=${result.data!.orderId}`);
+      if (result.data) router.push(`/checkout/pending?order=${result.data.orderId}`);
     }
   }
 
@@ -168,11 +170,12 @@ export default function CheckoutClient({ initialCart, email, prefill }: Props) {
       {error === "pending_order_exists" && (
         <div role="alert">
           <p>{t("checkout.pending_order.message")}</p>
-          <button type="button" onClick={async () => { setError(null); await handleSubmit(); }}>
+          <button type="button" disabled={submitting} onClick={async () => { setError(null); await handleSubmit(); }}>
             {t("checkout.pending_order.continue")}
           </button>
           <button
             type="button"
+            disabled={submitting}
             onClick={async () => {
               setError(null);
               await handleSubmit();
