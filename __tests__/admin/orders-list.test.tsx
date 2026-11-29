@@ -286,4 +286,49 @@ describe("AC1: pagination", () => {
     await renderPage();
     expect(screen.queryByRole("navigation", { name: /pagination/i })).not.toBeInTheDocument();
   });
+
+  it("clicking page 2 appends page=2 without dropping existing filter params", async () => {
+    mockSearchParams.set("status", "paid");
+    const items = Array.from({ length: 20 }, (_, i) =>
+      makeItem({ orderId: `ord-${i}`, orderNumber: `CS-${String(i).padStart(5, "0")}` }),
+    );
+    mockGetOrdersList.mockResolvedValue(makeResult(items, 45, 1));
+    await renderPage({ status: "paid" });
+    const page2 = screen.getByRole("button", { name: "2" });
+    await userEvent.click(page2);
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("page=2"));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("status=paid"));
+    mockSearchParams.delete("status");
+  });
+});
+
+// ─── URL merge logic ──────────────────────────────────────────────────────────
+
+describe("URL merge logic — existing params preserved on filter change", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetOrdersList.mockResolvedValue(makeResult());
+  });
+
+  it("changing status keeps existing search param in URL", async () => {
+    mockSearchParams.set("search", "kasun");
+    await renderPage({ search: "kasun" });
+    const select = screen.getByRole("combobox", { name: /status/i });
+    await userEvent.selectOptions(select, "paid");
+    await userEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("search=kasun"));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining("status=paid"));
+    mockSearchParams.delete("search");
+  });
+
+  it("filter submit resets page to 1 (removes page param)", async () => {
+    mockSearchParams.set("page", "3");
+    await renderPage({ page: "3" });
+    const select = screen.getByRole("combobox", { name: /status/i });
+    await userEvent.selectOptions(select, "paid");
+    await userEvent.click(screen.getByRole("button", { name: /apply/i }));
+    const calledUrl = mockPush.mock.calls[0][0] as string;
+    expect(calledUrl).not.toContain("page=");
+    mockSearchParams.delete("page");
+  });
 });
