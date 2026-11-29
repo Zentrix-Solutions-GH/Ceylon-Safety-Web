@@ -72,8 +72,9 @@ export async function checkExportRateLimit(adminId: string): Promise<ExportRateL
         // across days) until the key is manually deleted:
         //   DEL export:orders:<adminId>
         console.error(
-          "[csv-rate-limit] expire failed — key has no TTL, manual recovery needed:",
-          `export:orders:${adminId}`,
+          "[csv-rate-limit] expire failed — key has no TTL, manual recovery needed " +
+          "(SCAN 0 MATCH export:orders:* to find; DEL to clear):",
+          `...${adminId.slice(-8)}`,
           (expireErr as Error).message,
         );
       }
