@@ -156,7 +156,9 @@ $ bash scripts/check.sh
 
 ## Review notes
 
-- **P1** `CheckoutClient.tsx:89` (card) and `:118` (bank) — `setSubmitting(false)` fires before `await refreshCart()` in the error branches; the button re-enables during the network round-trip, allowing a second concurrent submit. Fix: move `setSubmitting(false)` to after `refreshCart()` resolves. (full-review 2026-11-29)
+- **P1** `CheckoutClient.tsx:89` (card) and `:118` (bank) — `setSubmitting(false)` fires before `await refreshCart()` in the error branches; the button re-enables during the network round-trip, allowing a second concurrent submit. Fix: move `setSubmitting(false)` to after `refreshCart()` resolves. (full-review 2026-11-29) **→ resolved 2026-11-30**
+- **P0** `docs/stories/S-092-checkout-page.md ## Evidence` — empty; real `check.sh` output required per CLAUDE.md Definition of Done. (second reviewer 2026-11-30) **→ resolved 2026-11-30**
+- **P1** `app/(customer)/checkout/pending/page.tsx` — no unit tests for UUID guard or fallback render. (second reviewer 2026-11-30) **→ resolved 2026-11-30**
 
 ## After this merges
 
