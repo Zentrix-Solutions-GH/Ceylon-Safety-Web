@@ -27,6 +27,8 @@ function getRedis(): Redis | null {
   return _redis;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // ─── Staff IDs cache (non-SA staff: excludes customers; 5-min TTL) ───────────
 
 let _staffIdCache: { ids: string[]; expiresAt: number } | null = null;
@@ -49,8 +51,6 @@ async function getStaffIds(): Promise<string[]> {
 }
 
 // ─── Super Admin IDs cache (5-min, same pattern as today.ts) ─────────────────
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
 
 async function getSuperAdminIds(): Promise<string[]> {
