@@ -391,6 +391,18 @@ export async function adminRegenerateInvoice(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
+
+  // Guard: invoice can only be regenerated for a paid order that already has an invoice row.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: order, error: orderError } = await (sb as any)
+    .from("orders")
+    .select("status")
+    .eq("id", idParsed.data)
+    .single();
+
+  if (orderError || !order) return { ok: false, code: "not_found" };
+  if ((order as Record<string, unknown>)["status"] !== "paid") return { ok: false, code: "not_found" };
+
   const result = await regenerateInvoicePdf(idParsed.data, sb);
 
   if (!result.ok) return { ok: false, code: "unknown" };
@@ -444,16 +456,24 @@ export async function revokeDownload(
     return { ok: false, code: "not_found" };
   }
   if (e["revoked_at"] != null) return { ok: false, code: "validation_failed", reason: "already_done" };
+  // Note: downloads_used is also checked in the UPDATE predicate below to close the race window
+  // between this SELECT and the UPDATE (a concurrent download could increment the counter).
   if (Number(e["downloads_used"]) > 0) return { ok: false, code: "not_allowed" };
 
+  // The UPDATE predicate includes both is("revoked_at", null) and eq("downloads_used", 0)
+  // so a concurrent download or revoke between the SELECT and this UPDATE is safely rejected.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: updateError } = await (sb as any)
+  const { error: updateError, count } = await (sb as any)
     .from("entitlements")
     .update({ revoked_at: new Date().toISOString(), revoke_reason: reasonParsed.data })
     .eq("id", entParsed.data)
-    .is("revoked_at", null);
+    .is("revoked_at", null)
+    .eq("downloads_used", 0)
+    .select();
 
   if (updateError) return { ok: false, code: "unknown" };
+  // Zero rows updated means a concurrent download or revoke won the race.
+  if (count === 0) return { ok: false, code: "not_allowed" };
 
   await writeAuditRow({
     action: "order.revoke_download",

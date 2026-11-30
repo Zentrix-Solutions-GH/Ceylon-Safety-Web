@@ -94,7 +94,13 @@ describe("adminRegenerateInvoice", () => {
 
   it("returns unknown when regenerateInvoice PDF fails", async () => {
     mockAuth();
-    makeSbChain();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: false });
     const result = await adminRegenerateInvoice(ORDER_ID);
     expect(result).toEqual({ ok: false, code: "unknown" });
@@ -102,7 +108,13 @@ describe("adminRegenerateInvoice", () => {
 
   it("returns ok:true and writes audit row on success", async () => {
     mockAuth();
-    makeSbChain();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: true });
     const result = await adminRegenerateInvoice(ORDER_ID);
     expect(result).toEqual({ ok: true });
@@ -111,10 +123,42 @@ describe("adminRegenerateInvoice", () => {
     );
   });
 
+  it("returns not_found when order does not exist", async () => {
+    mockAuth();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: { message: "not found" } }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    const result = await adminRegenerateInvoice(ORDER_ID);
+    expect(result).toEqual({ ok: false, code: "not_found" });
+  });
+
+  it("returns not_found when order is not paid", async () => {
+    mockAuth();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "pending" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    const result = await adminRegenerateInvoice(ORDER_ID);
+    expect(result).toEqual({ ok: false, code: "not_found" });
+  });
+
   // P1: role check — Admin (orders.read) should also be allowed
   it("returns ok:true when called by Admin role (orders.read permission)", async () => {
     mockAuth(true, "admin");
-    makeSbChain();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: true });
     const result = await adminRegenerateInvoice(ORDER_ID);
     expect(result).toEqual({ ok: true });
@@ -226,49 +270,54 @@ describe("revokeDownload", () => {
 
   it("returns ok:true on successful revoke", async () => {
     mockAuth();
-    const selectSingle = vi.fn().mockResolvedValue({
-      data: {
-        id: ENT_ID,
-        downloads_used: 0,
-        revoked_at: null,
-        order_item_id: "oi-01",
-        order_items: [{ order_id: ORDER_ID }],
-      },
-      error: null,
-    });
+    // select() is called twice: once on the READ chain (.select(fields).eq().single())
+    // and once to terminate the UPDATE chain (.update().eq().is().eq().select() → {count}).
+    // mockReturnThis on first call lets the read chain chain .eq(); resolvedValue on second call ends the update.
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: null, count: 1 });
     const fluent = {
       from: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      is: vi.fn().mockResolvedValue({ error: null }),
-      single: selectSingle,
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
     };
     vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
     expect(result).toEqual({ ok: true });
   });
 
-  // P1: DB update failure (race on the is-null check)
-  it("returns unknown when the DB update fails", async () => {
+  // Race: concurrent download increments downloads_used between SELECT and UPDATE → count=0
+  it("returns not_allowed when concurrent download wins the race (count=0)", async () => {
     mockAuth();
-    const selectSingle = vi.fn().mockResolvedValue({
-      data: {
-        id: ENT_ID,
-        downloads_used: 0,
-        revoked_at: null,
-        order_item_id: "oi-01",
-        order_items: [{ order_id: ORDER_ID }],
-      },
-      error: null,
-    });
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: null, count: 0 });
     const fluent = {
       from: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      is: vi.fn().mockResolvedValue({ error: { message: "db error" } }),
-      single: selectSingle,
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
+    expect(result).toEqual({ ok: false, code: "not_allowed" });
+  });
+
+  // P1: DB update failure
+  it("returns unknown when the DB update fails", async () => {
+    mockAuth();
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: { message: "db error" }, count: null });
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
     };
     vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
@@ -278,23 +327,15 @@ describe("revokeDownload", () => {
   // P1: role check — Admin (orders.read) should also be allowed
   it("returns ok:true when called by Admin role (orders.read permission)", async () => {
     mockAuth(true, "admin");
-    const selectSingle = vi.fn().mockResolvedValue({
-      data: {
-        id: ENT_ID,
-        downloads_used: 0,
-        revoked_at: null,
-        order_item_id: "oi-01",
-        order_items: [{ order_id: ORDER_ID }],
-      },
-      error: null,
-    });
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: null, count: 1 });
     const fluent = {
       from: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      is: vi.fn().mockResolvedValue({ error: null }),
-      single: selectSingle,
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
     };
     vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
