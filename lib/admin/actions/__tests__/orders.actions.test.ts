@@ -55,24 +55,6 @@ function mockAuth(ok = true, role: "super_admin" | "admin" = "super_admin") {
   }
 }
 
-function makeSbChain(overrides: Record<string, unknown> = {}) {
-  const chain: Record<string, unknown> = {
-    data: null,
-    error: null,
-    ...overrides,
-  };
-  const fluent = {
-    from: vi.fn().mockReturnThis(),
-    select: vi.fn().mockReturnThis(),
-    update: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    is: vi.fn().mockReturnThis(),
-    inner: vi.fn().mockReturnThis(),
-    single: vi.fn().mockResolvedValue(chain),
-  };
-  vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
-  return fluent;
-}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -363,9 +345,9 @@ describe("checkPaymentStatus", () => {
     expect(result).toEqual({ ok: false, code: "not_allowed" });
   });
 
-  it("returns unknown (stub — PayHere retrieval API not yet confirmed)", async () => {
+  it("returns not_implemented (stub — PayHere retrieval API not yet confirmed)", async () => {
     mockAuth();
     const result = await checkPaymentStatus(ORDER_ID);
-    expect(result).toEqual({ ok: false, code: "unknown" });
+    expect(result).toEqual({ ok: false, code: "not_implemented" });
   });
 });

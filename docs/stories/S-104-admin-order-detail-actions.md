@@ -106,7 +106,9 @@ New tests: lib/admin/actions/__tests__/orders.actions.test.ts — 23 tests, all 
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P0** `lib/admin/actions/orders.ts:466-476` — `revokeDownload` race guard dead code: `.select()` without `{ count: "exact" }` returns `count: null`; the `count === 0` check never fires, leaving the race window open. Fix: `.select("*", { count: "exact" })` or destructure `data` and check `data.length === 0`. (full-review 2026-11-30)
+- **P1** `lib/admin/actions/orders.ts:18` — `PERMISSION = "orders.read"` used for mutating actions (regenerate invoice, revoke download). Needs owner call: should mutating actions require a write-level permission, or is `orders.read` correct here? (full-review 2026-11-30)
+- **P1** `lib/admin/actions/__tests__/orders.actions.test.ts:~170,~300` — Admin-role tests assert `ok: true` but story Assumption M16 says "Super Admin only until `orders.manage` added". Confirm intended gate and align tests. (full-review 2026-11-30)
 
 ## After this merges, a user can:
 

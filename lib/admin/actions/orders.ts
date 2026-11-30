@@ -392,7 +392,7 @@ export async function adminRegenerateInvoice(
 
   const sb = await createSupabaseServiceRoleClient();
 
-  // Guard: invoice can only be regenerated for a paid order that already has an invoice row.
+  // Guard: invoice can only be regenerated for a paid order.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: order, error: orderError } = await (sb as any)
     .from("orders")
@@ -462,6 +462,7 @@ export async function revokeDownload(
 
   // The UPDATE predicate includes both is("revoked_at", null) and eq("downloads_used", 0)
   // so a concurrent download or revoke between the SELECT and this UPDATE is safely rejected.
+  // { count: "exact" } is required — without it Supabase returns count: null, not 0.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error: updateError, count } = await (sb as any)
     .from("entitlements")
@@ -469,7 +470,7 @@ export async function revokeDownload(
     .eq("id", entParsed.data)
     .is("revoked_at", null)
     .eq("downloads_used", 0)
-    .select();
+    .select("*", { count: "exact" });
 
   if (updateError) return { ok: false, code: "unknown" };
   // Zero rows updated means a concurrent download or revoke won the race.
@@ -501,8 +502,9 @@ export async function checkPaymentStatus(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   // TODO: implement once PayHere retrieval API endpoint and credentials are confirmed
-  // (commerce design section 19, fact 8). Until then the button should not be shown.
-  return { ok: false, code: "unknown" };
+  // (commerce design section 19, fact 8). The UI should hide this button until implemented.
+  // "not_implemented" lets callers distinguish this stub from a real server error.
+  return { ok: false, code: "not_implemented" };
 }
 
 // ── grantOrderAccess (AC6 + EC2) ──────────────────────────────────────────────
