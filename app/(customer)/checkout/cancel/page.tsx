@@ -17,7 +17,7 @@ export default async function CancelPage({ searchParams }: Props) {
 
   if (!result.ok) {
     if (result.code === "not_allowed") {
-      redirect(`/sign-in?next=/checkout/cancel?order=${encodeURIComponent(orderId)}`);
+      redirect(`/sign-in?next=${encodeURIComponent(`/checkout/cancel?order=${orderId}`)}`);
     }
     notFound();
   }

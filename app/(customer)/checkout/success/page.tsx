@@ -17,7 +17,7 @@ export default async function SuccessPage({ searchParams }: Props) {
 
   if (!result.ok) {
     if (result.code === "not_allowed") {
-      redirect(`/sign-in?next=/checkout/success?order=${encodeURIComponent(orderId)}`);
+      redirect(`/sign-in?next=${encodeURIComponent(`/checkout/success?order=${orderId}`)}`);
     }
     notFound();
   }

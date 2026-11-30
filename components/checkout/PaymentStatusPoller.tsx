@@ -48,12 +48,6 @@ export default function PaymentStatusPoller({
     async function poll() {
       if (stopped.current) return;
 
-      if (Date.now() - startTime.current >= TIMEOUT_MS) {
-        stopped.current = true;
-        onTimeoutRef.current();
-        return;
-      }
-
       try {
         const res = await fetch(`/api/orders/${orderId}/status`);
 
@@ -78,6 +72,13 @@ export default function PaymentStatusPoller({
         }
       } catch {
         // network error — keep polling until timeout
+      }
+
+      // Check timeout after fetch so a payment confirmed at the deadline is not missed
+      if (Date.now() - startTime.current >= TIMEOUT_MS) {
+        stopped.current = true;
+        onTimeoutRef.current();
+        return;
       }
 
       scheduleNext();

@@ -76,8 +76,11 @@ describe("CancelPage — AC6: auth guard", () => {
       }
     }
 
-    expect(redirectUrl).toContain("/sign-in");
-    expect(redirectUrl).toContain("order-uuid-1");
+    // next= must encode the whole /checkout/cancel?order=… so order= stays inside next
+    const url = new URL(redirectUrl, "http://x");
+    expect(url.pathname).toBe("/sign-in");
+    const next = url.searchParams.get("next");
+    expect(next).toBe("/checkout/cancel?order=order-uuid-1");
   });
 
   it("returns 404 for non-owner", async () => {
@@ -182,6 +185,57 @@ describe("CancelPage — EC2: terminal order", () => {
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.cancel.expired.heading")).toBeTruthy();
+  });
+});
+
+// AC6: retry link href is /checkout (reuses pending order per commerce design §4.2)
+describe("CancelPage — AC6: retry link href", () => {
+  it("retry link points to /checkout", async () => {
+    mockGetMyOrder.mockResolvedValue({ ok: true, data: PENDING_ORDER });
+
+    const jsx = await CancelPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    render(jsx as React.ReactElement);
+
+    const retryLink = screen.getByRole("link", { name: "checkout.cancel.retry_btn" });
+    expect((retryLink as HTMLAnchorElement).getAttribute("href")).toBe("/checkout");
+  });
+});
+
+// Cancelled confirmation UI state
+describe("CancelPage — cancelled confirmation", () => {
+  it("shows cancelled heading and My Purchases link after successful cancel", async () => {
+    mockGetMyOrder.mockResolvedValue({ ok: true, data: PENDING_ORDER });
+    mockCancelPendingOrderAction.mockResolvedValue({ ok: true });
+
+    const jsx = await CancelPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    render(jsx as React.ReactElement);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "checkout.cancel.cancel_btn" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("checkout.cancel.cancelled.heading")).toBeTruthy();
+      expect(screen.getByText("checkout.cancel.cancelled.body")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "checkout.cancel.purchases_link" })).toBeTruthy();
+    });
+  });
+});
+
+// Generic error path
+describe("CancelPage — generic error", () => {
+  it("shows generic error message for an unknown cancel error code", async () => {
+    mockGetMyOrder.mockResolvedValue({ ok: true, data: PENDING_ORDER });
+    mockCancelPendingOrderAction.mockResolvedValue({ ok: false, code: "unexpected_error" });
+
+    const jsx = await CancelPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    render(jsx as React.ReactElement);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "checkout.cancel.cancel_btn" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("checkout.cancel.error.generic")).toBeTruthy();
+    });
   });
 });
 

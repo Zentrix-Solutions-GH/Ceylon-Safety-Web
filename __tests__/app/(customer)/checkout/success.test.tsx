@@ -70,8 +70,11 @@ describe("SuccessPage — AC1: auth guard", () => {
       }
     }
 
-    expect(redirectUrl).toContain("/sign-in");
-    expect(redirectUrl).toContain("order-uuid-1");
+    // next= must encode the whole /checkout/success?order=… so order= stays inside next
+    const url = new URL(redirectUrl, "http://x");
+    expect(url.pathname).toBe("/sign-in");
+    const next = url.searchParams.get("next");
+    expect(next).toBe("/checkout/success?order=order-uuid-1");
   });
 
   it("returns 404 when the user is not the order owner", async () => {
@@ -151,6 +154,16 @@ describe("SuccessPage — EC4: cancelled order", () => {
 describe("SuccessPage — EC2: failed/expired order", () => {
   it("shows failed message for a failed order", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: FAILED_ORDER });
+
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    render(jsx as React.ReactElement);
+
+    expect(screen.getByText("checkout.success.failed.heading")).toBeTruthy();
+  });
+
+  it("shows failed message for a refunded order", async () => {
+    const REFUNDED_ORDER = { ...PAID_ORDER, status: "refunded" as const };
+    mockGetMyOrder.mockResolvedValue({ ok: true, data: REFUNDED_ORDER });
 
     const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
     render(jsx as React.ReactElement);
