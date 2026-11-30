@@ -2,7 +2,7 @@
 import "server-only";
 
 import { z } from "zod";
-import { requireStaff } from "@/lib/auth/server";
+import { requireStaff, requireSuperAdmin } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { resendReceiptForOrder } from "@/lib/orders/resend-receipt";
@@ -387,7 +387,8 @@ export async function adminRegenerateInvoice(
   const idParsed = UUID_SCHEMA.safeParse(orderId);
   if (!idParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
@@ -403,7 +404,12 @@ export async function adminRegenerateInvoice(
   if (orderError || !order) return { ok: false, code: "not_found" };
   if ((order as Record<string, unknown>)["status"] !== "paid") return { ok: false, code: "not_found" };
 
-  const result = await regenerateInvoicePdf(idParsed.data, sb);
+  let result: { ok: boolean };
+  try {
+    result = await regenerateInvoicePdf(idParsed.data, sb);
+  } catch {
+    return { ok: false, code: "unknown" };
+  }
 
   if (!result.ok) return { ok: false, code: "unknown" };
 
@@ -432,7 +438,8 @@ export async function revokeDownload(
   const reasonParsed = REASON_SCHEMA.safeParse(reason);
   if (!reasonParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
@@ -482,7 +489,7 @@ export async function revokeDownload(
     entityType: "order",
     entityId: idParsed.data,
     after: { entitlementId: entParsed.data, reason: reasonParsed.data },
-    summary: `Admin revoked entitlement ${entParsed.data}. Reason: ${reasonParsed.data}`,
+    summary: "Admin revoked entitlement (reason in after field)",
   });
 
   return { ok: true };
@@ -494,7 +501,7 @@ export async function revokeDownload(
 
 export async function checkPaymentStatus(
   orderId: string,
-): Promise<ActionResult<void>> {
+): Promise<ActionResult<{ status: string }>> {
   const idParsed = UUID_SCHEMA.safeParse(orderId);
   if (!idParsed.success) return { ok: false, code: "validation_error" };
 

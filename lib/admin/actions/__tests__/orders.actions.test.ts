@@ -11,12 +11,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(),
   createSupabaseServiceRoleClient: vi.fn(),
 }));
-vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
+vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn(), requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/invoices/create", () => ({ regenerateInvoice: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
-import { requireStaff } from "@/lib/auth/server";
+import { requireStaff, requireSuperAdmin } from "@/lib/auth/server";
 import { regenerateInvoice as regenerateInvoicePdf } from "@/lib/invoices/create";
 import { writeAuditRow } from "@/lib/audit/index";
 import {
@@ -33,24 +33,17 @@ const SUPER_ADMIN = {
   hasAuthenticatorLevel: true,
 };
 
-const ADMIN = {
-  id: "staff-admin-01",
-  email: "admin@example.com",
-  claimedRole: "admin" as const,
-  hasTotpEnrolled: true,
-  hasAuthenticatorLevel: true,
-};
-
 // Synthetic v4-shaped UUIDs used as stable test fixtures.
 const ORDER_ID = "00000000-0000-4000-8000-000000000001";
 const ENT_ID = "00000000-0000-4000-8000-000000000002";
 const INVALID_ID = "not-a-uuid";
 
-function mockAuth(ok = true, role: "super_admin" | "admin" = "super_admin") {
+function mockAuth(ok = true) {
   if (ok) {
-    const user = role === "admin" ? ADMIN : SUPER_ADMIN;
-    vi.mocked(requireStaff).mockResolvedValue({ ok: true, user } as never);
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN } as never);
+    vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: SUPER_ADMIN } as never);
   } else {
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: false } as never);
     vi.mocked(requireStaff).mockResolvedValue({ ok: false } as never);
   }
 }
@@ -84,6 +77,21 @@ describe("adminRegenerateInvoice", () => {
     };
     vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
     vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: false });
+    const result = await adminRegenerateInvoice(ORDER_ID);
+    expect(result).toEqual({ ok: false, code: "unknown" });
+  });
+
+  // P2: regenerateInvoicePdf throws (not resolves {ok:false}) → catch block must return unknown, not propagate
+  it("returns unknown when regenerateInvoicePdf throws", async () => {
+    mockAuth();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    vi.mocked(regenerateInvoicePdf).mockRejectedValue(new Error("unexpected"));
     const result = await adminRegenerateInvoice(ORDER_ID);
     expect(result).toEqual({ ok: false, code: "unknown" });
   });
@@ -131,19 +139,11 @@ describe("adminRegenerateInvoice", () => {
     expect(result).toEqual({ ok: false, code: "not_found" });
   });
 
-  // P1: role check — Admin (orders.read) should also be allowed
-  it("returns ok:true when called by Admin role (orders.read permission)", async () => {
-    mockAuth(true, "admin");
-    const fluent = {
-      from: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
-    };
-    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
-    vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: true });
+  // M16: Admin role must be refused — Super Admin only until orders.manage is added.
+  it("returns not_allowed when called by non-Super-Admin (M16 gate)", async () => {
+    mockAuth(false);
     const result = await adminRegenerateInvoice(ORDER_ID);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: false, code: "not_allowed" });
   });
 });
 
@@ -270,6 +270,26 @@ describe("revokeDownload", () => {
     expect(result).toEqual({ ok: true });
   });
 
+  // P2: audit row written on success
+  it("writes audit row on successful revoke", async () => {
+    mockAuth();
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: null, count: 1 });
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
+    expect(vi.mocked(writeAuditRow)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "order.revoke_download", entityId: ORDER_ID }),
+    );
+  });
+
   // Race: concurrent download increments downloads_used between SELECT and UPDATE → count=0
   it("returns not_allowed when concurrent download wins the race (count=0)", async () => {
     mockAuth();
@@ -306,22 +326,11 @@ describe("revokeDownload", () => {
     expect(result).toEqual({ ok: false, code: "unknown" });
   });
 
-  // P1: role check — Admin (orders.read) should also be allowed
-  it("returns ok:true when called by Admin role (orders.read permission)", async () => {
-    mockAuth(true, "admin");
-    const selectMock = vi.fn()
-      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
-      .mockResolvedValueOnce({ error: null, count: 1 });
-    const fluent = {
-      from: vi.fn().mockReturnThis(),
-      update: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      is: vi.fn().mockReturnThis(),
-      select: selectMock,
-    };
-    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+  // M16: Admin role must be refused — Super Admin only until orders.manage is added.
+  it("returns not_allowed when called by non-Super-Admin (M16 gate)", async () => {
+    mockAuth(false);
     const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: false, code: "not_allowed" });
   });
 
   // P2: reason over 500 chars → validation_error (REASON_SCHEMA max)
