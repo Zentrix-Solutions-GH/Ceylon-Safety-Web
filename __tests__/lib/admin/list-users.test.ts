@@ -70,11 +70,9 @@ function makeSupabaseMock(rows: unknown[], count = rows.length) {
   const orderMock = vi.fn().mockReturnThis();
   const rangeMock = vi.fn().mockResolvedValue({ data: rows, error: null, count });
 
-  // getSuperAdminIds calls .from("user_roles").select().eq().  Return empty SA list.
+  // getStaffIds calls .from("user_roles").select() directly (no .eq()).  Return empty list.
   const userRolesChain = {
-    select: vi.fn().mockReturnValue({
-      eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-    }),
+    select: vi.fn().mockResolvedValue({ data: [], error: null }),
   };
 
   // main profiles query chain
@@ -438,14 +436,10 @@ describe("EC2: staff (Admin) rows excluded from results", () => {
     const realNow = Date.now();
     const dateSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 10 * 60 * 1000);
 
-    // getStaffIds: awaits select() directly (no .eq())
-    // getSuperAdminIds: awaits select().eq("role","super_admin")
-    // select() must be both thenable AND expose .eq() for the second call.
-    const selectResult = Object.assign(
-      Promise.resolve({ data: [{ user_id: staffId }], error: null }),
-      { eq: vi.fn().mockResolvedValue({ data: [], error: null }) },
-    );
-    const userRolesChain = { select: vi.fn().mockReturnValue(selectResult) };
+    // getStaffIds: awaits select() directly (no .eq()) — includes all roles.
+    const userRolesChain = {
+      select: vi.fn().mockResolvedValue({ data: [{ user_id: staffId }], error: null }),
+    };
     const profilesChain = {
       select: vi.fn().mockReturnThis(),
       not: vi.fn().mockReturnThis(),

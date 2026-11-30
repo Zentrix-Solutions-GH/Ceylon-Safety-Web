@@ -113,6 +113,11 @@ ArticleEditor failures are pre-existing and unrelated to this story.
 
 ## Review notes
 
+**Round 2 findings (full-review 2026-11-30):**
+- P1 `lib/admin/list-users.ts:177` — `getSuperAdminIds()` redundant; `getStaffIds()` already fetches all roles including super_admin; drop the second DB call and second `.not()`.
+- P1 `lib/admin/list-users.ts:94–97` — Redis `incr`/`expire` race: if process dies between the two calls the key has no TTL and that actor is permanently rate-limited; fix with atomic SET NX EX or Upstash pipeline.
+- P1 `supabase/tests/users-list-perf.test.sql:31–61` — EXPLAIN plan is `RAISE NOTICE` only, not asserted; a future N+1 would not be caught; add a pgTAP `ok()` assertion on the plan text.
+
 **Round 1 findings fixed:**
 - P0 (security): PostgREST `.or()` injection — added character allowlist rejecting `,()` before filter string interpolation.
 - P0 (reviewer): `paid_orders_count` counted all orders — fixed with `.eq("orders.status","paid")` embedded filter.

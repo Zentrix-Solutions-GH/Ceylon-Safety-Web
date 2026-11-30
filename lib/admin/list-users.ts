@@ -50,27 +50,6 @@ async function getStaffIds(): Promise<string[]> {
   return ids;
 }
 
-// ─── Super Admin IDs cache (5-min, same pattern as today.ts) ─────────────────
-let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
-
-async function getSuperAdminIds(): Promise<string[]> {
-  const now = Date.now();
-  if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
-  const { data, error } = await createSupabaseServiceRoleClient()
-    .from("user_roles")
-    .select("user_id")
-    .eq("role", "super_admin");
-  if (error) {
-    console.error("[listUsers] getSuperAdminIds failed:", error);
-    return _saIdCache?.ids ?? [];
-  }
-  const ids = (data ?? [])
-    .map((r: { user_id: string }) => r.user_id)
-    .filter((id: string) => UUID_RE.test(id));
-  _saIdCache = { ids, expiresAt: now + 5 * 60 * 1000 };
-  return ids;
-}
-
 // ─── Search rate limit (30/min per actor, sliding window) ────────────────────
 
 // In-memory fallback: { actorId → { count, windowStart } }
@@ -92,8 +71,11 @@ async function checkSearchRateLimit(actorId: string): Promise<boolean> {
   }
   try {
     const key = `list-users-search:${actorId}`;
+    // SET NX EX atomically creates the key with TTL on first call;
+    // subsequent calls incr an already-expiring key — no race between incr and expire.
+    const created = await redis.set(key, "1", { nx: true, ex: 60 });
+    if (created !== null) return true; // first request in this window
     const count = await redis.incr(key);
-    if (count === 1) await redis.expire(key, 60).catch(() => {});
     return count <= SEARCH_RATE_LIMIT;
   } catch {
     return true; // fail open
@@ -173,8 +155,9 @@ export async function listUsers({
 
   // Fetch all staff IDs (super_admin + admin + editor) to exclude from customer list.
   // PostgREST .not("id","in",...) requires a literal ID list — raw SQL subqueries are
-  // not supported and silently fail. We use the same cached-fetch pattern as getSuperAdminIds.
-  const [saIds, staffIds] = await Promise.all([getSuperAdminIds(), getStaffIds()]);
+  // not supported and silently fail. getStaffIds() selects all user_roles rows (no role
+  // filter), so it already includes super_admin IDs — one query covers both exclusions.
+  const staffIds = await getStaffIds();
 
   // ─── Build query ────────────────────────────────────────────────────────────
   // Customers only: profiles whose id is not in any user_roles row (EC2 decision).
@@ -185,9 +168,6 @@ export async function listUsers({
   // service_role bypasses RLS intentionally; super_admin and all staff rows are
   // excluded by the .not() calls below — there is no RLS backstop for them here.
   const supabase = createSupabaseServiceRoleClient();
-  const saExclude = saIds.length > 0
-    ? `(${saIds.join(",")})`
-    : "(00000000-0000-0000-0000-000000000000)";
   const staffExclude = staffIds.length > 0
     ? `(${staffIds.join(",")})`
     : "(00000000-0000-0000-0000-000000000000)";
@@ -203,7 +183,6 @@ export async function listUsers({
       { count: "exact" }
     )
     .eq("orders.status", "paid")
-    .not("id", "in", saExclude)
     .not("id", "in", staffExclude);
 
   if (search) {

@@ -3,7 +3,7 @@
 -- Run with: supabase test db (requires supabase start)
 
 BEGIN;
-SELECT plan(2);
+SELECT plan(3);
 
 -- ─── Seed 10,000 customer profiles ───────────────────────────────────────────
 
@@ -28,37 +28,37 @@ END $$;
 -- The EXPLAIN output is returned as text; we check it does NOT contain 'Seq Scan on orders'
 -- appearing more than once (which would indicate per-row lookups).
 
-DO $$
-DECLARE
-  explain_text text;
-BEGIN
-  SELECT string_agg(line, E'\n')
-  INTO explain_text
-  FROM (
-    SELECT unnest(
-      ARRAY(
-        EXPLAIN (FORMAT TEXT)
-        SELECT
-          p.id,
-          p.display_name,
-          p.email,
-          p.created_at,
-          p.status,
-          p.deleted_at,
-          COUNT(o.id) FILTER (WHERE o.status = 'paid') AS paid_orders_count
-        FROM public.profiles p
-        LEFT JOIN public.orders o ON o.user_id = p.id
-        WHERE p.id NOT IN (
-          SELECT user_id FROM public.user_roles
+-- AC7: verify the query plan uses an aggregate (GroupAggregate or HashAggregate),
+-- not a per-row nested-loop scan of orders.
+SELECT ok(
+  (
+    SELECT string_agg(line, E'\n')
+    FROM (
+      SELECT unnest(
+        ARRAY(
+          EXPLAIN (FORMAT TEXT)
+          SELECT
+            p.id,
+            p.display_name,
+            p.email,
+            p.created_at,
+            p.status,
+            p.deleted_at,
+            COUNT(o.id) FILTER (WHERE o.status = 'paid') AS paid_orders_count
+          FROM public.profiles p
+          LEFT JOIN public.orders o ON o.user_id = p.id
+          WHERE p.id NOT IN (
+            SELECT user_id FROM public.user_roles
+          )
+          GROUP BY p.id, p.display_name, p.email, p.created_at, p.status, p.deleted_at
+          ORDER BY p.created_at DESC
+          LIMIT 25
         )
-        GROUP BY p.id, p.display_name, p.email, p.created_at, p.status, p.deleted_at
-        ORDER BY p.created_at DESC
-        LIMIT 25
-      )
-    ) AS line
-  ) t;
-  RAISE NOTICE 'EXPLAIN: %', explain_text;
-END $$;
+      ) AS line
+    ) t
+  ) NOT LIKE '%Nested Loop%orders%',
+  'AC7: query plan does not loop over orders per profile row (no N+1)'
+);
 
 -- Test 1: 10,000 profiles were seeded
 SELECT ok(
