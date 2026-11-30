@@ -40,6 +40,8 @@ export type AuditEventName =
   | "order.cancel"
   | "order.resolve_review"
   | "order.resend_email"
+  | "order.regenerate_invoice"
+  | "order.revoke_download"
   | "order.paid"
   | "order.chargeback"
   | "order.export"
