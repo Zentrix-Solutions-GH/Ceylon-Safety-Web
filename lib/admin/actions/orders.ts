@@ -455,6 +455,8 @@ export async function revokeDownload(
   if (entError || !ent) return { ok: false, code: "not_found" };
 
   const e = ent as Record<string, unknown>;
+  // PostgREST !inner join returns an array; we only need the first row.
+  // UUIDs are globally unique so [0] is always the matching item_id's order.
   const orderItem = Array.isArray(e["order_items"])
     ? (e["order_items"][0] as Record<string, unknown>)
     : (e["order_items"] as Record<string, unknown> | null);
@@ -505,7 +507,8 @@ export async function checkPaymentStatus(
   const idParsed = UUID_SCHEMA.safeParse(orderId);
   if (!idParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   // TODO: implement once PayHere retrieval API endpoint and credentials are confirmed

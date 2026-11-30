@@ -33,11 +33,20 @@ const SUPER_ADMIN = {
   hasAuthenticatorLevel: true,
 };
 
+const ADMIN = {
+  id: "staff-admin-01",
+  email: "admin@example.com",
+  claimedRole: "admin" as const,
+  hasTotpEnrolled: true,
+  hasAuthenticatorLevel: true,
+};
+
 // Synthetic v4-shaped UUIDs used as stable test fixtures.
 const ORDER_ID = "00000000-0000-4000-8000-000000000001";
 const ENT_ID = "00000000-0000-4000-8000-000000000002";
 const INVALID_ID = "not-a-uuid";
 
+/** Mocks both requireSuperAdmin and requireStaff as the given role / ok state. */
 function mockAuth(ok = true) {
   if (ok) {
     vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN } as never);
@@ -46,6 +55,17 @@ function mockAuth(ok = true) {
     vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: false } as never);
     vi.mocked(requireStaff).mockResolvedValue({ ok: false } as never);
   }
+}
+
+/** Proves the M16 gate is on role: Super Admin passes, plain Admin is refused. */
+function mockSuperAdminPasses() {
+  vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN } as never);
+  vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: SUPER_ADMIN } as never);
+}
+function mockAdminRefused() {
+  // requireSuperAdmin rejects an Admin credential (claimedRole !== "super_admin").
+  vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: false } as never);
+  vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: ADMIN } as never);
 }
 
 
@@ -139,11 +159,25 @@ describe("adminRegenerateInvoice", () => {
     expect(result).toEqual({ ok: false, code: "not_found" });
   });
 
-  // M16: Admin role must be refused — Super Admin only until orders.manage is added.
-  it("returns not_allowed when called by non-Super-Admin (M16 gate)", async () => {
-    mockAuth(false);
+  // M16 role gate: Super Admin passes; plain Admin is refused.
+  it("returns not_allowed when called by an Admin (non-Super-Admin) — M16 gate", async () => {
+    mockAdminRefused();
     const result = await adminRegenerateInvoice(ORDER_ID);
     expect(result).toEqual({ ok: false, code: "not_allowed" });
+  });
+
+  it("proceeds past auth when called by a Super Admin — M16 gate", async () => {
+    mockSuperAdminPasses();
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { status: "paid" }, error: null }),
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    vi.mocked(regenerateInvoicePdf).mockResolvedValue({ ok: true });
+    const result = await adminRegenerateInvoice(ORDER_ID);
+    expect(result).toEqual({ ok: true });
   });
 });
 
@@ -326,11 +360,28 @@ describe("revokeDownload", () => {
     expect(result).toEqual({ ok: false, code: "unknown" });
   });
 
-  // M16: Admin role must be refused — Super Admin only until orders.manage is added.
-  it("returns not_allowed when called by non-Super-Admin (M16 gate)", async () => {
-    mockAuth(false);
+  // M16 role gate: Super Admin passes; plain Admin is refused.
+  it("returns not_allowed when called by an Admin (non-Super-Admin) — M16 gate", async () => {
+    mockAdminRefused();
     const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
     expect(result).toEqual({ ok: false, code: "not_allowed" });
+  });
+
+  it("proceeds past auth when called by a Super Admin — M16 gate", async () => {
+    mockSuperAdminPasses();
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ eq: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: ENT_ID, downloads_used: 0, revoked_at: null, order_item_id: "oi-01", order_items: [{ order_id: ORDER_ID }] }, error: null }) })
+      .mockResolvedValueOnce({ error: null, count: 1 });
+    const fluent = {
+      from: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      select: selectMock,
+    };
+    vi.mocked(createSupabaseServiceRoleClient).mockResolvedValue(fluent as never);
+    const result = await revokeDownload(ORDER_ID, ENT_ID, "admin revoke");
+    expect(result).toEqual({ ok: true });
   });
 
   // P2: reason over 500 chars → validation_error (REASON_SCHEMA max)
@@ -348,14 +399,15 @@ describe("checkPaymentStatus", () => {
     expect(result).toEqual({ ok: false, code: "validation_error" });
   });
 
-  it("returns not_allowed when staff check fails", async () => {
-    mockAuth(false);
+  // M16 role gate: Super Admin passes; plain Admin is refused.
+  it("returns not_allowed when called by an Admin (non-Super-Admin) — M16 gate", async () => {
+    mockAdminRefused();
     const result = await checkPaymentStatus(ORDER_ID);
     expect(result).toEqual({ ok: false, code: "not_allowed" });
   });
 
-  it("returns not_implemented (stub — PayHere retrieval API not yet confirmed)", async () => {
-    mockAuth();
+  it("returns not_implemented (stub) when called by a Super Admin", async () => {
+    mockSuperAdminPasses();
     const result = await checkPaymentStatus(ORDER_ID);
     expect(result).toEqual({ ok: false, code: "not_implemented" });
   });
