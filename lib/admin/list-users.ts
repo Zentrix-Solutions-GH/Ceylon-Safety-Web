@@ -14,7 +14,9 @@ const PAGE_SIZE = 25;
 const MAX_PAGE = 20;
 const SEARCH_MIN = 3;
 const SEARCH_MAX = 30;
-const SEARCH_RATE_LIMIT = 30; // per minute per actor
+// Fixed-window rate limit: 30 searches per 60-second window per actor.
+// Window resets after 60 s from the first request; burst within the window is allowed.
+const SEARCH_RATE_LIMIT = 30;
 
 // ─── Upstash client (lazy) ────────────────────────────────────────────────────
 
@@ -58,7 +60,7 @@ const _searchMem = new Map<string, { count: number; windowStart: number }>();
 async function checkSearchRateLimit(actorId: string): Promise<boolean> {
   const redis = getRedis();
   if (!redis) {
-    // In-memory sliding window
+    // In-memory fixed window (matches Redis path semantics): reset after 60 s.
     const now = Date.now();
     const entry = _searchMem.get(actorId);
     if (!entry || now - entry.windowStart >= 60_000) {
@@ -174,10 +176,6 @@ export async function listUsers({
   // service_role bypasses RLS intentionally; super_admin and all staff rows are
   // excluded by the .not() calls below — there is no RLS backstop for them here.
   const supabase = createSupabaseServiceRoleClient();
-  const staffExclude = staffIds.length > 0
-    ? `(${staffIds.join(",")})`
-    : "(00000000-0000-0000-0000-000000000000)";
-
   const offset = (page - 1) * PAGE_SIZE;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -188,8 +186,13 @@ export async function listUsers({
        paid_orders_count:orders(count)`,
       { count: "exact" }
     )
-    .eq("orders.status", "paid")
-    .not("id", "in", staffExclude);
+    .eq("orders.status", "paid");
+
+  // Apply staff exclusion only when there are IDs to exclude — avoids injecting a
+  // sentinel UUID that may be rejected by future PostgREST versions.
+  if (staffIds.length > 0) {
+    q = q.not("id", "in", `(${staffIds.join(",")})`);
+  }
 
   if (search) {
     // Use the SDK's typed .or() with ilike column filters — avoids raw PostgREST

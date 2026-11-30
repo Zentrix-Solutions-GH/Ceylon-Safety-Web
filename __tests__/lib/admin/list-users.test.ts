@@ -226,6 +226,28 @@ describe("AC2: search validation", () => {
     const over = await listUsers({ page: 1, search: "abc" });
     expect(over).toEqual({ ok: false, code: "rate_limited" });
   });
+
+  it("resets in-memory fixed window after 60 s and allows 30 more searches", async () => {
+    const user = { ...ADMIN_USER, id: `rate-reset-${Date.now()}`, lastFullSignIn: `2026-11-30T10:01:00.${Date.now()}Z` };
+    mockRequireStaff.mockResolvedValue({ ok: true, user });
+    const mock = makeSupabaseMock([]);
+    mockServiceClient.mockReturnValue(mock as never);
+
+    const base = Date.now();
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(base);
+
+    // Fill the first window
+    for (let i = 0; i < 30; i++) await listUsers({ page: 1, search: "abc" });
+    const blocked = await listUsers({ page: 1, search: "abc" });
+    expect(blocked).toEqual({ ok: false, code: "rate_limited" });
+
+    // Advance 61 s — fixed window should have expired
+    dateSpy.mockReturnValue(base + 61_000);
+    const afterReset = await listUsers({ page: 1, search: "abc" });
+    expect(afterReset.ok).toBe(true);
+
+    dateSpy.mockRestore();
+  });
 });
 
 // ─── EC1: SQL wildcard escaping ───────────────────────────────────────────────
