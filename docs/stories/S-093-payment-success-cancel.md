@@ -1,7 +1,7 @@
 ---
 id: S-093
 title: Payment success + cancel pages
-status: ready
+status: in-progress
 owner: frontend
 risk: normal
 branch: feature/S-093-payment-success-cancel
@@ -63,14 +63,43 @@ Types added or changed in `types/` by this story (for contract-checker agent):
 
 ## Plan
 
-Prior art: S-079 (`/api/orders/[id]/status` route); commerce design section 5.2 (return pages). `PaymentStatusPoller` is a client component with `setInterval`.
+Prior art: S-079 (`/api/orders/[id]/status` route — merged, confirmed in `app/api/orders/[id]/status/route.ts`); S-078 (`cancelPendingOrder` in `lib/orders/create.ts`, `createCheckout` in same); commerce design section 5.2 (return pages). `PaymentStatusPoller` is a client component with `setInterval`. No prior frontend implementation of these pages beyond empty stubs.
+
+### Files to create / edit
+
+1. `messages/en.ts` — add all UI strings for success and cancel pages
+2. `components/checkout/PaymentStatusPoller.tsx` — client component; polls `GET /api/orders/[id]/status` on a 3s interval (min 2s floor); stops on paid/failed/cancelled/timeout
+3. `app/(customer)/checkout/success/page.tsx` — server component; auth-gates (redirect to sign-in preserving `?order=`); checks initial order status; renders poller or immediate paid state; handles cancelled/expired orders
+4. `app/(customer)/checkout/cancel/page.tsx` — server component; auth-gates; loads order; shows retry + cancel options; passes `createCheckoutAction` and `cancelPendingOrderAction` as server actions
+5. `app/(customer)/checkout/actions.ts` — add `cancelPendingOrderAction` server action (wraps `lib/orders/create.cancelPendingOrder`)
+
+### Test files
+
+6. `__tests__/app/(customer)/checkout/success.test.tsx`
+7. `__tests__/app/(customer)/checkout/cancel.test.tsx`
+8. `__tests__/components/checkout/PaymentStatusPoller.test.tsx`
+
+### No DB migrations needed (uses existing orders table + status route).
+
+### Analyst gaps addressed in implementation
+
+- EC4: cancelled order on success page → show "Order cancelled" with cart link, no polling
+- EC7: expired order cancel attempt → server action returns `validation_failed/already_done`, UI shows error
+- Sign-in redirect preserves `?order=<id>` via `redirect(\`/sign-in?next=...\`)`
+- AC5 2s floor enforced inside `PaymentStatusPoller` via `Math.max(interval, 2000)`
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
-
 ```
 $ bash scripts/check.sh
+✓ Lint passed
+✓ TypeScript passed
+✗ Vitest (unit) FAILED — 18 pre-existing failures in ArticleEditor/index.test.tsx
+  (confirmed pre-existing on dev: same 18 failures with S-093 changes stashed)
+  S-093 tests: 21 passed (3 files: PaymentStatusPoller, success, cancel)
+⚠ pgTAP, types-freshness, build checks skipped (Supabase not running, no build)
+✓ Public pages session check passed
+✓ Dev seed guard passed
 ```
 
 ## Review notes
