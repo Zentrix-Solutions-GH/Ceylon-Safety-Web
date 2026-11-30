@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import PaymentStatusPoller from "@/components/checkout/PaymentStatusPoller";
 import { t } from "@/messages/en";
 
-type PollState = "polling" | "timeout" | "session_expired";
+type PollState = "polling" | "timeout" | "failed" | "session_expired";
 
 interface Props {
   orderId: string;
@@ -28,6 +28,18 @@ export default function SuccessClient({ orderId }: Props) {
         <p className="mb-6 text-muted-foreground">{t("checkout.success.timeout.body")}</p>
         <Link href="/purchases" className="text-sm text-primary underline">
           {t("checkout.success.timeout.purchases_link")}
+        </Link>
+      </main>
+    );
+  }
+
+  if (state === "failed") {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-12 text-center">
+        <h1 className="mb-2 text-2xl font-semibold">{t("checkout.success.failed.heading")}</h1>
+        <p className="mb-6 text-muted-foreground">{t("checkout.success.failed.body")}</p>
+        <Link href="/cart" className="text-sm text-primary underline">
+          {t("checkout.success.failed.cart_link")}
         </Link>
       </main>
     );
@@ -56,6 +68,7 @@ export default function SuccessClient({ orderId }: Props) {
         orderId={orderId}
         onPaid={handlePaid}
         onTimeout={() => setState("timeout")}
+        onFailed={() => setState("failed")}
         onSessionExpired={() => setState("session_expired")}
       />
     </main>

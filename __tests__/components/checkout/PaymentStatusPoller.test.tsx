@@ -130,6 +130,85 @@ describe("PaymentStatusPoller — AC5: minimum 2s interval", () => {
   });
 });
 
+describe("PaymentStatusPoller — onFailed: failed/cancelled status", () => {
+  it("calls onFailed (not onTimeout) when status is failed", async () => {
+    mockFetch.mockReturnValue(makeFetchResponse("failed"));
+    const onFailed = vi.fn();
+    const onTimeout = vi.fn();
+
+    render(
+      <PaymentStatusPoller
+        orderId="order-uuid-1"
+        onPaid={vi.fn()}
+        onTimeout={onTimeout}
+        onFailed={onFailed}
+      />,
+    );
+
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(onFailed).toHaveBeenCalledOnce();
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
+  it("calls onFailed (not onTimeout) when status is cancelled", async () => {
+    mockFetch.mockReturnValue(makeFetchResponse("cancelled"));
+    const onFailed = vi.fn();
+    const onTimeout = vi.fn();
+
+    render(
+      <PaymentStatusPoller
+        orderId="order-uuid-1"
+        onPaid={vi.fn()}
+        onTimeout={onTimeout}
+        onFailed={onFailed}
+      />,
+    );
+
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(onFailed).toHaveBeenCalledOnce();
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
+  it("falls back to onTimeout when onFailed is not provided and status is failed", async () => {
+    mockFetch.mockReturnValue(makeFetchResponse("failed"));
+    const onTimeout = vi.fn();
+
+    render(
+      <PaymentStatusPoller orderId="order-uuid-1" onPaid={vi.fn()} onTimeout={onTimeout} />,
+    );
+
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(onTimeout).toHaveBeenCalledOnce();
+  });
+});
+
+describe("PaymentStatusPoller — AC5: minimum 2s interval (sub-floor value)", () => {
+  it("enforces 2s floor when intervalMs is 1500 (non-zero sub-floor)", async () => {
+    mockFetch.mockReturnValue(makeFetchResponse("pending"));
+
+    render(
+      <PaymentStatusPoller
+        orderId="order-uuid-1"
+        onPaid={vi.fn()}
+        onTimeout={vi.fn()}
+        intervalMs={1500}
+      />,
+    );
+
+    // At 1.9s no poll should fire (floor is 2s, not 1.5s)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1900);
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // At 2.1s exactly one poll should fire
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("PaymentStatusPoller — EC3: 401 stops polling", () => {
   it("calls onSessionExpired when status returns 401", async () => {
     mockFetch.mockReturnValue(makeFetchResponse("", 401));

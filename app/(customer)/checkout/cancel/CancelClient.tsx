@@ -28,7 +28,7 @@ export default function CancelClient({ orderId }: Props) {
       setCancelState("idle");
       if (result.code === "payment_in_progress") {
         setErrorCode("payment_in_progress");
-      } else if ((result as { reason?: string }).reason === "already_done") {
+      } else if (result.reason === "already_done") {
         setErrorCode("already_done");
       } else {
         setErrorCode("generic");

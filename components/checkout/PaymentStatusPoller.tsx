@@ -9,6 +9,7 @@ interface Props {
   orderId: string;
   onPaid: () => void;
   onTimeout: () => void;
+  onFailed?: () => void;
   onSessionExpired?: () => void;
   intervalMs?: number;
 }
@@ -17,6 +18,7 @@ export default function PaymentStatusPoller({
   orderId,
   onPaid,
   onTimeout,
+  onFailed,
   onSessionExpired,
   intervalMs = 3000,
 }: Props) {
@@ -26,10 +28,12 @@ export default function PaymentStatusPoller({
   const timerId = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onPaidRef = useRef(onPaid);
   const onTimeoutRef = useRef(onTimeout);
+  const onFailedRef = useRef(onFailed);
   const onSessionExpiredRef = useRef(onSessionExpired);
 
   useEffect(() => { onPaidRef.current = onPaid; }, [onPaid]);
   useEffect(() => { onTimeoutRef.current = onTimeout; }, [onTimeout]);
+  useEffect(() => { onFailedRef.current = onFailed; }, [onFailed]);
   useEffect(() => { onSessionExpiredRef.current = onSessionExpired; }, [onSessionExpired]);
 
   useEffect(() => {
@@ -68,7 +72,7 @@ export default function PaymentStatusPoller({
           }
           if (status === "failed" || status === "cancelled") {
             stopped.current = true;
-            onTimeoutRef.current();
+            onFailedRef.current ? onFailedRef.current() : onTimeoutRef.current();
             return;
           }
         }

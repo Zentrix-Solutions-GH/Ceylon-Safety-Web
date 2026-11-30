@@ -104,7 +104,9 @@ $ bash scripts/check.sh
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P1** `components/checkout/PaymentStatusPoller.tsx:69-73` — When polled status returns `"failed"` or `"cancelled"`, `onTimeout` is called, rendering AC4's "still confirming" message instead of a failure message. Add `onFailed` callback so `SuccessClient` can render the correct failure branch with a cart link, mirroring the existing server-side `failed` branch in `success/page.tsx:63-73`. (full-review 2026-11-30)
+- **P1** `__tests__/app/(customer)/checkout/success.test.tsx` — No test for the session-expired page render (sign-in link) when `onSessionExpired` fires from the poller. (full-review 2026-11-30)
+- **P1** `__tests__/app/(customer)/checkout/success.test.tsx` — AC3 My Purchases link (`/purchases`) presence on paid state not asserted. (full-review 2026-11-30)
 
 ## After this merges
 

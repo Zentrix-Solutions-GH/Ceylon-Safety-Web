@@ -109,6 +109,16 @@ describe("SuccessPage — EC1: already paid", () => {
     const link = screen.getByRole("link", { name: "Fire Safety Checklist" });
     expect((link as HTMLAnchorElement).href).toContain("/download/item-1");
   });
+
+  it("shows the My Purchases link on the paid state", async () => {
+    mockGetMyOrder.mockResolvedValue({ ok: true, data: PAID_ORDER });
+
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    render(jsx as React.ReactElement);
+
+    const purchasesLink = screen.getByRole("link", { name: "checkout.success.paid.purchases_link" });
+    expect((purchasesLink as HTMLAnchorElement).href).toContain("/purchases");
+  });
 });
 
 // AC2: pending order → shows polling UI
