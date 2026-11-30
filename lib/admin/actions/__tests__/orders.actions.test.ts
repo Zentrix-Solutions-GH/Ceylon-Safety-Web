@@ -41,6 +41,7 @@ const ADMIN = {
   hasAuthenticatorLevel: true,
 };
 
+// Synthetic v4-shaped UUIDs used as stable test fixtures.
 const ORDER_ID = "00000000-0000-4000-8000-000000000001";
 const ENT_ID = "00000000-0000-4000-8000-000000000002";
 const INVALID_ID = "not-a-uuid";
