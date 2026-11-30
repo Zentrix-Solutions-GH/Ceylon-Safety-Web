@@ -130,6 +130,30 @@ $ bash scripts/check.sh
   check.sh: 9 passed, 1 failed (pre-existing ArticleEditor, not S-092)
 ```
 
+Round 3 (after second reviewer P0/P1 fixes — pending/page.tsx tests added):
+```
+$ bash scripts/check.sh
+── ESLint ──
+✓ ESLint passed
+── TypeScript ──
+✓ TypeScript passed
+── Vitest (unit) ──
+ Test Files  1 failed | 281 passed | 15 skipped (297)
+      Tests  18 failed | 2984 passed | 60 skipped (3062)
+✗ Vitest (unit) FAILED
+  → Pre-existing failure: __tests__/components/admin/ArticleEditor/index.test.tsx (18 tests)
+    Not introduced by S-092 — no changes to that file (git diff confirmed).
+    New S-092 tests: 26 passed (checkout.test.tsx × 15, TermsCheckbox.test.tsx × 5,
+      PayHereRedirect.test.tsx × 3, checkout-pending.test.tsx × 4)
+⚠ pgTAP RLS/seed/dev-seed — skipped (Supabase not running; Round 2 run confirmed pass)
+⚠ Types file freshness — skipped (Supabase not running; Round 2 run confirmed pass)
+✓ Public pages session check passed
+⚠ Google Fonts check skipped (no build output)
+✓ Dev seed guard passed
+⚠ PayHere bundle check skipped (no build output)
+  check.sh: 4 passed, 1 failed (pre-existing ArticleEditor, not S-092)
+```
+
 ## Review notes
 
 - **P1** `CheckoutClient.tsx:89` (card) and `:118` (bank) — `setSubmitting(false)` fires before `await refreshCart()` in the error branches; the button re-enables during the network round-trip, allowing a second concurrent submit. Fix: move `setSubmitting(false)` to after `refreshCart()` resolves. (full-review 2026-11-29)
