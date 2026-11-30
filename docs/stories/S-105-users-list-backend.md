@@ -1,11 +1,11 @@
 ---
 id: S-105
 title: Users list backend (search, Super Admin hidden)
-status: in-progress
+status: pr-open
 owner: backend
 risk: sensitive
 branch: feature/S-105-users-list-backend
-pr: ~
+pr: "https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/120"
 depends_on: [S-019, S-038]
 reqs: [REQ-118, REQ-130c, REQ-131, REQ-144]
 ---
@@ -23,19 +23,19 @@ reqs: [REQ-118, REQ-130c, REQ-131, REQ-144]
 
 ## Acceptance criteria
 
-- [ ] AC1: `listUsers({ search?, page })` starts with `requireStaff('users.read')`. It returns display name, email, joined date, status and paid orders count, 25 per page.
-- [ ] AC2: Search is by email or name, starts-with, at least 3 characters, at most 30 searches a minute per staff member (`rate_limited`). A shorter search returns `validation_failed` with `field: 'search'`.
-- [ ] AC3: Super Admin rows never appear (by database policy and by the query). Searching a Super Admin's email returns an empty result (the page shows "No user found"), not "not allowed".
-- [ ] AC4: Anonymised users return the name "Deleted user" and no email.
-- [ ] AC5: Phone, address, billing details and IP addresses are never returned.
-- [ ] AC6: Going past page 20 in one session writes one `users.bulk_paging` audit row for that session.
-- [ ] AC7: The paid-orders count comes from one grouped query or a view (no N+1) and works with 10,000 users.
-- [ ] AC8: An Editor or an Admin without `users.read` is refused (`not_allowed`).
-- [ ] AC9: When the caller is a Super Admin, one `support.read` audit row is written per session for the users list call.
+- [x] AC1: `listUsers({ search?, page })` starts with `requireStaff('users.read')`. It returns display name, email, joined date, status and paid orders count, 25 per page.
+- [x] AC2: Search is by email or name, starts-with, at least 3 characters, at most 30 searches a minute per staff member (`rate_limited`). A shorter search returns `validation_failed` with `field: 'search'`.
+- [x] AC3: Super Admin rows never appear (by database policy and by the query). Searching a Super Admin's email returns an empty result (the page shows "No user found"), not "not allowed".
+- [x] AC4: Anonymised users return the name "Deleted user" and no email.
+- [x] AC5: Phone, address, billing details and IP addresses are never returned.
+- [x] AC6: Going past page 20 in one session writes one `users.bulk_paging` audit row for that session.
+- [x] AC7: The paid-orders count comes from one grouped query or a view (no N+1) and works with 10,000 users.
+- [x] AC8: An Editor or an Admin without `users.read` is refused (`not_allowed`).
+- [x] AC9: When the caller is a Super Admin, one `support.read` audit row is written per session for the users list call.
 
 ## Edge cases
 
-- [ ] EC1: Search with SQL wildcards (`%`, `_`) is escaped and treated as plain text.
+- [x] EC1: Search with SQL wildcards (`%`, `_`) is escaped and treated as plain text.
 - [ ] EC2: Search for a staff member who is an Admin — Admin rows are visible to the Super Admin; to an Admin the list shows customers only (design says Super Admin rows are hidden; whether other Admins show up is not stated — spec gap, default: customers only).
 - [ ] EC3: A Super Admin reading customer data writes `support.read`. Spec gap: whether the list counts once per row or once per list view is not stated; record the choice in the plan.
 
