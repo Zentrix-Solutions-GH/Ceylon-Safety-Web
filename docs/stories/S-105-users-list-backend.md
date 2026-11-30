@@ -36,8 +36,8 @@ reqs: [REQ-118, REQ-130c, REQ-131, REQ-144]
 ## Edge cases
 
 - [x] EC1: Search with SQL wildcards (`%`, `_`) is escaped and treated as plain text.
-- [ ] EC2: Search for a staff member who is an Admin — Admin rows are visible to the Super Admin; to an Admin the list shows customers only (design says Super Admin rows are hidden; whether other Admins show up is not stated — spec gap, default: customers only).
-- [ ] EC3: A Super Admin reading customer data writes `support.read`. Spec gap: whether the list counts once per row or once per list view is not stated; record the choice in the plan.
+- [x] EC2: Search for a staff member who is an Admin — Admin rows are visible to the Super Admin; to an Admin the list shows customers only (design says Super Admin rows are hidden; whether other Admins show up is not stated — spec gap, default: customers only).
+- [x] EC3: A Super Admin reading customer data writes `support.read`. Spec gap: whether the list counts once per row or once per list view is not stated; record the choice in the plan.
 
 ## Contract
 
@@ -102,7 +102,7 @@ $ bash scripts/check.sh
 ── TypeScript ──     ✓ passed
 ── Vitest (unit) ── ✗ FAILED — 18 failures in ArticleEditor/index.test.tsx
                      Pre-existing on dev (confirmed: same 18 failures with no S-105 files present).
-                     S-105 tests: 23/23 passed.
+                     S-105 tests: 28/28 passed.
 ── pgTAP ──          ⚠ Supabase not running — skipped
 ── Public pages ──   ✓ passed (20 files checked)
 ════════════════════════════════
