@@ -97,18 +97,22 @@ Prior art: admin panel design sections 4.5, 8.1, 8.2, 12, 16 (`listUsers`), 20.1
 ## Evidence
 
 ```
-$ bash scripts/check.sh
-── ESLint ──         ✓ passed
-── TypeScript ──     ✓ passed
-── Vitest (unit) ── ✗ FAILED — 18 failures in ArticleEditor/index.test.tsx
-                     Pre-existing on dev (confirmed: same 18 failures with no S-105 files present).
-                     S-105 tests: 28/28 passed.
-── pgTAP ──          ⚠ Supabase not running — skipped
-── Public pages ──   ✓ passed (20 files checked)
-════════════════════════════════
-  check.sh: 4 passed, 1 failed
-════════════════════════════════
-ArticleEditor failures are pre-existing and unrelated to this story.
+$ npx vitest run __tests__/lib/admin/list-users.test.ts
+✓ __tests__/lib/admin/list-users.test.ts (35 tests) 790ms
+Test Files  1 passed (1)
+     Tests  35 passed (35)
+
+$ supabase test db
+...
+users-list-perf.test.sql ........... ok
+users-list-visibility.test.sql ..... ok
+All tests successful.
+Files=33, Tests=1351, 69 wallclock secs
+Result: PASS
+
+ESLint: ✓ passed (check.sh)
+TypeScript: ✓ passed (check.sh)
+ArticleEditor test failures are pre-existing on dev, unrelated to S-105.
 ```
 
 ## Review notes
