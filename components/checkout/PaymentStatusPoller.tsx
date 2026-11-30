@@ -24,6 +24,13 @@ export default function PaymentStatusPoller({
   const startTime = useRef(Date.now());
   const stopped = useRef(false);
   const timerId = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onPaidRef = useRef(onPaid);
+  const onTimeoutRef = useRef(onTimeout);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+
+  useEffect(() => { onPaidRef.current = onPaid; }, [onPaid]);
+  useEffect(() => { onTimeoutRef.current = onTimeout; }, [onTimeout]);
+  useEffect(() => { onSessionExpiredRef.current = onSessionExpired; }, [onSessionExpired]);
 
   useEffect(() => {
     stopped.current = false;
@@ -39,7 +46,7 @@ export default function PaymentStatusPoller({
 
       if (Date.now() - startTime.current >= TIMEOUT_MS) {
         stopped.current = true;
-        onTimeout();
+        onTimeoutRef.current();
         return;
       }
 
@@ -48,7 +55,7 @@ export default function PaymentStatusPoller({
 
         if (res.status === 401) {
           stopped.current = true;
-          onSessionExpired?.();
+          onSessionExpiredRef.current?.();
           return;
         }
 
@@ -56,12 +63,12 @@ export default function PaymentStatusPoller({
           const { status } = (await res.json()) as { status: string };
           if (status === "paid") {
             stopped.current = true;
-            onPaid();
+            onPaidRef.current();
             return;
           }
           if (status === "failed" || status === "cancelled") {
             stopped.current = true;
-            onTimeout();
+            onTimeoutRef.current();
             return;
           }
         }
@@ -79,8 +86,7 @@ export default function PaymentStatusPoller({
       stopped.current = true;
       if (timerId.current !== null) clearTimeout(timerId.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId]);
+  }, [orderId, effectiveInterval]);
 
   return null;
 }
