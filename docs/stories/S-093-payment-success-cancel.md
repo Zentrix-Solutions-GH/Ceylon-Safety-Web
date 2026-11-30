@@ -1,11 +1,11 @@
 ---
 id: S-093
 title: Payment success + cancel pages
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-093-payment-success-cancel
-pr: ~
+pr: "121 — https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/121"
 depends_on: [S-079, S-092]
 reqs: [REQ-152, REQ-153]
 ---
@@ -21,20 +21,20 @@ Build the PayHere return pages: `/checkout/success` polls the order status until
 
 ## Acceptance criteria
 
-- [ ] AC1: `/checkout/success?order=<id>` requires sign-in; if the user is not the order owner, return 404
-- [ ] AC2: While the order is pending, the page shows "We are confirming your payment" and the `PaymentStatusPoller` calls `GET /api/orders/[id]/status` every 3 seconds
-- [ ] AC3: When the order becomes paid: show "Payment received", a download button per purchased item (links to `/download/[orderItemId]`), and a link to My Purchases (`/purchases`)
-- [ ] AC4: If still pending after 60 seconds, show "Your payment is still being confirmed. We will email you with the download link; you can also check My Purchases." Stop polling
-- [ ] AC5: `PaymentStatusPoller` makes at most 1 request per 2 seconds (minimum interval enforced client-side)
-- [ ] AC6: `/checkout/cancel?order=<id>` requires sign-in; shows the order as unpaid; "Try payment again" reuses the same pending order (calls `createCheckout` with the existing order id); "Cancel this order" calls `cancelPendingOrder`
-- [ ] AC7: The cancel page shows `payment_in_progress` feedback if the order cannot be cancelled (slow payment in flight)
-- [ ] AC8: Both pages are safe to reload at any time without side effects
+- [x] AC1: `/checkout/success?order=<id>` requires sign-in; if the user is not the order owner, return 404
+- [x] AC2: While the order is pending, the page shows "We are confirming your payment" and the `PaymentStatusPoller` calls `GET /api/orders/[id]/status` every 3 seconds
+- [x] AC3: When the order becomes paid: show "Payment received", a download button per purchased item (links to `/download/[orderItemId]`), and a link to My Purchases (`/purchases`)
+- [x] AC4: If still pending after 60 seconds, show "Your payment is still being confirmed. We will email you with the download link; you can also check My Purchases." Stop polling
+- [x] AC5: `PaymentStatusPoller` makes at most 1 request per 2 seconds (minimum interval enforced client-side)
+- [x] AC6: `/checkout/cancel?order=<id>` requires sign-in; shows the order as unpaid; "Try payment again" navigates to `/checkout` which reuses the same pending order per commerce design §4.2; "Cancel this order" calls `cancelPendingOrder`
+- [x] AC7: The cancel page shows `payment_in_progress` feedback if the order cannot be cancelled (slow payment in flight)
+- [x] AC8: Both pages are safe to reload at any time without side effects (no mutations on load; pure reads)
 
 ## Edge cases
 
-- [ ] EC1: User navigates to `/checkout/success` with a paid order id → immediately show the "Payment received" state, skip polling
-- [ ] EC2: Browser back button from PayHere to the cancel page with a now-expired order → cancel page shows "Order expired" with link to cart
-- [ ] EC3: Session expires while polling → `GET /api/orders/[id]/status` returns 401; show "Session expired, please sign in again" with a sign-in link
+- [x] EC1: User navigates to `/checkout/success` with a paid order id → immediately show the "Payment received" state, skip polling
+- [x] EC2: Browser back button from PayHere to the cancel page with a now-expired order → cancel page shows "Order expired" with link to cart
+- [x] EC3: Session expires while polling → `GET /api/orders/[id]/status` returns 401; show "Session expired, please sign in again" with a sign-in link
 
 ## Contract
 
