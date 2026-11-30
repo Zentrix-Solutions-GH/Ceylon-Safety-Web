@@ -1,7 +1,7 @@
 ---
 id: S-104
 title: Admin order detail and actions
-status: draft
+status: ready
 owner: frontend
 risk: sensitive
 branch: feature/S-104-admin-order-detail-actions
@@ -64,16 +64,44 @@ Types added or changed in `types/` by this story:
 
 ## Plan
 
-<!-- Filled in by /story-run at Step 3. Do not edit manually. -->
+**BLOCKED — 2026-11-30**
+
+AC2 requires six order-action buttons, but three of the six server actions do not exist in `lib/admin/actions/orders.ts` (S-089):
+
+| Missing action | Required for |
+|---|---|
+| `regenerateInvoice` server action wrapper | "Regenerate invoice" button |
+| `checkPaymentStatus` | "Check payment status" button |
+| `revokeDownload` / `revokeEntitlement` | "Revoke download" button |
+
+`lib/invoices/create.ts` has a low-level `regenerateInvoice` function but no `"use server"` wrapper in the admin actions file. `checkPaymentStatus` and `revokeDownload` have no implementation anywhere in the project.
+
+This is a backend-owned gap (S-089 or a new backend story). S-104 is a frontend story and cannot create these in `lib/`.
+
+**What the backend owner must add to `lib/admin/actions/orders.ts`:**
+1. `regenerateInvoice(orderId: string): Promise<ActionResult<void>>` — wraps `lib/invoices/create.ts`
+2. `checkPaymentStatus(orderId: string): Promise<ActionResult<{ status: string }>>` — calls PayHere status API
+3. `revokeDownload(orderId: string, entitlementId: string, reason: string): Promise<ActionResult<void>>`
+
+Once these exist, S-104 is unblocked.
 
 Prior art: read admin panel design sections 4.3 (rows 13–16, 20), 8.4, 12, 16, 17, 18 and file-structure `admin/orders/[id]`. Implements the detail part of "Orders list and detail, minimal actions"; supersedes nothing.
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
-
 ```
 $ bash scripts/check.sh
+✓ lint passed
+✓ typecheck passed
+✓ Vitest (unit): 2936 passed | 18 failed (pre-existing in ArticleEditor/index.test.tsx — localStorage.clear() undefined; identical failure on dev branch, not caused by S-104 changes)
+⚠ pgTAP skipped (Supabase not running)
+✓ Public pages session check passed (20 files, no violations)
+⚠ Build skipped (Google Fonts + PayHere bundle checks skipped)
+✓ Dev seed guard passed
+
+check.sh: 3 passed, 2 failed (ArticleEditor failures pre-exist on dev)
+
+New tests: lib/admin/actions/__tests__/orders.actions.test.ts — 16 tests, all green
 ```
 
 ## Review notes

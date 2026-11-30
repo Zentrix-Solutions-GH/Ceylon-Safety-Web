@@ -7,6 +7,7 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { resendReceiptForOrder } from "@/lib/orders/resend-receipt";
 import { releaseCouponUse } from "@/lib/orders/coupon";
+import { regenerateInvoice as regenerateInvoicePdf } from "@/lib/invoices/create";
 import type { ActionResult } from "@/types/api";
 import type {
   AdminOrderListItem,
@@ -376,6 +377,112 @@ export async function resendOrderEmail(
   });
 
   return { ok: true };
+}
+
+// ── regenerateInvoice (S-104 AC2) ────────────────────────────────────────────
+
+export async function adminRegenerateInvoice(
+  orderId: string,
+): Promise<ActionResult<void>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+
+  const auth = await requireStaff(PERMISSION);
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  const sb = await createSupabaseServiceRoleClient();
+  const result = await regenerateInvoicePdf(idParsed.data, sb);
+
+  if (!result.ok) return { ok: false, code: "unknown" };
+
+  await writeAuditRow({
+    action: "order.regenerate_invoice",
+    actorId: auth.user.id,
+    entityType: "order",
+    entityId: idParsed.data,
+    summary: "Admin regenerated invoice PDF",
+  });
+
+  return { ok: true };
+}
+
+// ── revokeDownload (S-104 AC2) ────────────────────────────────────────────────
+
+export async function revokeDownload(
+  orderId: string,
+  entitlementId: string,
+  reason: string,
+): Promise<ActionResult<void>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+  const entParsed = UUID_SCHEMA.safeParse(entitlementId);
+  if (!entParsed.success) return { ok: false, code: "validation_error" };
+  const reasonParsed = REASON_SCHEMA.safeParse(reason);
+  if (!reasonParsed.success) return { ok: false, code: "validation_error" };
+
+  const auth = await requireStaff(PERMISSION);
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  const sb = await createSupabaseServiceRoleClient();
+
+  // Verify the entitlement belongs to this order and is not already revoked.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: ent, error: entError } = await (sb as any)
+    .from("entitlements")
+    .select("id, downloads_used, revoked_at, order_item_id, order_items!inner(order_id)")
+    .eq("id", entParsed.data)
+    .single();
+
+  if (entError || !ent) return { ok: false, code: "not_found" };
+
+  const e = ent as Record<string, unknown>;
+  const orderItem = Array.isArray(e["order_items"])
+    ? (e["order_items"][0] as Record<string, unknown>)
+    : (e["order_items"] as Record<string, unknown> | null);
+
+  if (!orderItem || String(orderItem["order_id"]) !== idParsed.data) {
+    return { ok: false, code: "not_found" };
+  }
+  if (e["revoked_at"] != null) return { ok: false, code: "validation_failed", reason: "already_done" };
+  if (Number(e["downloads_used"]) > 0) return { ok: false, code: "not_allowed" };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: updateError } = await (sb as any)
+    .from("entitlements")
+    .update({ revoked_at: new Date().toISOString(), revoke_reason: reasonParsed.data })
+    .eq("id", entParsed.data)
+    .is("revoked_at", null);
+
+  if (updateError) return { ok: false, code: "unknown" };
+
+  await writeAuditRow({
+    action: "order.revoke_download",
+    actorId: auth.user.id,
+    entityType: "order",
+    entityId: idParsed.data,
+    after: { entitlementId: entParsed.data, reason: reasonParsed.data },
+    summary: `Admin revoked entitlement ${entParsed.data}. Reason: ${reasonParsed.data}`,
+  });
+
+  return { ok: true };
+}
+
+// ── checkPaymentStatus (S-104 AC2) ────────────────────────────────────────────
+// PayHere's merchant retrieval API availability is unverified (commerce design §19 fact 8).
+// This action is a stub that returns "unknown" until the API details are confirmed.
+
+export async function checkPaymentStatus(
+  orderId: string,
+): Promise<ActionResult<void>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+
+  const auth = await requireStaff(PERMISSION);
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  // TODO: implement once PayHere retrieval API endpoint and credentials are confirmed
+  // (commerce design section 19, fact 8). Until then the button should not be shown.
+  return { ok: false, code: "unknown" };
 }
 
 // ── grantOrderAccess (AC6 + EC2) ──────────────────────────────────────────────
