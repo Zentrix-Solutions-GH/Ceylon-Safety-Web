@@ -21,6 +21,7 @@ export const COMMON_ERROR_CODES = [
   "file_unavailable",
   "request_already_open",
   "unknown",
+  "not_implemented",
 ] as const;
 
 export type CommonErrorCode = (typeof COMMON_ERROR_CODES)[number];
