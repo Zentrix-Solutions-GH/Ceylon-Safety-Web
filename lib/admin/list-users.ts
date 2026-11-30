@@ -71,10 +71,11 @@ async function checkSearchRateLimit(actorId: string): Promise<boolean> {
   }
   try {
     const key = `list-users-search:${actorId}`;
-    // SET NX EX atomically creates the key with TTL on first call;
-    // subsequent calls incr an already-expiring key — no race between incr and expire.
-    const created = await redis.set(key, "1", { nx: true, ex: 60 });
-    if (created !== null) return true; // first request in this window
+    // Initialise key to "0" with TTL atomically on first call (NX = only if absent).
+    // Then INCR on every call: first request increments from 0→1 (count≤30, allowed);
+    // the 31st increments to 31 (>30, rate_limited). Avoids the off-by-one of skipping
+    // INCR on the first call, and the race of separate incr+expire.
+    await redis.set(key, "0", { nx: true, ex: 60 });
     const count = await redis.incr(key);
     return count <= SEARCH_RATE_LIMIT;
   } catch {
@@ -86,6 +87,11 @@ async function checkSearchRateLimit(actorId: string): Promise<boolean> {
 
 // In-memory fallback: resets on cold start — dev/test only; Upstash is used in production.
 const _bulkPagingWritten = new Set<string>();
+
+// support.read dedup: one row per actor+session per process lifetime.
+// writeSupportRead is itself idempotent, but this Set avoids the extra await on
+// repeated list calls within the same session.
+const _supportReadWritten = new Set<string>();
 
 async function writeBulkPagingOnce(actorId: string, sessionKey: string): Promise<void> {
   const key = `${actorId}:${sessionKey}`;
@@ -210,11 +216,17 @@ export async function listUsers({
   }
 
   // ─── Audit: support.read for Super Admin callers (AC9) ─────────────────────
+  // Deduplicated in this process by _supportReadWritten; writeSupportRead is also
+  // idempotent at the DB level, so the two guards together give once-per-session semantics.
   if (user.claimedRole === "super_admin") {
-    try {
-      await writeSupportRead(actorId, sessionKey, "users_list", "all");
-    } catch (e) {
-      console.error("[listUsers] writeSupportRead failed:", e);
+    const supportKey = `${actorId}:${sessionKey}`;
+    if (!_supportReadWritten.has(supportKey)) {
+      try {
+        await writeSupportRead(actorId, sessionKey, "users_list", "all");
+        _supportReadWritten.add(supportKey);
+      } catch (e) {
+        console.error("[listUsers] writeSupportRead failed:", e);
+      }
     }
   }
 

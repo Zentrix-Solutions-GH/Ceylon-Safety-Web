@@ -1,6 +1,6 @@
 // S-105: listUsers — unit tests (no real DB; mocks Supabase, requireStaff, audit helpers)
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/config.upstash", () => ({ upstashConfig: vi.fn().mockReturnValue(null) }));
@@ -23,6 +23,8 @@ vi.mock("@upstash/redis", () => ({ Redis: vi.fn() }));
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeSessionStart, writeSupportRead, writeAuditRow } from "@/lib/audit/index";
+import { upstashConfig } from "@/lib/config.upstash";
+import { Redis } from "@upstash/redis";
 
 // Import after mocks are in place
 const { listUsers } = await import("@/lib/admin/list-users");
@@ -99,6 +101,8 @@ const mockServiceClient = vi.mocked(createSupabaseServiceRoleClient);
 const mockWriteSessionStart = vi.mocked(writeSessionStart);
 const mockWriteSupportRead = vi.mocked(writeSupportRead);
 const mockWriteAuditRow = vi.mocked(writeAuditRow);
+const mockUpstashConfig = vi.mocked(upstashConfig);
+const MockRedis = vi.mocked(Redis);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -382,13 +386,40 @@ describe("audit: writeSessionStart called on every request", () => {
 // ─── AC3: Super Admin hidden from query ──────────────────────────────────────
 
 describe("AC3: Super Admin IDs excluded from query", () => {
-  it("calls .not('id','in',...) to exclude super_admin and staff IDs", async () => {
+  it("includes the real super_admin UUID in the .not() exclusion argument", async () => {
+    const saId = "eeeeeeee-0000-4000-8000-000000000001";
     mockRequireStaff.mockResolvedValue({ ok: true, user: ADMIN_USER });
-    const mock = makeSupabaseMock([]);
-    mockServiceClient.mockReturnValue(mock as never);
+
+    // Advance time by 60 min to bust any prior cache (5-min TTL, prior tests may set future expiresAt).
+    const realNow = Date.now();
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 60 * 60 * 1000);
+
+    const userRolesChain = {
+      select: vi.fn().mockResolvedValue({ data: [{ user_id: saId }], error: null }),
+    };
+    const profilesChain = {
+      select: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+    };
+    mockServiceClient.mockReturnValue({
+      from: vi.fn().mockImplementation((t: string) =>
+        t === "user_roles" ? userRolesChain : profilesChain,
+      ),
+    } as never);
 
     await listUsers({ page: 1 });
-    expect(mock._not).toHaveBeenCalledWith("id", "in", expect.stringMatching(/^\(.*\)$/));
+    dateSpy.mockRestore();
+
+    // The saId must appear inside the (..) exclusion string passed to .not()
+    expect(profilesChain.not).toHaveBeenCalledWith(
+      "id",
+      "in",
+      expect.stringContaining(saId),
+    );
   });
 });
 
@@ -431,10 +462,10 @@ describe("EC2: staff (Admin) rows excluded from results", () => {
     const staffId = "d0000000-0000-4000-8000-000000000099";
     mockRequireStaff.mockResolvedValue({ ok: true, user: ADMIN_USER });
 
-    // The module-level ID caches have a 5-min TTL. Advance time past expiry so
-    // this test's mock is actually called instead of returning stale empty arrays.
+    // Advance time by 90 min past real now to bust any cache a prior test may have
+    // populated (caches have 5-min TTL; prior AC3 test sets expiresAt at realNow+60min).
     const realNow = Date.now();
-    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 10 * 60 * 1000);
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 90 * 60 * 1000);
 
     // getStaffIds: awaits select() directly (no .eq()) — includes all roles.
     const userRolesChain = {
@@ -469,12 +500,96 @@ describe("EC2: staff (Admin) rows excluded from results", () => {
   });
 });
 
+// ─── AC2: Upstash Redis rate-limit path ──────────────────────────────────────
+// The module-level _redis singleton is set once on the first getRedis() call.
+// We test the Redis code path by pre-configuring the Redis constructor mock
+// before the module is first imported, via the top-level MockRedis mock.
+// We control per-call behaviour by capturing the constructed instance.
+
+describe("AC2: Upstash Redis rate-limit path", () => {
+  // Shared per-describe: Redis instance whose methods we control per test.
+  const redisMethods = {
+    set: vi.fn(),
+    incr: vi.fn(),
+  };
+
+  beforeEach(() => {
+    // Activate the Redis path: upstashConfig returns a config and Redis constructor
+    // returns our controlled instance.
+    mockUpstashConfig.mockReturnValue({ url: "https://fake.upstash.io", token: "fake", hashSecret: "fake" });
+    MockRedis.mockImplementation(() => redisMethods as never);
+    // Reset per-test method behaviour
+    redisMethods.set.mockReset();
+    redisMethods.incr.mockReset();
+  });
+
+  afterEach(() => {
+    // Restore: subsequent tests use in-memory fallback
+    mockUpstashConfig.mockReturnValue(null);
+  });
+
+  it("calls SET NX EX on every search to initialise key with TTL", async () => {
+    redisMethods.set.mockResolvedValue("OK");
+    redisMethods.incr.mockResolvedValue(1);
+
+    mockRequireStaff.mockResolvedValue({ ok: true, user: { ...ADMIN_USER, id: `redis-set-${Date.now()}` } });
+    const mock = makeSupabaseMock([]);
+    mockServiceClient.mockReturnValue(mock as never);
+
+    await listUsers({ page: 1, search: "abc" });
+
+    expect(redisMethods.set).toHaveBeenCalledWith(
+      expect.stringContaining("list-users-search:"),
+      "0",
+      { nx: true, ex: 60 },
+    );
+    expect(redisMethods.incr).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns rate_limited when Redis INCR returns 31", async () => {
+    redisMethods.set.mockResolvedValue(null);
+    redisMethods.incr.mockResolvedValue(31);
+
+    mockRequireStaff.mockResolvedValue({ ok: true, user: { ...ADMIN_USER, id: `redis-rl-${Date.now()}` } });
+
+    const result = await listUsers({ page: 1, search: "abc" });
+    expect(result).toEqual({ ok: false, code: "rate_limited" });
+  });
+
+  it("allows call 30 (INCR=30) and blocks call 31 (INCR=31)", async () => {
+    redisMethods.set.mockResolvedValue(null);
+
+    mockRequireStaff.mockResolvedValue({ ok: true, user: { ...ADMIN_USER, id: `redis-30-${Date.now()}` } });
+    const mock = makeSupabaseMock([]);
+    mockServiceClient.mockReturnValue(mock as never);
+
+    redisMethods.incr.mockResolvedValue(30);
+    const allowed = await listUsers({ page: 1, search: "abc" });
+    expect(allowed.ok).toBe(true);
+
+    redisMethods.incr.mockResolvedValue(31);
+    const blocked = await listUsers({ page: 1, search: "abc" });
+    expect(blocked).toEqual({ ok: false, code: "rate_limited" });
+  });
+
+  it("fails open when Redis set throws", async () => {
+    redisMethods.set.mockRejectedValue(new Error("connection refused"));
+
+    mockRequireStaff.mockResolvedValue({ ok: true, user: { ...ADMIN_USER, id: `redis-err-${Date.now()}` } });
+    const mock = makeSupabaseMock([]);
+    mockServiceClient.mockReturnValue(mock as never);
+
+    const result = await listUsers({ page: 1, search: "abc" });
+    expect(result.ok).toBe(true); // fail open
+  });
+});
+
 // ─── AC9 dedup: Super Admin second call in same session ──────────────────────
 
 describe("AC9 dedup: Super Admin support.read written only once per session", () => {
-  it("calls writeSupportRead once even when listUsers is called twice in the same session", async () => {
+  it("calls writeSupportRead exactly once even when listUsers is called twice in the same session", async () => {
     const ts = Date.now();
-    const user = { ...SUPER_ADMIN_USER, id: `sa-dedup-${ts}`, lastFullSignIn: `2026-11-30T14:${ts}Z` };
+    const user = { ...SUPER_ADMIN_USER, id: `sa-dedup2-${ts}`, lastFullSignIn: `2026-11-30T14:${ts}Z` };
     mockRequireStaff.mockResolvedValue({ ok: true, user });
     const mock = makeSupabaseMock([]);
     mockServiceClient.mockReturnValue(mock as never);
@@ -482,12 +597,9 @@ describe("AC9 dedup: Super Admin support.read written only once per session", ()
     await listUsers({ page: 1 });
     await listUsers({ page: 1 });
 
-    // writeSupportRead dedup lives inside writeSupportRead itself (audit story) but we
-    // confirm we pass identical args both times so the dedup key is stable.
+    // listUsers deduplicates via _supportReadWritten; second call must not invoke writeSupportRead again.
+    expect(mockWriteSupportRead).toHaveBeenCalledTimes(1);
     const sessionKey = user.lastFullSignIn ?? user.id;
-    const calls = mockWriteSupportRead.mock.calls;
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual([user.id, sessionKey, "users_list", "all"]);
-    expect(calls[1]).toEqual([user.id, sessionKey, "users_list", "all"]);
+    expect(mockWriteSupportRead).toHaveBeenCalledWith(user.id, sessionKey, "users_list", "all");
   });
 });
