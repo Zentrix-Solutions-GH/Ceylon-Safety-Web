@@ -102,6 +102,12 @@ $ bash scripts/check.sh
 check.sh: 3 passed, 2 failed (ArticleEditor failures pre-exist on dev)
 
 New tests: lib/admin/actions/__tests__/orders.actions.test.ts — 23 tests, all green (after fixing revokeDownload race guard + mock chains)
+
+After review fixes (commit 48be249):
+✓ lint passed (removed unused ADMIN fixture)
+✓ typecheck passed
+✓ Vitest (unit): 25 tests in orders.actions.test.ts — all green
+  - Added: revokeDownload audit-row test, adminRegenerateInvoice throw-path test
 ```
 
 ## Review notes
