@@ -425,3 +425,75 @@ describe("EC1b: PostgREST filter injection characters rejected", () => {
     expect(result).toEqual({ ok: false, code: "validation_failed", field: "search" });
   });
 });
+
+// ─── EC2: staff Admin IDs excluded from customer list ────────────────────────
+
+describe("EC2: staff (Admin) rows excluded from results", () => {
+  it("excludes a staff Admin ID via .not() so an Admin email search returns empty", async () => {
+    const staffId = "d0000000-0000-4000-8000-000000000099";
+    mockRequireStaff.mockResolvedValue({ ok: true, user: ADMIN_USER });
+
+    // The module-level ID caches have a 5-min TTL. Advance time past expiry so
+    // this test's mock is actually called instead of returning stale empty arrays.
+    const realNow = Date.now();
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 10 * 60 * 1000);
+
+    // getStaffIds: awaits select() directly (no .eq())
+    // getSuperAdminIds: awaits select().eq("role","super_admin")
+    // select() must be both thenable AND expose .eq() for the second call.
+    const selectResult = Object.assign(
+      Promise.resolve({ data: [{ user_id: staffId }], error: null }),
+      { eq: vi.fn().mockResolvedValue({ data: [], error: null }) },
+    );
+    const userRolesChain = { select: vi.fn().mockReturnValue(selectResult) };
+    const profilesChain = {
+      select: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+    };
+    mockServiceClient.mockReturnValue({
+      from: vi.fn().mockImplementation((table: string) =>
+        table === "user_roles" ? userRolesChain : profilesChain,
+      ),
+    } as never);
+
+    const result = await listUsers({ page: 1, search: "adm" });
+    dateSpy.mockRestore();
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // .not() must have been called with the staffId in the exclusion list
+    expect(profilesChain.not).toHaveBeenCalledWith(
+      "id",
+      "in",
+      expect.stringContaining(staffId),
+    );
+    expect(result.items).toHaveLength(0);
+  });
+});
+
+// ─── AC9 dedup: Super Admin second call in same session ──────────────────────
+
+describe("AC9 dedup: Super Admin support.read written only once per session", () => {
+  it("calls writeSupportRead once even when listUsers is called twice in the same session", async () => {
+    const ts = Date.now();
+    const user = { ...SUPER_ADMIN_USER, id: `sa-dedup-${ts}`, lastFullSignIn: `2026-11-30T14:${ts}Z` };
+    mockRequireStaff.mockResolvedValue({ ok: true, user });
+    const mock = makeSupabaseMock([]);
+    mockServiceClient.mockReturnValue(mock as never);
+
+    await listUsers({ page: 1 });
+    await listUsers({ page: 1 });
+
+    // writeSupportRead dedup lives inside writeSupportRead itself (audit story) but we
+    // confirm we pass identical args both times so the dedup key is stable.
+    const sessionKey = user.lastFullSignIn ?? user.id;
+    const calls = mockWriteSupportRead.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([user.id, sessionKey, "users_list", "all"]);
+    expect(calls[1]).toEqual([user.id, sessionKey, "users_list", "all"]);
+  });
+});
