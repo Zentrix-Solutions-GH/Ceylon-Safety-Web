@@ -1,11 +1,11 @@
 ---
 id: S-094
 title: Bank transfer screen + slip upload
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-094-bank-transfer-slip-upload
-pr: ~
+pr: "https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/122"
 depends_on: [S-083, S-092]
 reqs: [REQ-154, REQ-154b, REQ-154c]
 ---
@@ -22,27 +22,27 @@ Build the `/checkout/pending` page that shows bank account details (from setting
 
 ## Acceptance criteria
 
-- [ ] AC1: `/checkout/pending?order=<id>` requires sign-in; non-existent order, another user's order, or owner's order that is not a bank-transfer order → 404
-- [ ] AC2: Page shows `BankOrderView.bankDetails` (a single string from `getBankOrderView`; dummy value "BOC / 0012345678 / P. Perera"); if `bankDetails` is empty, shows "Bank details unavailable — please contact support"
-- [ ] AC3: Page shows the order number as the required payment reference
-- [ ] AC4: `SlipUpload` component accepts JPEG, PNG, PDF; enforces 6 MB size limit client-side and server-side; calls the `uploadBankSlip` server action from `lib/bank/slips.ts`
-- [ ] AC5: After successful upload, page shows "Slip received — we will review it and notify you by email once verified" (email is sent on admin approval, not on upload)
-- [ ] AC6: If the latest slip has `status = "rejected"`, page shows `SlipSummary.rejectionReason` and allows re-upload; order status remains `pending_verification`
-- [ ] AC7: Expiry warning shown when `now > createdAt + 2 days` (i.e. less than 1 day remaining before 3-day expiry)
-- [ ] AC8: Expired bank order shows "This order has expired" with a link to `/cart`
-- [ ] AC9: If latest slip has `status = "awaiting_second_approval"` or `status = "uploaded"`, shows "Slip received" state with no re-upload option
-- [ ] AC10: If order status is `accepted`, page shows "Payment confirmed" (or redirects); no bank details or upload prompt shown
-- [ ] AC11: If `uploadBankSlip` returns `rate_limited`, component shows "Too many uploads — please try again later"
-- [ ] AC12: If `uploadBankSlip` returns `slip_invalid`, component shows "Invalid file — please upload a valid JPEG, PNG, or PDF"
+- [x] AC1: `/checkout/pending?order=<id>` requires sign-in; non-existent order, another user's order, or owner's order that is not a bank-transfer order → 404
+- [x] AC2: Page shows `BankOrderView.bankDetails` (a single string from `getBankOrderView`; dummy value "BOC / 0012345678 / P. Perera"); if `bankDetails` is empty, shows "Bank details unavailable — please contact support"
+- [x] AC3: Page shows the order number as the required payment reference
+- [x] AC4: `SlipUpload` component accepts JPEG, PNG, PDF; enforces 6 MB size limit client-side and server-side; calls the `uploadBankSlip` server action from `lib/bank/slips.ts`
+- [x] AC5: After successful upload, page shows "Slip received — we will review it and notify you by email once verified" (email is sent on admin approval, not on upload)
+- [x] AC6: If the latest slip has `status = "rejected"`, page shows `SlipSummary.rejectionReason` and allows re-upload; order status remains `pending_verification`
+- [x] AC7: Expiry warning shown when `now > createdAt + 2 days` (i.e. less than 1 day remaining before 3-day expiry)
+- [x] AC8: Expired bank order shows "This order has expired" with a link to `/cart`
+- [x] AC9: If latest slip has `status = "awaiting_second_approval"` or `status = "uploaded"`, shows "Slip received" state with no re-upload option
+- [x] AC10: If order status is `accepted`, page shows "Payment confirmed" (or redirects); no bank details or upload prompt shown
+- [x] AC11: If `uploadBankSlip` returns `rate_limited`, component shows "Too many uploads — please try again later"
+- [x] AC12: If `uploadBankSlip` returns `slip_invalid`, component shows "Invalid file — please upload a valid JPEG, PNG, or PDF"
 
 ## Edge cases
 
-- [ ] EC1: Buyer uploads a file of a wrong type → client-side validation shows error before upload; server also rejects it
-- [ ] EC2: Upload of oversized file → rejected client-side and server-side with a clear message
-- [ ] EC3: Buyer reloads the page after uploading → still shows "Slip received" state, no duplicate upload prompt
-- [ ] EC4: `getBankOrderView` returns empty `bankDetails` → page shows "Bank details unavailable — please contact support" (not a blank section)
-- [ ] EC5: Latest slip is in `awaiting_second_approval` state → page shows "Slip received" with no re-upload button
-- [ ] EC6: Order is `accepted` → page shows "Payment confirmed" (no bank details or upload prompt)
+- [x] EC1: Buyer uploads a file of a wrong type → client-side validation shows error before upload; server also rejects it
+- [x] EC2: Upload of oversized file → rejected client-side and server-side with a clear message
+- [x] EC3: Buyer reloads the page after uploading → still shows "Slip received" state, no duplicate upload prompt
+- [x] EC4: `getBankOrderView` returns empty `bankDetails` → page shows "Bank details unavailable — please contact support" (not a blank section)
+- [x] EC5: Latest slip is in `awaiting_second_approval` state → page shows "Slip received" with no re-upload button
+- [x] EC6: Order is `accepted` → page shows "Payment confirmed" (no bank details or upload prompt)
 
 ## Contract
 
