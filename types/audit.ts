@@ -40,6 +40,8 @@ export type AuditEventName =
   | "order.cancel"
   | "order.resolve_review"
   | "order.resend_email"
+  | "order.regenerate_invoice"
+  | "order.revoke_download"
   | "order.paid"
   | "order.chargeback"
   | "order.export"
@@ -59,7 +61,9 @@ export type AuditEventName =
   // Support reads (Q65 resolved; team decision)
   | "support.read"
   | "support.download"
-  | "user.remove_mfa";
+  | "user.remove_mfa"
+  // Users list
+  | "users.bulk_paging";
 
 // S-100: owner alert event names (subset of AuditEventName plus owner-alert-specific triggers)
 export type OwnerAlertEvent =

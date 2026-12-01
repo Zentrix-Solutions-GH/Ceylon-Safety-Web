@@ -2,11 +2,12 @@
 import "server-only";
 
 import { z } from "zod";
-import { requireStaff } from "@/lib/auth/server";
+import { requireStaff, requireSuperAdmin } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { resendReceiptForOrder } from "@/lib/orders/resend-receipt";
 import { releaseCouponUse } from "@/lib/orders/coupon";
+import { regenerateInvoice as regenerateInvoicePdf } from "@/lib/invoices/create";
 import type { ActionResult } from "@/types/api";
 import type {
   AdminOrderListItem,
@@ -376,6 +377,144 @@ export async function resendOrderEmail(
   });
 
   return { ok: true };
+}
+
+// ── regenerateInvoice (S-104 AC2) ────────────────────────────────────────────
+
+export async function adminRegenerateInvoice(
+  orderId: string,
+): Promise<ActionResult<void>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  const sb = await createSupabaseServiceRoleClient();
+
+  // Guard: invoice can only be regenerated for a paid order.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: order, error: orderError } = await (sb as any)
+    .from("orders")
+    .select("status")
+    .eq("id", idParsed.data)
+    .single();
+
+  if (orderError || !order) return { ok: false, code: "not_found" };
+  if ((order as Record<string, unknown>)["status"] !== "paid") return { ok: false, code: "not_found" };
+
+  let result: { ok: boolean };
+  try {
+    result = await regenerateInvoicePdf(idParsed.data, sb);
+  } catch {
+    return { ok: false, code: "unknown" };
+  }
+
+  if (!result.ok) return { ok: false, code: "unknown" };
+
+  await writeAuditRow({
+    action: "order.regenerate_invoice",
+    actorId: auth.user.id,
+    entityType: "order",
+    entityId: idParsed.data,
+    summary: "Admin regenerated invoice PDF",
+  });
+
+  return { ok: true };
+}
+
+// ── revokeDownload (S-104 AC2) ────────────────────────────────────────────────
+
+export async function revokeDownload(
+  orderId: string,
+  entitlementId: string,
+  reason: string,
+): Promise<ActionResult<void>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+  const entParsed = UUID_SCHEMA.safeParse(entitlementId);
+  if (!entParsed.success) return { ok: false, code: "validation_error" };
+  const reasonParsed = REASON_SCHEMA.safeParse(reason);
+  if (!reasonParsed.success) return { ok: false, code: "validation_error" };
+
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  const sb = await createSupabaseServiceRoleClient();
+
+  // Verify the entitlement belongs to this order and is not already revoked.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: ent, error: entError } = await (sb as any)
+    .from("entitlements")
+    .select("id, downloads_used, revoked_at, order_item_id, order_items!inner(order_id)")
+    .eq("id", entParsed.data)
+    .single();
+
+  if (entError || !ent) return { ok: false, code: "not_found" };
+
+  const e = ent as Record<string, unknown>;
+  // PostgREST !inner join returns an array; we only need the first row.
+  // UUIDs are globally unique so [0] is always the matching item_id's order.
+  const orderItem = Array.isArray(e["order_items"])
+    ? (e["order_items"][0] as Record<string, unknown>)
+    : (e["order_items"] as Record<string, unknown> | null);
+
+  if (!orderItem || String(orderItem["order_id"]) !== idParsed.data) {
+    return { ok: false, code: "not_found" };
+  }
+  if (e["revoked_at"] != null) return { ok: false, code: "validation_failed", reason: "already_done" };
+  // Note: downloads_used is also checked in the UPDATE predicate below to close the race window
+  // between this SELECT and the UPDATE (a concurrent download could increment the counter).
+  if (Number(e["downloads_used"]) > 0) return { ok: false, code: "not_allowed" };
+
+  // The UPDATE predicate includes both is("revoked_at", null) and eq("downloads_used", 0)
+  // so a concurrent download or revoke between the SELECT and this UPDATE is safely rejected.
+  // { count: "exact" } is required — without it Supabase returns count: null, not 0.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: updateError, count } = await (sb as any)
+    .from("entitlements")
+    .update({ revoked_at: new Date().toISOString(), revoke_reason: reasonParsed.data })
+    .eq("id", entParsed.data)
+    .is("revoked_at", null)
+    .eq("downloads_used", 0)
+    .select("*", { count: "exact" });
+
+  if (updateError) return { ok: false, code: "unknown" };
+  // Zero rows updated means a concurrent download or revoke won the race.
+  if (count === 0) return { ok: false, code: "not_allowed" };
+
+  await writeAuditRow({
+    action: "order.revoke_download",
+    actorId: auth.user.id,
+    entityType: "order",
+    entityId: idParsed.data,
+    after: { entitlementId: entParsed.data, reason: reasonParsed.data },
+    summary: "Admin revoked entitlement (reason in after field)",
+  });
+
+  return { ok: true };
+}
+
+// ── checkPaymentStatus (S-104 AC2) ────────────────────────────────────────────
+// PayHere's merchant retrieval API availability is unverified (commerce design §19 fact 8).
+// This action is a stub that returns "unknown" until the API details are confirmed.
+
+export async function checkPaymentStatus(
+  orderId: string,
+): Promise<ActionResult<{ status: string }>> {
+  const idParsed = UUID_SCHEMA.safeParse(orderId);
+  if (!idParsed.success) return { ok: false, code: "validation_error" };
+
+  // M16: Super Admin only until orders.manage permission is added.
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+
+  // TODO: implement once PayHere retrieval API endpoint and credentials are confirmed
+  // (commerce design section 19, fact 8). The UI should hide this button until implemented.
+  // "not_implemented" lets callers distinguish this stub from a real server error.
+  return { ok: false, code: "not_implemented" };
 }
 
 // ── grantOrderAccess (AC6 + EC2) ──────────────────────────────────────────────

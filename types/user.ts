@@ -37,3 +37,18 @@ export interface DeleteAccountInput {
 }
 
 export type DeleteAccountResult = ActionResult;
+
+// ─── listUsers (S-105) ────────────────────────────────────────────────────────
+
+export interface UserListItem {
+  id: string;
+  displayName: string;
+  email: string | null;
+  joinedAt: string;
+  status: string;
+  paidOrdersCount: number;
+}
+
+export type ListUsersResult =
+  | { ok: true; items: UserListItem[]; total: number; page: number }
+  | { ok: false; code: string; field?: string };
