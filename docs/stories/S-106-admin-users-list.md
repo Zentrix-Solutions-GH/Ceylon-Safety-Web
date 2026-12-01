@@ -1,11 +1,11 @@
 ---
 id: S-106
 title: Admin users list screen
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-106-admin-users-list
-pr: ~
+pr: 124
 depends_on: [S-045, S-105]
 reqs: [REQ-131, REQ-144]
 ---
