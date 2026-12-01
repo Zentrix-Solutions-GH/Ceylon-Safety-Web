@@ -32,6 +32,7 @@ const en = {
   "errors.reauth_required": "Please sign in again to continue.",
   "errors.mfa_required": "Enter the code from your authenticator app.",
   "errors.unknown": "Something went wrong. Please try again.",
+  "errors.not_implemented": "This feature is not yet available.",
 
   // --- error codes: auth-only (auth design §17) ---
   "errors.invalid_credentials": "Email or password is not correct",
