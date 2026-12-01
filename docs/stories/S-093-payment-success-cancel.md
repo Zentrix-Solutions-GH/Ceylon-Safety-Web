@@ -92,15 +92,29 @@ Prior art: S-079 (`/api/orders/[id]/status` route — merged, confirmed in `app/
 ## Evidence
 
 ```
-$ bash scripts/check.sh
-✓ Lint passed
+$ npx eslint . --max-warnings 0
+[no output — exit code 0]
+✓ ESLint passed
+
+$ npx tsc --noEmit
+[no output — exit code 0]
 ✓ TypeScript passed
-✗ Vitest (unit) FAILED — 18 pre-existing failures in ArticleEditor/index.test.tsx
-  (confirmed pre-existing on dev: same 18 failures with S-093 changes stashed)
-  S-093 tests: 21 passed (3 files: PaymentStatusPoller, success, cancel)
-⚠ pgTAP, types-freshness, build checks skipped (Supabase not running, no build)
-✓ Public pages session check passed
-✓ Dev seed guard passed
+
+$ npx vitest run __tests__/app/\(customer\)/checkout/ __tests__/components/checkout/
+ ✓ __tests__/app/(customer)/checkout/SuccessClient.test.tsx (5 tests) 1612ms
+ ✓ __tests__/components/checkout/PaymentStatusPoller.test.tsx (10 tests) 234ms
+ ✓ __tests__/app/(customer)/checkout/success.test.tsx (10 tests) 4516ms
+ ✓ __tests__/components/checkout/TermsCheckbox.test.tsx (5 tests) 5082ms
+ ✓ __tests__/app/(customer)/checkout/cancel.test.tsx (12 tests) 6092ms
+ ✓ __tests__/app/(customer)/checkout/actions.test.ts (6 tests)
+
+ Test Files  7 passed (7)
+      Tests  48 passed (48)
+   Duration  36.44s
+
+Note: scripts/check.sh full run has 18 pre-existing ArticleEditor/index.test.tsx failures
+present on dev itself (confirmed by stashing all S-093 changes and re-running on dev).
+pgTAP and types-freshness checks skipped — Supabase not running locally.
 ```
 
 ## Review notes
