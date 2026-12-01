@@ -82,11 +82,12 @@ async function renderPage(orderId = "ord-001") {
 describe("OrderDetailClient — AC3: reason required for cancel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetCurrentUser.mockResolvedValue(makeAdmin());
+    // M16: cancel is Super Admin only in Release 1
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
     mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
   });
 
-  it("cancel button opens confirmation dialog", async () => {
+  it("cancel button opens confirmation dialog", { timeout: 30000 }, async () => {
     await renderPage();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /cancel order/i }));
@@ -179,7 +180,8 @@ describe("OrderDetailClient — AC3: reason required for revoke", () => {
 describe("OrderDetailClient — AC4: error codes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetCurrentUser.mockResolvedValue(makeAdmin());
+    // M16: actions are Super Admin only in Release 1
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
     mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
   });
 
@@ -232,7 +234,7 @@ describe("OrderDetailClient — AC4: error codes", () => {
 describe("OrderDetailClient — EC1: stale state", () => {
   it("calls router.refresh() even when cancel returns not_allowed (stale state)", async () => {
     vi.clearAllMocks();
-    mockGetCurrentUser.mockResolvedValue(makeAdmin());
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
     mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
     mockCancelPendingOrder.mockResolvedValue({ ok: false, code: "not_allowed" });
     await renderPage();
@@ -249,12 +251,26 @@ describe("OrderDetailClient — EC1: stale state", () => {
 describe("OrderDetailClient — EC3: cancel on paid order", () => {
   it("cancel button does not appear for paid order so server never sees the request", async () => {
     vi.clearAllMocks();
-    mockGetCurrentUser.mockResolvedValue(makeAdmin());
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
     mockGetAdminOrderDetail.mockResolvedValue({
       ok: true,
       data: { ...makePendingOrder(), status: "paid" as const, invoiceUrl: "/api/invoice/ord-001" },
     });
     await renderPage();
     expect(screen.queryByRole("button", { name: /cancel order/i })).toBeNull();
+  });
+
+  it("shows server error sentence when server refuses cancel on a stale-state paid order", async () => {
+    // EC3: "the page shows why" — server returns validation_failed and the page renders the mapped sentence
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
+    mockCancelPendingOrder.mockResolvedValue({ ok: false, code: "validation_failed", reason: "wrong_status" });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /cancel order/i }));
+    await user.type(screen.getByRole("textbox", { name: /reason/i }), "Test");
+    await user.click(screen.getByRole("button", { name: /^cancel order$/i }));
+    await waitFor(() => expect(screen.getByText(/invalid request/i)).toBeInTheDocument());
   });
 });

@@ -262,16 +262,19 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
             label={t("admin.order.detail.label.review_reason")}
             value={order.reviewReason ?? "—"}
           />
-          <div className="mt-3">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={isPending}
-              onClick={handleResolveReview}
-            >
-              {t("admin.order.detail.btn.resolve_review")}
-            </Button>
-          </div>
+          {/* AC2/M16: resolve review is a mutating action — Super Admin only in Release 1 */}
+          {isSuperAdmin && (
+            <div className="mt-3">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isPending}
+                onClick={handleResolveReview}
+              >
+                {t("admin.order.detail.btn.resolve_review")}
+              </Button>
+            </div>
+          )}
         </Section>
       )}
 
@@ -307,10 +310,10 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
         <Row label={t("admin.order.detail.label.buyer_name")} value={order.buyerName} />
         <Row label={t("admin.order.detail.label.buyer_email")} value={order.buyerEmail} />
         {order.billingSnapshot.phone && (
-          <Row label="Phone" value={order.billingSnapshot.phone} />
+          <Row label={t("admin.order.detail.label.phone")} value={order.billingSnapshot.phone} />
         )}
         {order.billingSnapshot.company && (
-          <Row label="Company" value={order.billingSnapshot.company} />
+          <Row label={t("admin.order.detail.label.company")} value={order.billingSnapshot.company} />
         )}
         {order.couponSnapshot && (
           <Row
@@ -325,7 +328,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-muted-foreground">
-              <th className="pb-2 font-medium">Title</th>
+              <th className="pb-2 font-medium">{t("admin.order.detail.label.item_title")}</th>
               <th className="pb-2 font-medium">{t("admin.order.detail.label.language")}</th>
               <th className="pb-2 text-right font-medium">{t("admin.order.detail.label.total")}</th>
             </tr>
@@ -345,7 +348,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
       {/* Payment events */}
       <Section title={t("admin.order.detail.section.payment_events")}>
         {order.paymentEvents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No payment events.</p>
+          <p className="text-sm text-muted-foreground">{t("admin.order.detail.label.no_payment_events")}</p>
         ) : (
           <ul className="space-y-2">
             {order.paymentEvents.map((ev) => (
@@ -379,7 +382,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
               <li key={dl.entitlementId} className="flex items-center gap-4 text-sm">
                 <span>{dl.language}</span>
                 <span className="text-muted-foreground">
-                  {dl.downloadsUsed}/{dl.downloadLimit} downloads used
+                  {dl.downloadsUsed}/{dl.downloadLimit} {t("admin.order.detail.label.downloads_used")}
                 </span>
                 {dl.revokedAt ? (
                   <span className="text-destructive text-xs">
@@ -422,11 +425,15 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
 
       {/* Action buttons */}
       <div className="flex flex-wrap gap-3">
-        <Button size="sm" variant="outline" disabled={isPending} onClick={handleResendEmail}>
-          {t("admin.order.detail.btn.resend_email")}
-        </Button>
+        {/* AC2/M16: resend email is a mutating action — Super Admin only in Release 1 */}
+        {isSuperAdmin && (
+          <Button size="sm" variant="outline" disabled={isPending} onClick={handleResendEmail}>
+            {t("admin.order.detail.btn.resend_email")}
+          </Button>
+        )}
 
-        {canCancel && (
+        {/* AC2/M16: cancel is Super Admin only in Release 1 */}
+        {isSuperAdmin && canCancel && (
           <Button size="sm" variant="outline" disabled={isPending} onClick={openCancelDialog}>
             {t("admin.order.detail.btn.cancel_order")}
           </Button>
@@ -463,7 +470,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
               id="cancel-reason"
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Enter reason…"
+              placeholder={t("admin.order.detail.label.reason_placeholder")}
             />
           </div>
           <DialogFooter className="mt-4">
@@ -498,7 +505,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
               id="revoke-reason"
               value={revokeReason}
               onChange={(e) => setRevokeReason(e.target.value)}
-              placeholder="Enter reason…"
+              placeholder={t("admin.order.detail.label.reason_placeholder")}
             />
           </div>
           <DialogFooter className="mt-4">

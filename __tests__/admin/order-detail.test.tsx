@@ -227,15 +227,15 @@ describe("OrderDetailClient — AC2: buttons per role", () => {
     vi.clearAllMocks();
   });
 
-  it("admin sees resend email and cancel buttons (orders.read actions)", async () => {
+  it("admin does NOT see resend email or cancel buttons (M16: Super Admin only in Release 1)", async () => {
     mockGetCurrentUser.mockResolvedValue(makeAdminUser("admin"));
     mockGetAdminOrderDetail.mockResolvedValue({
       ok: true,
       data: makeOrder({ status: "pending" }),
     });
     await renderPage();
-    expect(screen.getByRole("button", { name: /resend email/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /cancel order/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /resend email/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /cancel order/i })).toBeNull();
   });
 
   it("admin does NOT see regenerate invoice button (super admin only)", async () => {
@@ -298,7 +298,8 @@ describe("OrderDetailClient — AC2: buttons per role", () => {
 describe("OrderDetailClient — EC2: needs_review", () => {
   it("shows review section when needsReview is true", async () => {
     vi.clearAllMocks();
-    mockGetCurrentUser.mockResolvedValue(makeAdminUser("admin"));
+    // M16: resolve button only for super_admin
+    mockGetCurrentUser.mockResolvedValue(makeAdminUser("super_admin"));
     mockGetAdminOrderDetail.mockResolvedValue({
       ok: true,
       data: makeOrder({ needsReview: true, reviewReason: "Suspicious payment pattern" }),
@@ -306,6 +307,17 @@ describe("OrderDetailClient — EC2: needs_review", () => {
     await renderPage();
     expect(screen.getByText(/suspicious payment pattern/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /mark resolved/i })).toBeInTheDocument();
+  });
+
+  it("admin does not see resolve button (M16: Super Admin only)", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeAdminUser("admin"));
+    mockGetAdminOrderDetail.mockResolvedValue({
+      ok: true,
+      data: makeOrder({ needsReview: true, reviewReason: "Suspicious payment pattern" }),
+    });
+    await renderPage();
+    expect(screen.queryByRole("button", { name: /mark resolved/i })).toBeNull();
   });
 
   it("does not show review section when needsReview is false", async () => {
