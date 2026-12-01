@@ -184,8 +184,8 @@ export const REFUND_POLICY_PATH = "/refund-policy";
 export const PPTX_MAX_BYTES = 100 * 1024 * 1024; // 100 MB
 export const PREVIEW_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
-// Bank slip upload size limit (S-083). Must not exceed the hosting-server limit tested in S-002 (10 MB).
-export const SLIP_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+// Bank slip upload size limit (S-083 / Q72): 6 MB, matching client validation in SlipUpload.tsx.
+export const SLIP_MAX_BYTES = 6 * 1024 * 1024; // 6 MB
 
 // Fail fast when R2 is not configured (CLAUDE.md: missing config → startup error).
 // Skip during `next build` — Next.js sets NODE_ENV=production at build time but

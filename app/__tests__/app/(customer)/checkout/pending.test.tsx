@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
-  redirect: vi.fn(),
+  redirect: vi.fn(() => { throw new Error("NEXT_REDIRECT"); }),
 }));
 
 vi.mock("@/lib/bank/slips", () => ({
@@ -54,8 +54,7 @@ describe("AC1: not_found cases", () => {
   it("redirects to sign-in when unauthenticated", async () => {
     const { redirect } = await import("next/navigation");
     mockGetCurrentUserCached.mockResolvedValueOnce(null);
-    // redirect throws in Next.js, so we expect the promise to settle without rendering
-    await renderPage().catch(() => {});
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(redirect).toHaveBeenCalledWith("/auth/sign-in");
   });
 
