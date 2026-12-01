@@ -151,6 +151,7 @@ export default function OrderDetailClient({ order, isSuperAdmin }: Props) {
     clearMessage();
     setIsPending(true);
     try {
+      // NOTE_SCHEMA = z.string().min(0).max(500): empty note is valid for resolve-review (flag-clear only)
       const result = await resolveReview(order.orderId, "");
       router.refresh();
       if (result.ok) {
