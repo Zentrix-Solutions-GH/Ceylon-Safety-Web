@@ -252,3 +252,18 @@ describe("CancelPage — no order param", () => {
     expect(notFound).toBe(true);
   });
 });
+
+// Non-UUID order param → 404 (defence-in-depth, before DB call)
+describe("CancelPage — non-UUID order param", () => {
+  it("returns 404 for a non-UUID order param without calling getMyOrder", async () => {
+    let notFound = false;
+    try {
+      await CancelPage({ searchParams: Promise.resolve({ order: "not-a-uuid" }) });
+    } catch (e: unknown) {
+      if (e instanceof Error && e.message === "NEXT_NOT_FOUND") notFound = true;
+    }
+
+    expect(notFound).toBe(true);
+    expect(mockGetMyOrder).not.toHaveBeenCalled();
+  });
+});

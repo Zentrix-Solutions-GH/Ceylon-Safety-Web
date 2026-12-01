@@ -1,5 +1,6 @@
 ﻿import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
+import { z } from "zod";
 import { getMyOrder } from "@/lib/orders/read";
 import { t } from "@/messages/en";
 import CancelClient from "./CancelClient";
@@ -11,7 +12,7 @@ interface Props {
 export default async function CancelPage({ searchParams }: Props) {
   const { order: orderId } = await searchParams;
 
-  if (!orderId) notFound();
+  if (!orderId || !z.string().uuid().safeParse(orderId).success) notFound();
 
   const result = await getMyOrder(orderId);
 

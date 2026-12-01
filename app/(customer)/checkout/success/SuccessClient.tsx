@@ -50,7 +50,7 @@ export default function SuccessClient({ orderId }: Props) {
       <main className="mx-auto max-w-lg px-4 py-12 text-center">
         <h1 className="mb-2 text-2xl font-semibold">{t("checkout.success.expired.heading")}</h1>
         <Link
-          href={`/sign-in?next=/checkout/success?order=${encodeURIComponent(orderId)}`}
+          href={`/sign-in?next=${encodeURIComponent(`/checkout/success?order=${orderId}`)}`}
           className="text-sm text-primary underline"
         >
           {t("checkout.success.expired.sign_in_link")}

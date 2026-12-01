@@ -64,8 +64,9 @@ describe("SuccessClient — EC3: session expired", () => {
 
     expect(screen.getByText("checkout.success.expired.heading")).toBeTruthy();
     const link = screen.getByRole("link", { name: "checkout.success.expired.sign_in_link" });
-    expect((link as HTMLAnchorElement).href).toContain("/sign-in");
-    expect((link as HTMLAnchorElement).href).toContain("order-uuid-1");
+    const url = new URL((link as HTMLAnchorElement).href, "http://x");
+    expect(url.pathname).toBe("/sign-in");
+    expect(url.searchParams.get("next")).toBe("/checkout/success?order=order-uuid-1");
   });
 });
 

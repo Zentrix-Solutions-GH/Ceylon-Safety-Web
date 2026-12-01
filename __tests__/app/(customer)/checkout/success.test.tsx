@@ -185,3 +185,18 @@ describe("SuccessPage — no order param", () => {
     expect(notFound).toBe(true);
   });
 });
+
+// Non-UUID order param → 404 (defence-in-depth, before DB call)
+describe("SuccessPage — non-UUID order param", () => {
+  it("returns 404 for a non-UUID order param without calling getMyOrder", async () => {
+    let notFound = false;
+    try {
+      await SuccessPage({ searchParams: Promise.resolve({ order: "not-a-uuid" }) });
+    } catch (e: unknown) {
+      if (e instanceof Error && e.message === "NEXT_NOT_FOUND") notFound = true;
+    }
+
+    expect(notFound).toBe(true);
+    expect(mockGetMyOrder).not.toHaveBeenCalled();
+  });
+});
