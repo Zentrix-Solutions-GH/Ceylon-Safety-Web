@@ -141,6 +141,8 @@ S-101 introduced no new test failures.
 - **P0** `lib/admin/today.ts:132,163,181,191,201` — PostgREST aggregate column syntax `select("count, oldest:created_at.min()")` is not the codebase standard (see `lib/settings/bank.ts:14`); `data.count` is `undefined`, all counts silently 0. Fix: use `.select("id", { count: "exact", head: true })`. (full-review 2026-11-24)
 - **P1** `lib/admin/today.ts:92` — `has_permission` RPC errors silently become `false`; discards error field. Fix: destructure and handle `error`. (full-review 2026-11-24)
 - **P1** `lib/admin/today.ts:214` — AC3 requires no-store but no `noStore()` call present. Fix: `import { unstable_noStore as noStore } from 'next/cache'` and call at top of `getAdminToday`. (full-review 2026-11-24)
+- **P1** `lib/admin/today.ts:217` — `countTodayOrders` uses `.select("gross:total_cents.sum()")` (PostgREST computed-column aggregate); if PostgREST < 12, `grossCents` silently returns 0. (full-review 2026-12-01) ✅ resolved — undefined-type guard + test added (2026-12-02)
+- **P1** `lib/admin/today.ts:240` — AC7 idempotency of `writeSessionStart` not confirmed in this PR. (full-review 2026-12-01) ✅ resolved — confirmed by `__tests__/lib/audit/session-start.test.ts` (sequential + concurrent duplicate-call tests pre-exist)
 
 ## After this merges, a user can:
 
