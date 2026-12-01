@@ -617,6 +617,26 @@ const en = {
   "admin.staff.error.not_found_remove": "Action failed, please refresh and try again",
   "admin.staff.error.unknown": "Something went wrong, please try again",
 
+  // --- admin users list (S-106) ---
+  "admin.users.page_title": "Users",
+  "admin.users.heading": "Users",
+  "admin.users.search_label": "Search users",
+  "admin.users.search_placeholder": "Name or email (at least 3 characters)…",
+  "admin.users.search_hint": "Type at least 3 characters to search.",
+  "admin.users.empty": "No user found with that name or email.",
+  "admin.users.deleted_user": "Deleted user",
+  "admin.users.table.name": "Name",
+  "admin.users.table.email": "Email",
+  "admin.users.table.joined": "Joined",
+  "admin.users.table.status": "Status",
+  "admin.users.table.paid_orders": "Paid orders",
+  "admin.users.page_prev": "Previous",
+  "admin.users.page_next": "Next",
+  "admin.users.page_label": "Page {current} of {total}",
+  "admin.users.error.rate_limited": "Too many actions in a short time. Please wait a minute.",
+  "admin.users.error.validation_failed": "Search term is not valid.",
+  "admin.users.error.unknown": "Something went wrong. Please try again.",
+
   // --- home page hero (UI redesign) ---
   "home.hero.badge": "Safety First, Every Day",
   "home.hero.heading_line1": "Learn. Stay Safe.",
