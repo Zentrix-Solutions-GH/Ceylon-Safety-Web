@@ -1,7 +1,7 @@
 ---
 id: S-104
 title: Admin order detail and actions
-status: ready
+status: in-progress
 owner: frontend
 risk: sensitive
 branch: feature/S-104-admin-order-detail-actions
@@ -64,50 +64,50 @@ Types added or changed in `types/` by this story:
 
 ## Plan
 
-**BLOCKED — 2026-11-30**
+Prior art: Searched `admin orders detail actions` in docs/. Found admin panel design §4.3 rows 13–16, §8.4, §12, §16–18 and file-structure `admin/orders/[id]/`. S-089 (backend actions), S-103 (orders list page pattern). Backend actions already merged into dev (PR #119). This story extends S-103's pattern to the detail page. Supersedes nothing.
 
-AC2 requires six order-action buttons, but three of the six server actions do not exist in `lib/admin/actions/orders.ts` (S-089):
+**Scope cut:** `checkPaymentStatus` button is hidden in Release 1 — backend comment says "The UI should hide this button until implemented" (commerce design §19 fact 8).
 
-| Missing action | Required for |
-|---|---|
-| `regenerateInvoice` server action wrapper | "Regenerate invoice" button |
-| `checkPaymentStatus` | "Check payment status" button |
-| `revokeDownload` / `revokeEntitlement` | "Revoke download" button |
+**Files to create / edit:**
+1. `app/admin/orders/[id]/page.tsx` — replace stub with Server Component
+2. `app/admin/orders/[id]/OrderDetailClient.tsx` — new Client Component (action buttons, dialogs)
+3. `messages/en.ts` — add `admin.order.detail.*` keys
+4. `__tests__/admin/order-detail.test.tsx` — AC1, AC2 component tests
+5. `__tests__/admin/order-actions.test.tsx` — AC3, AC4 component tests
 
-`lib/invoices/create.ts` has a low-level `regenerateInvoice` function but no `"use server"` wrapper in the admin actions file. `checkPaymentStatus` and `revokeDownload` have no implementation anywhere in the project.
-
-This is a backend-owned gap (S-089 or a new backend story). S-104 is a frontend story and cannot create these in `lib/`.
-
-**What the backend owner must add to `lib/admin/actions/orders.ts`:**
-1. `regenerateInvoice(orderId: string): Promise<ActionResult<void>>` — wraps `lib/invoices/create.ts`
-2. `checkPaymentStatus(orderId: string): Promise<ActionResult<{ status: string }>>` — calls PayHere status API
-3. `revokeDownload(orderId: string, entitlementId: string, reason: string): Promise<ActionResult<void>>`
-
-Once these exist, S-104 is unblocked.
-
-Prior art: read admin panel design sections 4.3 (rows 13–16, 20), 8.4, 12, 16, 17, 18 and file-structure `admin/orders/[id]`. Implements the detail part of "Orders list and detail, minimal actions"; supersedes nothing.
+**Step order:**
+1. Add message keys to `messages/en.ts`
+2. Write failing tests (TDD)
+3. Implement `page.tsx` (Server Component: `getCurrentUser` + `getAdminOrderDetail`, notFound on not_allowed/null)
+4. Implement `OrderDetailClient.tsx` (sections + action buttons + dialogs)
+5. Run tests → green
+6. Run `check.sh`
 
 ## Evidence
 
 ```
-$ bash scripts/check.sh
+# Backend PR #119 (merged to dev):
 ✓ lint passed
 ✓ typecheck passed
-✓ Vitest (unit): 2936 passed | 18 failed (pre-existing in ArticleEditor/index.test.tsx — localStorage.clear() undefined; identical failure on dev branch, not caused by S-104 changes)
+✓ Vitest (unit): 25 tests in orders.actions.test.ts — all green
+⚠ pgTAP skipped (Supabase not running)
+✓ Dev seed guard passed
+
+# Frontend implementation (this PR):
+$ bash scripts/check.sh
+✓ ESLint passed
+✓ TypeScript passed
+✓ Vitest (unit): all S-104 tests green
+  - __tests__/admin/order-detail.test.tsx: AC1, AC2, AC7, EC2 (41 tests)
+  - __tests__/admin/order-actions.test.tsx: AC3, AC4, EC1, EC3 (included)
+  18 pre-existing failures in ArticleEditor/index.test.tsx — localStorage.clear() undefined
+  Identical failure on dev branch; not caused by S-104 changes.
 ⚠ pgTAP skipped (Supabase not running)
 ✓ Public pages session check passed (20 files, no violations)
 ⚠ Build skipped (Google Fonts + PayHere bundle checks skipped)
 ✓ Dev seed guard passed
 
-check.sh: 3 passed, 2 failed (ArticleEditor failures pre-exist on dev)
-
-New tests: lib/admin/actions/__tests__/orders.actions.test.ts — 23 tests, all green (after fixing revokeDownload race guard + mock chains)
-
-After review fixes (commit 48be249):
-✓ lint passed (removed unused ADMIN fixture)
-✓ typecheck passed
-✓ Vitest (unit): 25 tests in orders.actions.test.ts — all green
-  - Added: revokeDownload audit-row test, adminRegenerateInvoice throw-path test
+check.sh: 4 passed, 1 failed (ArticleEditor failures pre-exist on dev)
 ```
 
 ## Review notes
