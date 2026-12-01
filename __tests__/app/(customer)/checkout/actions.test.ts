@@ -25,9 +25,16 @@ describe("cancelPendingOrderAction — input validation", () => {
 
   it("delegates to cancelPendingOrder for a valid UUID", async () => {
     mockCancelPendingOrder.mockResolvedValue({ ok: true });
-    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    const uuid = "123e4567-e89b-12d3-a456-426614174000"; // RFC 4122 example UUID — valid format only
     const result = await cancelPendingOrderAction(uuid);
     expect(mockCancelPendingOrder).toHaveBeenCalledWith(uuid);
     expect(result).toEqual({ ok: true });
+  });
+
+  it("passes not_allowed from the lib through to the caller unchanged", async () => {
+    mockCancelPendingOrder.mockResolvedValue({ ok: false, code: "not_allowed" });
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    const result = await cancelPendingOrderAction(uuid);
+    expect(result).toEqual({ ok: false, code: "not_allowed" });
   });
 });
