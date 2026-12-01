@@ -31,7 +31,7 @@ vi.mock("@/lib/orders/read", () => ({
 import SuccessPage from "@/app/(customer)/checkout/success/page";
 
 const PAID_ORDER = {
-  orderId: "order-uuid-1",
+  orderId: "00000000-0000-4000-8000-000000000001",
   orderNumber: "CS-001",
   status: "paid" as const,
   totalCents: 2500,
@@ -63,7 +63,7 @@ describe("SuccessPage — AC1: auth guard", () => {
 
     let redirectUrl = "";
     try {
-      await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+      await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     } catch (e: unknown) {
       if (e instanceof Error && e.message === "NEXT_REDIRECT") {
         redirectUrl = (e as Error & { url: string }).url;
@@ -74,7 +74,7 @@ describe("SuccessPage — AC1: auth guard", () => {
     const url = new URL(redirectUrl, "http://x");
     expect(url.pathname).toBe("/sign-in");
     const next = url.searchParams.get("next");
-    expect(next).toBe("/checkout/success?order=order-uuid-1");
+    expect(next).toBe("/checkout/success?order=00000000-0000-4000-8000-000000000001");
   });
 
   it("returns 404 when the user is not the order owner", async () => {
@@ -82,7 +82,7 @@ describe("SuccessPage — AC1: auth guard", () => {
 
     let notFound = false;
     try {
-      await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+      await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     } catch (e: unknown) {
       if (e instanceof Error && e.message === "NEXT_NOT_FOUND") notFound = true;
     }
@@ -96,7 +96,7 @@ describe("SuccessPage — EC1: already paid", () => {
   it("shows Payment received immediately without polling for a paid order", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: PAID_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.success.paid.heading")).toBeTruthy();
@@ -106,7 +106,7 @@ describe("SuccessPage — EC1: already paid", () => {
   it("shows a download link per item with titleSnapshot text pointing to /download/[orderItemId]", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: PAID_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     const link = screen.getByRole("link", { name: "Fire Safety Checklist" });
@@ -116,7 +116,7 @@ describe("SuccessPage — EC1: already paid", () => {
   it("shows the My Purchases link on the paid state", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: PAID_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     const purchasesLink = screen.getByRole("link", { name: "checkout.success.paid.purchases_link" });
@@ -129,7 +129,7 @@ describe("SuccessPage — AC2: pending state", () => {
   it("shows confirming payment message for a pending order", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: PENDING_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.success.pending.heading")).toBeTruthy();
@@ -141,7 +141,7 @@ describe("SuccessPage — EC4: cancelled order", () => {
   it("shows cancelled message with cart link for a cancelled order", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: CANCELLED_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.success.cancelled.heading")).toBeTruthy();
@@ -155,7 +155,7 @@ describe("SuccessPage — EC2: failed/expired order", () => {
   it("shows failed message for a failed order", async () => {
     mockGetMyOrder.mockResolvedValue({ ok: true, data: FAILED_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.success.failed.heading")).toBeTruthy();
@@ -165,7 +165,7 @@ describe("SuccessPage — EC2: failed/expired order", () => {
     const REFUNDED_ORDER = { ...PAID_ORDER, status: "refunded" as const };
     mockGetMyOrder.mockResolvedValue({ ok: true, data: REFUNDED_ORDER });
 
-    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "order-uuid-1" }) });
+    const jsx = await SuccessPage({ searchParams: Promise.resolve({ order: "00000000-0000-4000-8000-000000000001" }) });
     render(jsx as React.ReactElement);
 
     expect(screen.getByText("checkout.success.failed.heading")).toBeTruthy();
