@@ -1,11 +1,11 @@
 ---
 id: S-104
 title: Admin order detail and actions
-status: in-progress
+status: pr-open
 owner: frontend
 risk: sensitive
 branch: feature/S-104-admin-order-detail-actions
-pr: ~
+pr: 123
 depends_on: [S-089, S-103]
 reqs: [REQ-144, REQ-145, REQ-150]
 ---
