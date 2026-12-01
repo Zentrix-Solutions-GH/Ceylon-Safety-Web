@@ -7,8 +7,9 @@ vi.mock("@/messages/en", () => ({
   t: (key: string) => key,
 }));
 
+const mockRefresh = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
 }));
 
 vi.mock("next/link", () => ({
@@ -40,6 +41,18 @@ import SuccessClient from "@/app/(customer)/checkout/success/SuccessClient";
 
 beforeEach(() => {
   capturedCallbacks = {};
+  mockRefresh.mockReset();
+});
+
+// AC2/AC3: onPaid triggers router.refresh() so the server component reloads and shows download links
+describe("SuccessClient — AC2/AC3: onPaid triggers router.refresh", () => {
+  it("calls router.refresh() when onPaid fires", () => {
+    render(<SuccessClient orderId="order-uuid-1" />);
+
+    act(() => { capturedCallbacks.onPaid?.(); });
+
+    expect(mockRefresh).toHaveBeenCalledOnce();
+  });
 });
 
 // EC3: session-expired page-level render

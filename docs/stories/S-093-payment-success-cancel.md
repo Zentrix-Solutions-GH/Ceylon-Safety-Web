@@ -45,6 +45,7 @@ Types added or changed in `types/` by this story (for contract-checker agent):
 
 - Bank transfer pending page (S-094)
 - Marking orders paid (that is S-080 webhook)
+- EC2 gap: a `pending` order whose card payment window has lapsed but whose status has not yet been reaped to `cancelled` by the background expiry job shows the retry/cancel UI instead of "Order expired". The cancel page does not read `expires_at`. Acceptable because the background job reaps expired orders quickly; the user will see the "Order expired" state on their next visit.
 
 ## Assumptions accepted
 
