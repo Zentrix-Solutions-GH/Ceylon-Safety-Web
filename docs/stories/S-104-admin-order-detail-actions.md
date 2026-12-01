@@ -115,6 +115,12 @@ check.sh: 4 passed, 1 failed (ArticleEditor failures pre-exist on dev)
 - **P0** `lib/admin/actions/orders.ts:466-476` — `revokeDownload` race guard dead code: `.select()` without `{ count: "exact" }` returns `count: null`; the `count === 0` check never fires, leaving the race window open. Fix: `.select("*", { count: "exact" })` or destructure `data` and check `data.length === 0`. (full-review 2026-11-30)
 - **P1** `lib/admin/actions/orders.ts:18` — `PERMISSION = "orders.read"` used for mutating actions (regenerate invoice, revoke download). Needs owner call: should mutating actions require a write-level permission, or is `orders.read` correct here? (full-review 2026-11-30)
 - **P1** `lib/admin/actions/__tests__/orders.actions.test.ts:~170,~300` — Admin-role tests assert `ok: true` but story Assumption M16 says "Super Admin only until `orders.manage` added". Confirm intended gate and align tests. (full-review 2026-11-30)
+- **P0** `lib/admin/actions/orders.ts:278,328,363` — `cancelPendingOrder`, `resolveReview`, `resendOrderEmail` call `requireStaff("orders.read")` instead of `requireSuperAdmin()`. An admin-role session can POST directly to these server action endpoints, bypassing the UI-side `isSuperAdmin` guard. AC2/M16 requires Super Admin only. Fix: change to `requireSuperAdmin()`. (full-review 2026-12-02)
+- **P0** `app/admin/orders/[id]/OrderDetailClient.tsx:316–323` — EC4 unimplemented: buyer name/email rendered unconditionally; if backend `getOrderDetail` returns PII for Super Admin buyers, admin-role staff will see it. Verify backend RLS covers this; if not, add guard. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-actions.test.tsx` — AC4: `already_done` only tested for `revokeDownload`; add same test for `cancelPendingOrder`. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-detail.test.tsx:203–220` — AC7: only `not_allowed` path tested; add test for `getOrderDetail` returning `null` → `notFound()`. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-actions.test.tsx` — EC2: no assertion that `router.refresh()` called after successful `resolveReview`. (full-review 2026-12-02)
+- **P1** `lib/admin/actions/orders.ts:482` — `revokeDownload` UPDATE uses `.select("*", { count: "exact" })`; minimise to `.select("id", { count: "exact" })`. (full-review 2026-12-02)
 
 ## After this merges, a user can:
 
