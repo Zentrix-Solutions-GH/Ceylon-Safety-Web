@@ -123,6 +123,13 @@ P1 (addressed as scope cut): `e2e/admin-users.spec.ts` referenced in test plan b
 
 P2 (resolved): AC checkboxes ticked; `displayName || "Deleted user"` is correct — backend sets empty string for anonymised rows, `UserListItem.displayName` is `string`.
 
+**Full-review findings (2026-12-02):**
+
+- **P1** `components/admin/UsersListClient.tsx:21` — `PAGE_SIZE = 25` duplicates `lib/admin/list-users.ts:13`. If the backend page size changes, `Pagination` will show the wrong page count. Export from `types/user.ts` or a shared constants file.
+- **P1** `components/admin/UsersListClient.tsx:184` — `displayName || "Deleted user"` treats blank display names the same as anonymised rows. A customer who signed up without a display name would be labelled "Deleted user". Backend should return `null` for anonymised vs `""` for blank, and `UserListItem.displayName` typed as `string | null`; or check `user.status`.
+- **P2** `app/__tests__/admin/users-list.test.tsx:210-227` — EC4/EC5 tests only exercise the error-prop path, not actual typed input through the component.
+- **P2** `app/admin/users/page.tsx:33` — `notFound()` relies on `requireStaff` returning exactly `"not_allowed"`; worth a comment to make future helper changes visibly breaking.
+
 ## After this merges, a user can:
 
 - Staff with `users.read` find a customer by name or email and see their paid order count.

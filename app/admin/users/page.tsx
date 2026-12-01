@@ -30,6 +30,7 @@ export default async function AdminUsersPage({
   const result = await listUsers({ search: search || undefined, page });
 
   if (!result.ok) {
+    // requireStaff returns "not_allowed" for missing users.read permission.
     if (result.code === "not_allowed") notFound();
     return (
       <div>

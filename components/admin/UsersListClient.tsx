@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { t } from "@/messages/en";
+import { USERS_PAGE_SIZE } from "@/types/user";
 import type { UserListItem } from "@/types/user";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -18,7 +19,7 @@ interface UsersListClientProps {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const SL_TZ = "Asia/Colombo";
-const PAGE_SIZE = 25;
+const PAGE_SIZE = USERS_PAGE_SIZE;
 const SEARCH_MIN = 3;
 
 function formatDate(iso: string): string {
@@ -182,7 +183,9 @@ export default function UsersListClient({
               {items.map((user) => (
                 <tr key={user.id} className="border-b last:border-0">
                   <td className="px-4 py-2">
-                    {user.displayName || t("admin.users.deleted_user")}
+                    {user.status === "deleted"
+                      ? t("admin.users.deleted_user")
+                      : user.displayName || "—"}
                   </td>
                   <td className="px-4 py-2 text-muted-foreground">
                     {user.email ?? "—"}

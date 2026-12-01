@@ -139,10 +139,16 @@ describe("AC3: empty state and anonymised rows", () => {
     expect(screen.getByText("No user found with that name or email.")).toBeDefined();
   });
 
-  it("shows 'Deleted user' for null displayName", () => {
-    const user = makeUser({ displayName: "", email: null });
+  it("shows 'Deleted user' for anonymised rows (status=deleted)", () => {
+    const user = makeUser({ displayName: "Deleted user", email: null, status: "deleted" });
     render(<UsersListClient {...DEFAULT_PROPS} items={[user]} />);
     expect(screen.getByText("Deleted user")).toBeDefined();
+  });
+
+  it("does NOT show 'Deleted user' for an active user with blank display name", () => {
+    const user = makeUser({ displayName: "", status: "active" });
+    render(<UsersListClient {...DEFAULT_PROPS} items={[user]} />);
+    expect(screen.queryByText("Deleted user")).toBeNull();
   });
 });
 
@@ -201,6 +207,18 @@ describe("EC4: search too long", () => {
     render(<UsersListClient {...DEFAULT_PROPS} items={[]} error="validation_failed" />);
     expect(screen.getByText("Search term is not valid.")).toBeDefined();
   });
+
+  it("still calls router.replace for a 31-char input (server enforces the limit)", async () => {
+    mockReplace.mockClear();
+    render(<UsersListClient {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("searchbox");
+    await userEvent.type(input, "a".repeat(31));
+    fireEvent.submit(input.closest("form")!);
+    // Client does not block: request goes to server which returns validation_failed
+    expect(mockReplace).toHaveBeenCalledWith(
+      expect.stringContaining("search=" + "a".repeat(31))
+    );
+  });
 });
 
 // ─── EC5: special character rejection ────────────────────────────────────────
@@ -209,5 +227,16 @@ describe("EC5: special characters in search", () => {
   it("shows validation error when backend returns validation_failed for bad chars", () => {
     render(<UsersListClient {...DEFAULT_PROPS} items={[]} error="validation_failed" />);
     expect(screen.getByText("Search term is not valid.")).toBeDefined();
+  });
+
+  it("still calls router.replace for input containing special chars (server enforces)", async () => {
+    mockReplace.mockClear();
+    render(<UsersListClient {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("searchbox");
+    await userEvent.type(input, "foo,bar");
+    fireEvent.submit(input.closest("form")!);
+    expect(mockReplace).toHaveBeenCalledWith(
+      expect.stringContaining("search=foo")
+    );
   });
 });
