@@ -66,7 +66,8 @@ export default function PaymentStatusPoller({
           }
           if (status === "failed" || status === "cancelled") {
             stopped.current = true;
-            onFailedRef.current ? onFailedRef.current() : onTimeoutRef.current();
+            if (onFailedRef.current) onFailedRef.current();
+            else onTimeoutRef.current();
             return;
           }
         }

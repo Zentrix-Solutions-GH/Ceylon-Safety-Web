@@ -1,6 +1,6 @@
 // S-093: PaymentStatusPoller — AC2, AC4, AC5
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, act } from "@testing-library/react";
 import React from "react";
 
 vi.mock("@/messages/en", () => ({
