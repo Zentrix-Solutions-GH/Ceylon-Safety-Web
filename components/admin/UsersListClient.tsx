@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { t } from "@/messages/en";
 import type { UserListItem } from "@/types/user";
@@ -97,7 +97,6 @@ export default function UsersListClient({
   const router = useRouter();
   const [inputValue, setInputValue] = useState(search);
   const [showHint, setShowHint] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -130,7 +129,7 @@ export default function UsersListClient({
   return (
     <div>
       {/* Search form */}
-      <form ref={formRef} onSubmit={handleSubmit} className="mb-4 flex gap-2">
+      <form onSubmit={handleSubmit} className="mb-4 flex gap-2">
         <label htmlFor="users-search" className="sr-only">
           {t("admin.users.search_label")}
         </label>
@@ -163,7 +162,7 @@ export default function UsersListClient({
       )}
 
       {/* Table */}
-      {items.length === 0 && !error ? (
+      {items.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
           {t("admin.users.empty")}
         </p>
