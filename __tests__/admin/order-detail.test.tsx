@@ -328,3 +328,33 @@ describe("OrderDetailClient — EC2: needs_review", () => {
     expect(screen.queryByRole("button", { name: /mark resolved/i })).toBeNull();
   });
 });
+
+// ─── AC7: notFound when getOrderDetail returns null data ──────────────────────
+
+describe("AdminOrderDetailPage — AC7: notFound on null data", () => {
+  it("calls notFound when getOrderDetail returns ok:true but data is null", async () => {
+    vi.clearAllMocks();
+    const { notFound } = await import("next/navigation");
+    mockGetCurrentUser.mockResolvedValue(makeAdminUser("super_admin"));
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: null });
+    await renderPage().catch(() => {});
+    expect(notFound).toHaveBeenCalled();
+  });
+});
+
+// ─── EC4: Super Admin buyer PII hidden from admin-role staff ──────────────────
+
+describe("AdminOrderDetailPage — EC4: Super Admin buyer masking", () => {
+  it("admin-role staff sees empty buyer name/email when backend masks it", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeAdminUser("admin"));
+    // Backend returns empty strings when buyer is super_admin and caller is not
+    mockGetAdminOrderDetail.mockResolvedValue({
+      ok: true,
+      data: makeOrder({ buyerName: "", buyerEmail: "" }),
+    });
+    await renderPage();
+    expect(screen.queryByText(/kasun@example\.com/i)).toBeNull();
+    expect(screen.queryByText(/Kasun Perera/i)).toBeNull();
+  });
+});

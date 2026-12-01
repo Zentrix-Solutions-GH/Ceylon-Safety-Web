@@ -67,10 +67,6 @@ function makeSuperAdmin() {
   return { id: "user-001", claimedRole: "super_admin" as const };
 }
 
-function makeAdmin() {
-  return { id: "user-002", claimedRole: "admin" as const };
-}
-
 async function renderPage(orderId = "ord-001") {
   const { default: Page } = await import("@/app/admin/orders/[id]/page");
   const jsx = await Page({ params: Promise.resolve({ id: orderId }) });
@@ -185,6 +181,19 @@ describe("OrderDetailClient — AC4: error codes", () => {
     mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
   });
 
+  it("shows already_done message when cancelPendingOrder returns validation_failed/already_done", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
+    mockCancelPendingOrder.mockResolvedValue({ ok: false, code: "validation_failed", reason: "already_done" });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /cancel order/i }));
+    await user.type(screen.getByRole("textbox", { name: /reason/i }), "Test");
+    await user.click(screen.getByRole("button", { name: /^cancel order$/i }));
+    await waitFor(() => expect(screen.getByText(/already done/i)).toBeInTheDocument());
+  });
+
   it("shows already_done message when revokeDownload returns validation_failed/already_done", async () => {
     vi.clearAllMocks();
     mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
@@ -272,5 +281,21 @@ describe("OrderDetailClient — EC3: cancel on paid order", () => {
     await user.type(screen.getByRole("textbox", { name: /reason/i }), "Test");
     await user.click(screen.getByRole("button", { name: /^cancel order$/i }));
     await waitFor(() => expect(screen.getByText(/invalid request/i)).toBeInTheDocument());
+  });
+});
+
+// ─── EC2: router.refresh() after resolveReview ───────────────────────────────
+
+describe("OrderDetailClient — EC2: router.refresh() after resolveReview", () => {
+  it("calls router.refresh() after successful resolveReview", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    const reviewOrder = { ...makePendingOrder(), needsReview: true, reviewReason: "Suspicious" };
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: reviewOrder });
+    mockResolveReview.mockResolvedValue({ ok: true });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /mark resolved/i }));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 });

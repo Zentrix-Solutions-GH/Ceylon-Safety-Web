@@ -153,7 +153,7 @@ export async function getOrderDetail(
       "needs_review, review_reason, " +
       "billing_name, billing_email, billing_phone, billing_company, billing_address, " +
       "coupon_code_snapshot, coupon_type_snapshot, coupon_value_snapshot, " +
-      "profiles!orders_user_id_fkey(id, first_name, last_name, email), " +
+      "profiles!orders_user_id_fkey(id, first_name, last_name, email, claimed_role), " +
       "order_items(id, document_id, title_snapshot, language, line_total_cents), " +
       "payment_events(id, received_at, status_code, outcome, payload), " +
       "entitlements(id, language, downloads_used, download_limit, revoked_at), " +
@@ -241,10 +241,15 @@ export async function getOrderDetail(
       paymentMethod: r["payment_method"] != null ? String(r["payment_method"]) : null,
       totalCents: Number(r["total_cents"] ?? 0),
       createdAt: String(r["created_at"] ?? ""),
-      buyerName: profile
-        ? `${profile["first_name"] ?? ""} ${profile["last_name"] ?? ""}`.trim()
-        : "",
-      buyerEmail: profile ? String(profile["email"] ?? "") : "",
+      // EC4: mask PII when the buyer is a super_admin and the caller is not.
+      buyerName: profile && (!isSuperAdmin && profile["claimed_role"] === "super_admin")
+        ? ""
+        : profile
+          ? `${profile["first_name"] ?? ""} ${profile["last_name"] ?? ""}`.trim()
+          : "",
+      buyerEmail: profile && (!isSuperAdmin && profile["claimed_role"] === "super_admin")
+        ? ""
+        : profile ? String(profile["email"] ?? "") : "",
       needsReview: Boolean(r["needs_review"]),
       reviewReason: r["review_reason"] != null ? String(r["review_reason"]) : null,
       billingSnapshot: {
@@ -275,7 +280,7 @@ export async function cancelPendingOrder(
   const reasonParsed = REASON_SCHEMA.safeParse(reason);
   if (!reasonParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
@@ -325,7 +330,7 @@ export async function resolveReview(
   const noteParsed = NOTE_SCHEMA.safeParse(note);
   if (!noteParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
@@ -360,7 +365,7 @@ export async function resendOrderEmail(
   const idParsed = UUID_SCHEMA.safeParse(orderId);
   if (!idParsed.success) return { ok: false, code: "validation_error" };
 
-  const auth = await requireStaff(PERMISSION);
+  const auth = await requireSuperAdmin();
   if (!auth.ok) return { ok: false, code: "not_allowed" };
 
   const sb = await createSupabaseServiceRoleClient();
@@ -479,7 +484,7 @@ export async function revokeDownload(
     .eq("id", entParsed.data)
     .is("revoked_at", null)
     .eq("downloads_used", 0)
-    .select("*", { count: "exact" });
+    .select("id", { count: "exact" });
 
   if (updateError) return { ok: false, code: "unknown" };
   // Zero rows updated means a concurrent download or revoke won the race.
