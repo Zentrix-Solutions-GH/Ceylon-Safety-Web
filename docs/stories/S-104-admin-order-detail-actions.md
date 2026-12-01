@@ -121,6 +121,9 @@ check.sh: 4 passed, 1 failed (ArticleEditor failures pre-exist on dev)
 - **P1** `__tests__/admin/order-detail.test.tsx:203–220` — AC7: only `not_allowed` path tested; add test for `getOrderDetail` returning `null` → `notFound()`. (full-review 2026-12-02)
 - **P1** `__tests__/admin/order-actions.test.tsx` — EC2: no assertion that `router.refresh()` called after successful `resolveReview`. (full-review 2026-12-02)
 - **P1** `lib/admin/actions/orders.ts:482` — `revokeDownload` UPDATE uses `.select("*", { count: "exact" })`; minimise to `.select("id", { count: "exact" })`. (full-review 2026-12-02)
+- **P1** `lib/admin/actions/orders.ts:244–252` — EC4 masking logic has no backend unit test; frontend contract test only. Backend owner to add test. (full-review 2026-12-02 round 2)
+- **P1** `lib/admin/actions/__tests__/orders.actions.test.ts:~170,~300` — backend admin-role tests may still assert `ok:true` for now-locked functions; backend owner to verify mocks align with `requireSuperAdmin()`. (full-review 2026-12-02 round 2)
+- **APPROVED WITH FOLLOW-UPS** — Overall 90/100. All P0s resolved. Backend owner items remain. (full-review 2026-12-02 round 2)
 
 ## After this merges, a user can:
 
