@@ -481,3 +481,26 @@ describe("AC4/EC3: Sri Lanka day boundary", () => {
     vi.useRealTimers();
   });
 });
+
+// ─── P1-1: countTodayOrders gross aggregate undefined guard ──────────────────
+
+describe("countTodayOrders: PostgREST < 12 guard", () => {
+  it("logs an error when gross aggregate returns undefined (PostgREST < 12 symptom)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    setupAdminWithAllPerms();
+    // Simulate PostgREST < 12: sum aggregate returns a row but gross key is absent (undefined).
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") return qb({ count: 2, oldest: null, rows: [{}] }); // gross: undefined
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // Falls back to 0 and emits a warning.
+    expect(result.todayOrders?.grossCents).toBe(0);
+    const warnCalls = errorSpy.mock.calls.map((c) => String(c[0]));
+    expect(warnCalls.some((m) => m.includes("PostgREST < 12"))).toBe(true);
+    errorSpy.mockRestore();
+  });
+});

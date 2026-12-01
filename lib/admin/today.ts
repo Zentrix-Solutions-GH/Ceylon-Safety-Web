@@ -229,6 +229,12 @@ async function countTodayOrders(supabase: Supabase): Promise<TodayOrdersLine> {
   type SumRow = { gross: number | null };
   if (sumRes.error) console.error("[countTodayOrders] aggregate failed:", sumRes.error);
   const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
+  // If the aggregate ran without error but gross is neither a number nor null, PostgREST
+  // does not support column-level aggregates (requires PostgREST ≥ 12). Log so it is
+  // visible in observability; grossCents falls back to 0 via the ?? below.
+  if (!sumRes.error && sumRow !== null && sumRow.gross !== null && typeof sumRow.gross !== "number") {
+    console.error("[countTodayOrders] gross aggregate returned unexpected type — PostgREST < 12? grossCents will be 0.");
+  }
   return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };
 }
 
