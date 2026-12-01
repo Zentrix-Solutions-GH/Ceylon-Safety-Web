@@ -114,6 +114,16 @@ describe("AC2: search box", () => {
     );
   });
 
+  it("clears search and navigates when input is emptied and submitted", async () => {
+    mockReplace.mockClear();
+    render(<UsersListClient {...DEFAULT_PROPS} search="alice" />);
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
+    await userEvent.clear(input);
+    fireEvent.submit(input.closest("form")!);
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("page=1"));
+    expect(mockReplace).not.toHaveBeenCalledWith(expect.stringContaining("search="));
+  });
+
   it("reflects initial search prop in the input value", () => {
     render(<UsersListClient {...DEFAULT_PROPS} search="alice" />);
     const input = screen.getByRole<HTMLInputElement>("searchbox");

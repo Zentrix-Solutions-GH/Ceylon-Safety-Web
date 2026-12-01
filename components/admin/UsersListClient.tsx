@@ -101,7 +101,9 @@ export default function UsersListClient({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (inputValue.length < SEARCH_MIN) {
+    // Empty input clears the search and shows the full list.
+    // 1–2 chars: show hint, do not navigate.
+    if (inputValue.length > 0 && inputValue.length < SEARCH_MIN) {
       setShowHint(true);
       return;
     }
