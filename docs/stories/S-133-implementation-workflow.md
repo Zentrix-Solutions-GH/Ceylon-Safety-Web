@@ -1,11 +1,11 @@
 ---
 id: S-133
 title: Optimised implementation workflow
-status: in-progress
+status: pr-open
 owner: backend
 risk: normal
 branch: feature/S-133-implementation-workflow
-pr: ~
+pr: https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/126
 depends_on: []
 reqs: []
 ---
@@ -20,20 +20,20 @@ Define and document an optimised, repeatable implementation workflow for the Cey
 
 ## Acceptance criteria
 
-- [ ] AC1: A documented step-by-step workflow exists in `docs/workflow.md` covering: branch creation, worktree setup, story context loading, implementation loop, and PR submission.
-- [ ] AC2: A shell script `scripts/new-story-branch.sh <story-id>` creates the git branch and worktree in one command and prints: the branch name, the worktree path, and the command to start the dev session.
-- [ ] AC3: The workflow document explicitly lists which `/story-run` steps are optional for `risk: normal` stories and the condition under which each is skipped.
-- [ ] AC4: The document lists common failure modes and their fixes: stale worktree, type mismatch, check.sh lint/typecheck/test failures, and merge conflict on rebase.
-- [ ] AC5: The script branches from `dev`; branch name follows `feature/S-NNN-short-title`.
-- [ ] AC6: CLAUDE.md is updated to reference `docs/workflow.md` and `scripts/new-story-branch.sh`.
+- [x] AC1: A documented step-by-step workflow exists in `docs/workflow.md` covering: branch creation, worktree setup, story context loading, implementation loop, and PR submission.
+- [x] AC2: A shell script `scripts/new-story-branch.sh <story-id>` creates the git branch and worktree in one command and prints: the branch name, the worktree path, and the command to start the dev session.
+- [x] AC3: The workflow document explicitly lists which `/story-run` steps are optional for `risk: normal` stories and the condition under which each is skipped.
+- [x] AC4: The document lists common failure modes and their fixes: stale worktree, type mismatch, check.sh lint/typecheck/test failures, and merge conflict on rebase.
+- [x] AC5: The script branches from `dev`; branch name follows `feature/S-NNN-short-title`.
+- [x] AC6: CLAUDE.md is updated to reference `docs/workflow.md` and `scripts/new-story-branch.sh`.
 
 ## Edge cases
 
-- [ ] EC1: Story ID already has an existing branch — script exits with a clear error message.
-- [ ] EC2: Worktree directory already exists — script prompts before overwriting.
-- [ ] EC3: Invalid story ID format (not matching `S-[0-9]+`) — script prints usage and exits 1.
-- [ ] EC4: `dev` branch not up to date with remote — script warns before creating branch.
-- [ ] EC5: Script run outside repo root — script detects and exits with clear error.
+- [x] EC1: Story ID already has an existing branch — script exits with a clear error message.
+- [x] EC2: Worktree directory already exists — script prompts before overwriting.
+- [x] EC3: Invalid story ID format (not matching `S-[0-9]+`) — script prints usage and exits 1.
+- [x] EC4: `dev` branch not up to date with remote — script warns before creating branch.
+- [x] EC5: Script run outside repo root — script detects and exits with clear error.
 
 ## Contract
 
