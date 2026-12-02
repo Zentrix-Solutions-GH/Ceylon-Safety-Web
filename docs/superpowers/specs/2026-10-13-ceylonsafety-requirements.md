@@ -270,7 +270,7 @@ Numbering rules (to avoid the confusion seen earlier):
 | REQ-153 | Card payments through PayHere | CONFIRMED | C |
 | REQ-154 | Bank transfer is accepted. At checkout the customer picks "Bank transfer", sees the bank details, pays, and uploads the transfer slip (image or PDF) on the purchasing page | CONFIRMED | Owner decision. This differs from the client's answer (slip sent by WhatsApp); the client must confirm (Q72). New: design docs said slip upload is not in v1 |
 | REQ-154b | Manual verification: the order waits as "pending verification". The admin checks the slip and the bank account, then approves or rejects. Approval marks the order paid and opens the download page (REQ-049d) with the usual rules: one download and an invoice. Rejection tells the buyer the reason and lets them upload again | ASSUMED | Replaces the earlier idea of a manual order screen. A separate way for the admin to give a document without payment (support case) is still Q39 |
-| REQ-154c | Bank transfer details still needed: bank account details and where they show, who checks the account and how fast, how long a pending order waits before it expires, what happens if the amount is wrong, allowed slip file types and size | OPEN | Q72 |
+| REQ-154c | Bank account details (dummy for now): BOC, account number 0012345678, account name P. Perera — stored in `site_settings`, shown on the pending page. Slip file types: JPEG, PNG, PDF, max 6 MB. Pending order expires after 3 days. Admin approves/rejects slip. | CONFIRMED | Q72 answered 2026-11-30 |
 | REQ-155 | Tax or VAT on invoices | OPEN | |
 | REQ-156 | What invoices and receipts show | OPEN | |
 | REQ-157 | PayHere merchant account and domain approval | OPEN | Can block launch |
@@ -594,7 +594,7 @@ Answered questions stay in place and are marked ANSWERED so the numbers do not c
 | Q69 | Are Checklists, Safety Signs, and Toolbox Talks the only types at launch? What is the final list of topic categories for articles and documents (the admin cannot add new ones)? | REQ-042b, REQ-031, REQ-058 | |
 | Q70 | ANSWERED: up to 3 preview images per language (sort_order 1–3), PNG/JPG/PDF accepted, no English fallback; each language needs at least one preview (slot 1) for publish to be allowed; resolved 2026-11-10 | REQ-047 | |
 | Q71 | Bulk purchases: which phone or WhatsApp number do we show, and where does the text appear (Documents page, document popup, footer)? | REQ-045b | |
-| Q72 | Bank transfer: we plan to let the customer upload the slip at checkout instead of sending it by WhatsApp, with the admin approving it. Is that acceptable? Also: bank account details and where they show, who checks and how fast, how long a pending order waits, what if the amount is wrong | REQ-154, REQ-154b, REQ-154c | |
+| Q72 | ANSWERED 2026-11-30: Bank account — BOC, account number 0012345678, account name P. Perera (dummy; owner to replace with real details before go-live). Allowed slip file types: JPEG, PNG, PDF. Max file size: 6 MB. Pending order expiry: 3 days. Slip uploaded at checkout, admin approves. → REQ-154c confirmed. | REQ-154, REQ-154b, REQ-154c | |
 | Q73 | Refund policy page: is "all sales are final" the wording? Who handles card disputes with PayHere? | REQ-204 | |
 | Q74 | Is the training services list complete? Please give a short description of each | REQ-081 | |
 | Q75 | ANSWERED: document titles and descriptions are English only (REQ-060c) | REQ-060c | |
