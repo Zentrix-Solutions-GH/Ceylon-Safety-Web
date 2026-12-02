@@ -1031,6 +1031,27 @@ const en = {
   "checkout.pending.title": "Order Placed",
   "checkout.pending.message": "Your order #{orderNumber} has been placed. We will email you the bank details shortly.",
   "checkout.pending.purchases_link": "View My Purchases",
+
+  // S-094: Bank transfer pending page
+  "checkout.bank_pending.title": "Bank Transfer — Order #{orderNumber}",
+  "checkout.bank_pending.reference_label": "Payment reference",
+  "checkout.bank_pending.bank_details_heading": "Bank account details",
+  "checkout.bank_pending.bank_details_empty": "Bank details unavailable — please contact support",
+  "checkout.bank_pending.upload_heading": "Upload your payment slip",
+  "checkout.bank_pending.upload_label": "Choose file (JPEG, PNG or PDF, max 6 MB)",
+  "checkout.bank_pending.upload_button": "Upload slip",
+  "checkout.bank_pending.slip_received": "Slip received — we will review it and notify you by email once verified",
+  "checkout.bank_pending.rejected_heading": "Slip rejected",
+  "checkout.bank_pending.rejected_reason_prefix": "Reason:",
+  "checkout.bank_pending.expiry_warning": "Your order will expire in less than 1 day. Please transfer the payment now.",
+  "checkout.bank_pending.expired": "This order has expired.",
+  "checkout.bank_pending.expired_cart_link": "Return to cart",
+  "checkout.bank_pending.accepted": "Payment confirmed — thank you.",
+  "checkout.bank_pending.error.type": "Only JPEG, PNG, or PDF files are accepted",
+  "checkout.bank_pending.error.size": "File must be under 6 MB",
+  "checkout.bank_pending.error.rate_limited": "Too many uploads — please try again later",
+  "checkout.bank_pending.error.slip_invalid": "Invalid file — please upload a valid JPEG, PNG, or PDF",
+  "checkout.bank_pending.error.upload_failed": "Upload failed — please try again",
 } as const;
 
 export type MessageKey = keyof typeof en;
