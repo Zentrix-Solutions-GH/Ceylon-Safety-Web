@@ -33,7 +33,7 @@ The `/admin/users` screen: search and page through customers. Read-only in Relea
 
 - [x] EC1: Search of 2 characters — the hint shows and no call is made.
 - [x] EC2: Page beyond the last — empty state, not an error.
-- [x] EC3: A Super Admin is searched by an Admin — "No user found" (nothing reveals that the account exists). Backend-enforced by `lib/admin/list-users.ts`; no UI action required.
+- [x] EC3: A Super Admin is searched by an Admin — "No user found" (nothing reveals that the account exists). Backend-enforced by `lib/admin/list-users.ts`; SQL exclusion tested by S-105 pgTAP (supabase/tests/admin/list-users.test.sql); no UI action required.
 
 ## Contract
 
@@ -55,7 +55,7 @@ Types added or changed in `types/` by this story:
 |---|---|---|
 | AC1/AC2 list and search | component | `__tests__/admin/users-list.test.tsx` |
 | AC3/EC2 empty state and anonymised rows | component | `__tests__/admin/users-list.test.tsx` |
-| AC5 no permission → not found | e2e | `e2e/admin-users.spec.ts` |
+| AC5 no permission → not found | unit + e2e | `__tests__/admin/users-page.test.tsx`; e2e deferred |
 | AC7 accessibility | e2e/axe | `e2e/admin-users.spec.ts` |
 
 ## Plan

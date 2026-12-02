@@ -39,6 +39,7 @@ export default async function AdminUsersPage({
       <div>
         <h1 className="mb-6 text-2xl font-semibold">{t("admin.users.heading")}</h1>
         <UsersListClient
+          key={search}
           items={[]}
           total={0}
           page={1}
@@ -53,6 +54,7 @@ export default async function AdminUsersPage({
     <div>
       <h1 className="mb-6 text-2xl font-semibold">{t("admin.users.heading")}</h1>
       <UsersListClient
+        key={search}
         items={result.items}
         total={result.total}
         page={result.page}
