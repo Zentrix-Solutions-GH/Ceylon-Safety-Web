@@ -28,7 +28,7 @@ Build the `/checkout/pending` page that shows bank account details (from setting
 - [x] AC4: `SlipUpload` component accepts JPEG, PNG, PDF; enforces 6 MB size limit client-side and server-side; calls the `uploadBankSlip` server action from `lib/bank/slips.ts`
 - [x] AC5: After successful upload, page shows "Slip received — we will review it and notify you by email once verified" (email is sent on admin approval, not on upload)
 - [x] AC6: If the latest slip has `status = "rejected"`, page shows `SlipSummary.rejectionReason` and allows re-upload; order status remains `pending_verification`
-- [x] AC7: Expiry warning shown when `now > createdAt + 2 days` (i.e. less than 1 day remaining before 3-day expiry)
+- [ ] AC7: Expiry warning shown when `now > createdAt + 2 days` (i.e. less than 1 day remaining before 3-day expiry) — page code ready; pending backend adding `createdAt` to `BankOrderView` (see Contract)
 - [x] AC8: Expired bank order shows "This order has expired" with a link to `/cart`
 - [x] AC9: If latest slip has `status = "awaiting_second_approval"` or `status = "uploaded"`, shows "Slip received" state with no re-upload option
 - [x] AC10: If order status is `accepted`, page shows "Payment confirmed" (or redirects); no bank details or upload prompt shown
