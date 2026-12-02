@@ -43,12 +43,13 @@ import {
   resendOrderEmail,
   grantOrderAccess,
 } from "@/lib/admin/actions/orders";
-import { requireStaff } from "@/lib/auth/server";
+import { requireStaff, requireSuperAdmin } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { resendReceiptForOrder } from "@/lib/orders/resend-receipt";
 import { releaseCouponUse } from "@/lib/orders/coupon";
 
 const requireStaffMock = vi.mocked(requireStaff);
+const requireSuperAdminMock = vi.mocked(requireSuperAdmin);
 const writeAuditRowMock = vi.mocked(writeAuditRow);
 const resendReceiptMock = vi.mocked(resendReceiptForOrder);
 const releaseCouponUseMock = vi.mocked(releaseCouponUse);
@@ -410,22 +411,22 @@ describe("cancelPendingOrder", () => {
   it("S3: returns validation_error for non-UUID orderId", async () => {
     const result = await cancelPendingOrder("bad-id", "some reason");
     expect(result).toEqual({ ok: false, code: "validation_error" });
-    expect(requireStaffMock).not.toHaveBeenCalled();
+    expect(requireSuperAdminMock).not.toHaveBeenCalled();
   });
 
   it("S3: returns validation_error for empty reason", async () => {
     const result = await cancelPendingOrder(TEST_ORDER_ID, "");
     expect(result).toEqual({ ok: false, code: "validation_error" });
-    expect(requireStaffMock).not.toHaveBeenCalled();
+    expect(requireSuperAdminMock).not.toHaveBeenCalled();
   });
 
   it("AC7: returns not_allowed when staff check fails", async () => {
-    requireStaffMock.mockResolvedValue({ ok: false, code: "not_allowed" });
+    requireSuperAdminMock.mockResolvedValue({ ok: false, code: "not_allowed" });
     expect(await cancelPendingOrder(TEST_ORDER_ID, "admin override")).toEqual({ ok: false, code: "not_allowed" });
   });
 
   it("AC3: cancels a pending order and writes audit row", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     rpcMock.mockResolvedValue({ data: { action: "cancelled" }, error: null });
 
     const result = await cancelPendingOrder(TEST_ORDER_ID, "testing cancel");
@@ -442,7 +443,7 @@ describe("cancelPendingOrder", () => {
   });
 
   it("AC3: refuses with payment_in_progress when RPC returns that action", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     rpcMock.mockResolvedValue({ data: { action: "payment_in_progress" }, error: null });
 
     const result = await cancelPendingOrder(TEST_ORDER_ID, "cancel attempt");
@@ -453,7 +454,7 @@ describe("cancelPendingOrder", () => {
   });
 
   it("EC1: returns not_allowed for already-cancelled or paid order", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     rpcMock.mockResolvedValue({ data: { action: "already_done" }, error: null });
 
     const result = await cancelPendingOrder(TEST_ORDER_ID, "cancel");
@@ -473,16 +474,16 @@ describe("resolveReview", () => {
   it("S3: returns validation_error for non-UUID orderId", async () => {
     const result = await resolveReview("bad-id", "note");
     expect(result).toEqual({ ok: false, code: "validation_error" });
-    expect(requireStaffMock).not.toHaveBeenCalled();
+    expect(requireSuperAdminMock).not.toHaveBeenCalled();
   });
 
   it("AC7: returns not_allowed when staff check fails", async () => {
-    requireStaffMock.mockResolvedValue({ ok: false, code: "not_allowed" });
+    requireSuperAdminMock.mockResolvedValue({ ok: false, code: "not_allowed" });
     expect(await resolveReview(TEST_ORDER_ID, "looked good")).toEqual({ ok: false, code: "not_allowed" });
   });
 
   it("AC4: clears needs_review flag and writes audit row", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     const updateFn = vi.fn().mockResolvedValue({ error: null });
     const updateMock = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ eq: updateFn }) });
     sbFromImpl = () => ({ update: updateMock });
@@ -497,7 +498,7 @@ describe("resolveReview", () => {
   });
 
   it("EC4: resolveReview on order without needs_review is a no-op (succeeds)", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     const updateFn = vi.fn().mockResolvedValue({ error: null });
     sbFromImpl = () => ({
       update: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ eq: updateFn }) }),
@@ -518,16 +519,16 @@ describe("resendOrderEmail", () => {
   it("S3: returns validation_error for non-UUID orderId", async () => {
     const result = await resendOrderEmail("bad-id");
     expect(result).toEqual({ ok: false, code: "validation_error" });
-    expect(requireStaffMock).not.toHaveBeenCalled();
+    expect(requireSuperAdminMock).not.toHaveBeenCalled();
   });
 
   it("AC7: returns not_allowed when staff check fails", async () => {
-    requireStaffMock.mockResolvedValue({ ok: false, code: "not_allowed" });
+    requireSuperAdminMock.mockResolvedValue({ ok: false, code: "not_allowed" });
     expect(await resendOrderEmail(TEST_ORDER_ID)).toEqual({ ok: false, code: "not_allowed" });
   });
 
   it("AC5: calls resendReceiptForOrder (uses receipt_resend/_resend template) and writes audit row", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     resendReceiptMock.mockResolvedValue({ ok: true });
 
     const result = await resendOrderEmail(TEST_ORDER_ID);
@@ -543,7 +544,7 @@ describe("resendOrderEmail", () => {
   });
 
   it("AC5: returns error when resend fails", async () => {
-    requireStaffMock.mockResolvedValue(makeStaffOk());
+    requireSuperAdminMock.mockResolvedValue(makeStaffOk());
     resendReceiptMock.mockResolvedValue({ ok: false, error: "Send failed" });
 
     const result = await resendOrderEmail(TEST_ORDER_ID);
