@@ -127,7 +127,9 @@ Files changed by S-095 (git diff --name-only dev):
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P0** `app/(customer)/download/[orderItemId]/page.tsx:33` — Nested `<main>`: page returns `<main>` but `(customer)` layout already wraps children in `<main id="main-content">`. Invalid HTML; breaks skip-link. Fix: change page root to `<div>` or `<article>`. (full-review 2026-12-02)
+- **P1** `app/(customer)/download/[orderItemId]/DownloadClient.tsx:63` — `setState("idle")` fires before `window.location.href` navigation. On slow connection the button briefly re-enables, allowing a second POST. Fix: remove `setState("idle")` on success path or add a terminal `"done"` state. (full-review 2026-12-02)
+- **P1** `app/(customer)/download/[orderItemId]/DownloadClient.tsx:70-116` — Error messages lack `role="alert"` for screen readers. Fix: add `role="alert"` to each error paragraph. (full-review 2026-12-02)
 
 ## After this merges
 

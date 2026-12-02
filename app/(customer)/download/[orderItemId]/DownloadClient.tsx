@@ -60,7 +60,6 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
       }
 
       const data = await res.json() as { url: string };
-      setState("idle");
       window.location.href = data.url;
     } catch {
       setState("error_retry");
@@ -69,7 +68,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
 
   if (state === "limit_reached") {
     return (
-      <p className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
+      <p role="alert" className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
         {t("download.limit_reached")}
       </p>
     );
@@ -77,7 +76,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
 
   if (state === "error_not_allowed") {
     return (
-      <p className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
+      <p role="alert" className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
         {t("download.error_not_allowed")}
       </p>
     );
@@ -86,7 +85,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
   if (state === "error_file_unavailable") {
     return (
       <div className="space-y-3">
-        <p className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
+        <p role="alert" className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
           {t("download.error_file_unavailable")}
         </p>
         <Link href="/purchases" className="text-sm text-primary underline">
@@ -99,7 +98,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
   return (
     <div className="space-y-4">
       {state === "error_retry" && (
-        <p className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
+        <p role="alert" className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
           {t("download.error_retry")}
         </p>
       )}

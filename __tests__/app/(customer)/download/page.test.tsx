@@ -99,6 +99,20 @@ describe("DownloadPage — AC2: page renders document info", () => {
   });
 });
 
+describe("DownloadPage — AC2: language null branch", () => {
+  it("renders without language when language is null", async () => {
+    mockGetDownloadPageData.mockResolvedValue({
+      ok: true,
+      data: { ...PAGE_DATA, language: null },
+    });
+    const result = await DownloadPage(PAGE_PARAMS);
+    render(result as React.ReactElement);
+
+    expect(screen.getByText("Fire Safety Checklist")).toBeDefined();
+    expect(screen.queryByText("en")).toBeNull();
+  });
+});
+
 describe("DownloadPage — AC6: one-time warning", () => {
   it("renders the one-time download warning text", async () => {
     const result = await DownloadPage(PAGE_PARAMS);
@@ -147,6 +161,7 @@ describe("DownloadClient — AC3: POST on click", () => {
     });
 
     let capturedHref = "";
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "location");
     Object.defineProperty(window, "location", {
       value: {
         ...window.location,
@@ -163,6 +178,10 @@ describe("DownloadClient — AC3: POST on click", () => {
     await waitFor(() => {
       expect(capturedHref).toBe(SIGNED_URL);
     });
+
+    if (originalDescriptor) {
+      Object.defineProperty(window, "location", originalDescriptor);
+    }
   });
 });
 

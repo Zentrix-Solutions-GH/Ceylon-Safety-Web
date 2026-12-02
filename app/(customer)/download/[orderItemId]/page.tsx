@@ -29,7 +29,7 @@ export default async function DownloadPage({ params }: Props) {
   const pageData = result.data;
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-12">
+    <div className="mx-auto max-w-lg px-4 py-12">
       <h1 className="mb-1 text-2xl font-semibold">{t("download.heading")}</h1>
       <p className="mb-6 text-lg font-medium">{pageData.titleSnapshot}</p>
       {pageData.language && (
@@ -39,6 +39,6 @@ export default async function DownloadPage({ params }: Props) {
         {t("download.one_time_warning")}
       </p>
       <DownloadClient pageData={pageData} orderItemId={orderItemId} />
-    </main>
+    </div>
   );
 }
