@@ -123,12 +123,19 @@ P1 (addressed as scope cut): `e2e/admin-users.spec.ts` referenced in test plan b
 
 P2 (resolved): AC checkboxes ticked; `displayName || "Deleted user"` is correct — backend sets empty string for anonymised rows, `UserListItem.displayName` is `string`.
 
-**Full-review findings (2026-12-02):**
+**Full-review round 1 findings (2026-12-02) — all resolved:**
 
-- **P1** `components/admin/UsersListClient.tsx:21` — `PAGE_SIZE = 25` duplicates `lib/admin/list-users.ts:13`. If the backend page size changes, `Pagination` will show the wrong page count. Export from `types/user.ts` or a shared constants file.
-- **P1** `components/admin/UsersListClient.tsx:184` — `displayName || "Deleted user"` treats blank display names the same as anonymised rows. A customer who signed up without a display name would be labelled "Deleted user". Backend should return `null` for anonymised vs `""` for blank, and `UserListItem.displayName` typed as `string | null`; or check `user.status`.
-- **P2** `app/__tests__/admin/users-list.test.tsx:210-227` — EC4/EC5 tests only exercise the error-prop path, not actual typed input through the component.
-- **P2** `app/admin/users/page.tsx:33` — `notFound()` relies on `requireStaff` returning exactly `"not_allowed"`; worth a comment to make future helper changes visibly breaking.
+- ~~**P1** `components/admin/UsersListClient.tsx:21` — PAGE_SIZE duplication — fixed: USERS_PAGE_SIZE exported from types/user.ts~~
+- ~~**P1** `components/admin/UsersListClient.tsx:184` — displayName || sentinel — fixed: status==="deleted" check~~
+- ~~**P2** EC4/EC5 prop-only tests — added typed-input tests~~
+- ~~**P2** notFound() comment — added~~
+
+**Full-review round 2 findings (2026-12-02):**
+
+- **P1** `components/admin/UsersListClient.tsx:163` — `handlePageChange` builds URL with `inputValue` (unsubmitted draft) instead of `search` prop. Clicking Next/Prev after typing (without submitting) silently commits the draft text as a new search. Fix: use `search` prop in `handlePageChange`.
+- **P1** `app/__tests__/admin/users-list.test.tsx:149` — AC3 positive test fixture passes `displayName: "Deleted user"` — test passes even if component regresses to `displayName ||` pattern. Fix: use `displayName: "Jane Doe"` with `status: "deleted"`.
+- **P2** `components/admin/UsersListClient.tsx:150–166` — Error banner and "No user found" empty-state render simultaneously when error is set and items is empty.
+- **P2** `app/admin/users/page.tsx:7` — `force-dynamic` does not set HTTP `Cache-Control: no-store`; proxy/CDN could cache user listing.
 
 ## After this merges, a user can:
 
