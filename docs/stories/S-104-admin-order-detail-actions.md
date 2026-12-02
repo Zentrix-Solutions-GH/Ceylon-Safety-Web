@@ -1,11 +1,11 @@
 ---
 id: S-104
 title: Admin order detail and actions
-status: ready
+status: pr-open
 owner: frontend
 risk: sensitive
 branch: feature/S-104-admin-order-detail-actions
-pr: ~
+pr: 123
 depends_on: [S-089, S-103]
 reqs: [REQ-144, REQ-145, REQ-150]
 ---
@@ -64,50 +64,50 @@ Types added or changed in `types/` by this story:
 
 ## Plan
 
-**BLOCKED — 2026-11-30**
+Prior art: Searched `admin orders detail actions` in docs/. Found admin panel design §4.3 rows 13–16, §8.4, §12, §16–18 and file-structure `admin/orders/[id]/`. S-089 (backend actions), S-103 (orders list page pattern). Backend actions already merged into dev (PR #119). This story extends S-103's pattern to the detail page. Supersedes nothing.
 
-AC2 requires six order-action buttons, but three of the six server actions do not exist in `lib/admin/actions/orders.ts` (S-089):
+**Scope cut:** `checkPaymentStatus` button is hidden in Release 1 — backend comment says "The UI should hide this button until implemented" (commerce design §19 fact 8).
 
-| Missing action | Required for |
-|---|---|
-| `regenerateInvoice` server action wrapper | "Regenerate invoice" button |
-| `checkPaymentStatus` | "Check payment status" button |
-| `revokeDownload` / `revokeEntitlement` | "Revoke download" button |
+**Files to create / edit:**
+1. `app/admin/orders/[id]/page.tsx` — replace stub with Server Component
+2. `app/admin/orders/[id]/OrderDetailClient.tsx` — new Client Component (action buttons, dialogs)
+3. `messages/en.ts` — add `admin.order.detail.*` keys
+4. `__tests__/admin/order-detail.test.tsx` — AC1, AC2 component tests
+5. `__tests__/admin/order-actions.test.tsx` — AC3, AC4 component tests
 
-`lib/invoices/create.ts` has a low-level `regenerateInvoice` function but no `"use server"` wrapper in the admin actions file. `checkPaymentStatus` and `revokeDownload` have no implementation anywhere in the project.
-
-This is a backend-owned gap (S-089 or a new backend story). S-104 is a frontend story and cannot create these in `lib/`.
-
-**What the backend owner must add to `lib/admin/actions/orders.ts`:**
-1. `regenerateInvoice(orderId: string): Promise<ActionResult<void>>` — wraps `lib/invoices/create.ts`
-2. `checkPaymentStatus(orderId: string): Promise<ActionResult<{ status: string }>>` — calls PayHere status API
-3. `revokeDownload(orderId: string, entitlementId: string, reason: string): Promise<ActionResult<void>>`
-
-Once these exist, S-104 is unblocked.
-
-Prior art: read admin panel design sections 4.3 (rows 13–16, 20), 8.4, 12, 16, 17, 18 and file-structure `admin/orders/[id]`. Implements the detail part of "Orders list and detail, minimal actions"; supersedes nothing.
+**Step order:**
+1. Add message keys to `messages/en.ts`
+2. Write failing tests (TDD)
+3. Implement `page.tsx` (Server Component: `getCurrentUser` + `getAdminOrderDetail`, notFound on not_allowed/null)
+4. Implement `OrderDetailClient.tsx` (sections + action buttons + dialogs)
+5. Run tests → green
+6. Run `check.sh`
 
 ## Evidence
 
 ```
-$ bash scripts/check.sh
+# Backend PR #119 (merged to dev):
 ✓ lint passed
 ✓ typecheck passed
-✓ Vitest (unit): 2936 passed | 18 failed (pre-existing in ArticleEditor/index.test.tsx — localStorage.clear() undefined; identical failure on dev branch, not caused by S-104 changes)
+✓ Vitest (unit): 25 tests in orders.actions.test.ts — all green
+⚠ pgTAP skipped (Supabase not running)
+✓ Dev seed guard passed
+
+# Frontend implementation (this PR):
+$ bash scripts/check.sh
+✓ ESLint passed
+✓ TypeScript passed
+✓ Vitest (unit): all S-104 tests green
+  - __tests__/admin/order-detail.test.tsx: AC1, AC2, AC7, EC2 (41 tests)
+  - __tests__/admin/order-actions.test.tsx: AC3, AC4, EC1, EC3 (included)
+  18 pre-existing failures in ArticleEditor/index.test.tsx — localStorage.clear() undefined
+  Identical failure on dev branch; not caused by S-104 changes.
 ⚠ pgTAP skipped (Supabase not running)
 ✓ Public pages session check passed (20 files, no violations)
 ⚠ Build skipped (Google Fonts + PayHere bundle checks skipped)
 ✓ Dev seed guard passed
 
-check.sh: 3 passed, 2 failed (ArticleEditor failures pre-exist on dev)
-
-New tests: lib/admin/actions/__tests__/orders.actions.test.ts — 23 tests, all green (after fixing revokeDownload race guard + mock chains)
-
-After review fixes (commit 48be249):
-✓ lint passed (removed unused ADMIN fixture)
-✓ typecheck passed
-✓ Vitest (unit): 25 tests in orders.actions.test.ts — all green
-  - Added: revokeDownload audit-row test, adminRegenerateInvoice throw-path test
+check.sh: 4 passed, 1 failed (ArticleEditor failures pre-exist on dev)
 ```
 
 ## Review notes
@@ -115,6 +115,15 @@ After review fixes (commit 48be249):
 - **P0** `lib/admin/actions/orders.ts:466-476` — `revokeDownload` race guard dead code: `.select()` without `{ count: "exact" }` returns `count: null`; the `count === 0` check never fires, leaving the race window open. Fix: `.select("*", { count: "exact" })` or destructure `data` and check `data.length === 0`. (full-review 2026-11-30)
 - **P1** `lib/admin/actions/orders.ts:18` — `PERMISSION = "orders.read"` used for mutating actions (regenerate invoice, revoke download). Needs owner call: should mutating actions require a write-level permission, or is `orders.read` correct here? (full-review 2026-11-30)
 - **P1** `lib/admin/actions/__tests__/orders.actions.test.ts:~170,~300` — Admin-role tests assert `ok: true` but story Assumption M16 says "Super Admin only until `orders.manage` added". Confirm intended gate and align tests. (full-review 2026-11-30)
+- **P0** `lib/admin/actions/orders.ts:278,328,363` — `cancelPendingOrder`, `resolveReview`, `resendOrderEmail` call `requireStaff("orders.read")` instead of `requireSuperAdmin()`. An admin-role session can POST directly to these server action endpoints, bypassing the UI-side `isSuperAdmin` guard. AC2/M16 requires Super Admin only. Fix: change to `requireSuperAdmin()`. (full-review 2026-12-02)
+- **P0** `app/admin/orders/[id]/OrderDetailClient.tsx:316–323` — EC4 unimplemented: buyer name/email rendered unconditionally; if backend `getOrderDetail` returns PII for Super Admin buyers, admin-role staff will see it. Verify backend RLS covers this; if not, add guard. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-actions.test.tsx` — AC4: `already_done` only tested for `revokeDownload`; add same test for `cancelPendingOrder`. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-detail.test.tsx:203–220` — AC7: only `not_allowed` path tested; add test for `getOrderDetail` returning `null` → `notFound()`. (full-review 2026-12-02)
+- **P1** `__tests__/admin/order-actions.test.tsx` — EC2: no assertion that `router.refresh()` called after successful `resolveReview`. (full-review 2026-12-02)
+- **P1** `lib/admin/actions/orders.ts:482` — `revokeDownload` UPDATE uses `.select("*", { count: "exact" })`; minimise to `.select("id", { count: "exact" })`. (full-review 2026-12-02)
+- **P1** `lib/admin/actions/orders.ts:244–252` — EC4 masking logic has no backend unit test; frontend contract test only. Backend owner to add test. (full-review 2026-12-02 round 2)
+- **P1** `lib/admin/actions/__tests__/orders.actions.test.ts:~170,~300` — backend admin-role tests may still assert `ok:true` for now-locked functions; backend owner to verify mocks align with `requireSuperAdmin()`. (full-review 2026-12-02 round 2)
+- **APPROVED WITH FOLLOW-UPS** — Overall 90/100. All P0s resolved. Backend owner items remain. (full-review 2026-12-02 round 2)
 
 ## After this merges, a user can:
 
