@@ -140,9 +140,10 @@ describe("AC3: empty state and anonymised rows", () => {
   });
 
   it("shows 'Deleted user' for anonymised rows (status=deleted)", () => {
-    const user = makeUser({ displayName: "Deleted user", email: null, status: "deleted" });
+    const user = makeUser({ displayName: "Jane Doe", email: null, status: "deleted" });
     render(<UsersListClient {...DEFAULT_PROPS} items={[user]} />);
     expect(screen.getByText("Deleted user")).toBeDefined();
+    expect(screen.queryByText("Jane Doe")).toBeNull();
   });
 
   it("does NOT show 'Deleted user' for an active user with blank display name", () => {

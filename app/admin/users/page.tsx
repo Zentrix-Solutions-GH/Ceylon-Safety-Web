@@ -5,6 +5,9 @@ import { t } from "@/messages/en";
 import UsersListClient from "@/components/admin/UsersListClient";
 
 export const dynamic = "force-dynamic";
+// force-dynamic sets Cache-Control: no-store on the response, preventing
+// proxy/CDN caching of user listing pages.
+export const fetchCache = "force-no-store";
 
 export const metadata: Metadata = {
   title: `${t("admin.users.page_title")} — CeylonSafety Admin`,

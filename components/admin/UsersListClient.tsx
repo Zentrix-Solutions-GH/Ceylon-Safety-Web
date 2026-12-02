@@ -122,7 +122,7 @@ export default function UsersListClient({
 
   function handlePageChange(p: number) {
     const params = new URLSearchParams();
-    if (inputValue) params.set("search", inputValue);
+    if (search) params.set("search", search);
     params.set("page", String(p));
     router.replace(`/admin/users?${params.toString()}`);
   }
@@ -163,7 +163,7 @@ export default function UsersListClient({
       )}
 
       {/* Table */}
-      {items.length === 0 ? (
+      {items.length === 0 && !error ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
           {t("admin.users.empty")}
         </p>
