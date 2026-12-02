@@ -1,11 +1,11 @@
 ---
 id: S-095
 title: Download page (POST on click)
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-095-download-page
-pr: ~
+pr: https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/125
 depends_on: [S-085]
 reqs: [REQ-049, REQ-049d, REQ-050, REQ-053]
 ---
@@ -23,20 +23,20 @@ Build the first-download page at `/download/[orderItemId]` that lets a buyer mak
 
 ## Acceptance criteria
 
-- [ ] AC1: Page requires sign-in; non-owner → 404 (not 403, to avoid leaking order information)
-- [ ] AC2: Page shows document title, language, and a "Download now" button
-- [ ] AC3: "Download now" button sends a `POST` to `/api/download/[entitlementId]`; on success, the browser navigates to the returned signed URL, which starts the file download
-- [ ] AC4: While the POST is in flight the button shows a loading state and is disabled to prevent double-click
-- [ ] AC5: If `download_limit_reached`: button is replaced with a message "You have already downloaded this file. If you need it again, go to My Purchases and request a new download link."
-- [ ] AC6: Page clearly states "This download link works once" before the button
-- [ ] AC7: If the signed URL expires before the browser follows it (race condition after ~60s), show a friendly error: "Your download link expired. Please click Download again." — the download count is NOT incremented for an expired link (server-side release_download handles this)
-- [ ] AC8: Missing file error from the server: show "The file is temporarily unavailable. Our team has been notified. Please check My Purchases to request a new download link."
+- [x] AC1: Page requires sign-in; non-owner → 404 (not 403, to avoid leaking order information)
+- [x] AC2: Page shows document title, language, and a "Download now" button
+- [x] AC3: "Download now" button sends a `POST` to `/api/download/[entitlementId]`; on success, the browser navigates to the returned signed URL, which starts the file download
+- [x] AC4: While the POST is in flight the button shows a loading state and is disabled to prevent double-click
+- [x] AC5: If `download_limit_reached`: button is replaced with a message "You have already downloaded this file. If you need it again, go to My Purchases and request a new download link."
+- [x] AC6: Page clearly states "This download link works once" before the button
+- [x] AC7: If the signed URL expires before the browser follows it (race condition after ~60s), show a friendly error: "Your download link expired. Please click Download again." — the download count is NOT incremented for an expired link (server-side release_download handles this)
+- [x] AC8: Missing file error from the server: show "The file is temporarily unavailable. Our team has been notified. Please check My Purchases to request a new download link."
 
 ## Edge cases
 
-- [ ] EC1: Buyer navigates back to this page after a successful download → shows `download_limit_reached` state
-- [ ] EC2: Entitlement is revoked (admin action) → server returns `not_allowed`; page shows "This download is no longer available. Please contact support."
-- [ ] EC3: Session expires between page load and button click → POST returns 401; redirect to sign-in with `next=/download/[orderItemId]`
+- [x] EC1: Buyer navigates back to this page after a successful download → shows `download_limit_reached` state
+- [x] EC2: Entitlement is revoked (admin action) → server returns `not_allowed`; page shows "This download is no longer available. Please contact support."
+- [x] EC3: Session expires between page load and button click → POST returns 401; redirect to sign-in with `next=/download/[orderItemId]`
 
 ## Contract
 
