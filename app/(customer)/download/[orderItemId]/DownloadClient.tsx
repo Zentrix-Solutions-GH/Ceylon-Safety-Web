@@ -36,16 +36,22 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
       }
 
       if (!res.ok) {
-        const data = await res.json() as { code?: string };
-        if (data.code === "download_limit_reached") {
+        let code: string | undefined;
+        try {
+          const data = await res.json() as { code?: string };
+          code = data.code;
+        } catch {
+          // non-JSON body (CDN/middleware HTML error page)
+        }
+        if (code === "download_limit_reached") {
           setState("limit_reached");
           return;
         }
-        if (data.code === "not_allowed") {
+        if (code === "not_allowed") {
           setState("error_not_allowed");
           return;
         }
-        if (data.code === "file_unavailable") {
+        if (code === "file_unavailable") {
           setState("error_file_unavailable");
           return;
         }
@@ -54,8 +60,8 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
       }
 
       const data = await res.json() as { url: string };
-      window.location.href = data.url;
       setState("idle");
+      window.location.href = data.url;
     } catch {
       setState("error_retry");
     }
