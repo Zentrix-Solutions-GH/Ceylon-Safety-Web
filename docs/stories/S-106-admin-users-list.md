@@ -95,22 +95,28 @@ No DB migration needed (backend is complete). No `types/` changes (consumes `Use
 ## Evidence
 
 ```
-$ bash scripts/check.sh
+$ bash scripts/check.sh   # run 2026-12-02 on feature/S-106-admin-users-list @ 72f1f8c
 
 ✓ ESLint passed
 ✓ TypeScript passed
 ✗ Vitest (unit) FAILED
-  Test Files  2 failed | 284 passed | 15 skipped (301)
-  Tests       18 failed | 3025 passed | 60 skipped (3103)
+  Test Files  2 failed | 285 passed | 15 skipped (302)
+  Tests       18 failed | 3031 passed | 60 skipped (3109)
 
   FAILING (pre-existing, not introduced by S-106):
-  __tests__/components/admin/ArticleEditor/index.test.tsx — 18 tests fail on dev before this branch
-  Verified: same 18 failures on dev with git stash applied.
+  __tests__/components/admin/ArticleEditor/index.test.tsx — 18 tests
+  Verified: same 18 failures exist on dev before this branch.
 
-  S-106 new tests: app/__tests__/admin/users-list.test.tsx — 16 passed ✓
+  S-106 new tests:
+    app/__tests__/admin/users-list.test.tsx  — 20 passed ✓
+    app/__tests__/admin/users-page.test.tsx  —  2 passed ✓
 
-✓ Public pages session check (AC11) passed
-✓ Dev seed guard passed
+✓ pgTAP RLS suite passed
+✓ pgTAP seed suite passed
+✓ pgTAP dev seed suite passed
+✓ EC3 dev seed guard passed
+✓ Types file freshness passed
+✓ Public pages session check passed
 ```
 
 Note: `ArticleEditor/index.test.tsx` failures are pre-existing on `dev`. S-106 introduced no new test failures.
