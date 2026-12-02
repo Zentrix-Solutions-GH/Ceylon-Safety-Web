@@ -238,6 +238,13 @@ describe("OrderDetailClient — AC2: buttons per role", () => {
     expect(screen.queryByRole("button", { name: /cancel order/i })).toBeNull();
   });
 
+  it("super_admin sees resend email button for paid order", async () => {
+    mockGetCurrentUser.mockResolvedValue(makeAdminUser("super_admin"));
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makeOrder({ status: "paid" }) });
+    await renderPage();
+    expect(screen.getByRole("button", { name: /resend email/i })).toBeInTheDocument();
+  });
+
   it("admin does NOT see regenerate invoice button (super admin only)", async () => {
     mockGetCurrentUser.mockResolvedValue(makeAdminUser("admin"));
     mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makeOrder({ status: "paid" }) });

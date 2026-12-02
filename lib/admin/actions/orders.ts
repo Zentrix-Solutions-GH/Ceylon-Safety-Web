@@ -231,6 +231,7 @@ export async function getOrderDetail(
 
   const orderStatus = r["status"] as AdminOrderDetail["status"];
   const invoiceUrl = orderStatus === "paid" ? `/api/invoice/${idParsed.data}` : null;
+  const maskBuyer = !!profile && !isSuperAdmin && profile["claimed_role"] === "super_admin";
 
   return {
     ok: true,
@@ -242,14 +243,8 @@ export async function getOrderDetail(
       totalCents: Number(r["total_cents"] ?? 0),
       createdAt: String(r["created_at"] ?? ""),
       // EC4: mask PII when the buyer is a super_admin and the caller is not.
-      buyerName: profile && (!isSuperAdmin && profile["claimed_role"] === "super_admin")
-        ? ""
-        : profile
-          ? `${profile["first_name"] ?? ""} ${profile["last_name"] ?? ""}`.trim()
-          : "",
-      buyerEmail: profile && (!isSuperAdmin && profile["claimed_role"] === "super_admin")
-        ? ""
-        : profile ? String(profile["email"] ?? "") : "",
+      buyerName: maskBuyer ? "" : profile ? `${profile["first_name"] ?? ""} ${profile["last_name"] ?? ""}`.trim() : "",
+      buyerEmail: maskBuyer ? "" : profile ? String(profile["email"] ?? "") : "",
       needsReview: Boolean(r["needs_review"]),
       reviewReason: r["review_reason"] != null ? String(r["review_reason"]) : null,
       billingSnapshot: {

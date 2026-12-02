@@ -299,3 +299,48 @@ describe("OrderDetailClient — EC2: router.refresh() after resolveReview", () =
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 });
+
+// ─── AC2: adminRegenerateInvoice ──────────────────────────────────────────────
+
+describe("OrderDetailClient — AC2: adminRegenerateInvoice", () => {
+  function makePaidOrder() {
+    return { ...makePendingOrder(), status: "paid" as const, invoiceUrl: "/api/invoice/ord-001" };
+  }
+
+  it("shows success message after regenerate invoice succeeds", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePaidOrder() });
+    mockAdminRegenerateInvoice.mockResolvedValue({ ok: true });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /regenerate invoice/i }));
+    await waitFor(() => expect(screen.getByText(/invoice regenerated/i)).toBeInTheDocument());
+  });
+
+  it("shows mapped error when regenerate invoice returns not_allowed", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePaidOrder() });
+    mockAdminRegenerateInvoice.mockResolvedValue({ ok: false, code: "not_allowed" });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /regenerate invoice/i }));
+    await waitFor(() => expect(screen.getByText(/not allowed/i)).toBeInTheDocument());
+  });
+});
+
+// ─── AC3: revoke dialog confirmation text ────────────────────────────────────
+
+describe("OrderDetailClient — AC3: revoke dialog confirmation text", () => {
+  it("revoke dialog names the effect (buyer loses access)", async () => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(makeSuperAdmin());
+    mockGetAdminOrderDetail.mockResolvedValue({ ok: true, data: makePendingOrder() });
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^revoke$/i }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(/buyer will lose access/i);
+  });
+});
