@@ -129,6 +129,7 @@ check.sh: 9 passed, 1 failed (pre-existing)
 - **P0** `lib/bank/slips.ts:1` — no `"use server"` directive; `SlipUpload.tsx` ("use client") imports from a `server-only` module → Next.js build fails (CI typecheck failure). Fix: add `"use server"` before `import "server-only"`. (full-review 2026-12-02) ✅ resolved
 - **P0** `app/__tests__/app/(customer)/checkout/pending.test.tsx:7` — `redirect` mock is `vi.fn()` (non-throwing); page continues executing past redirect in tests, making auth guard test misleadingly green. Fix: mock must throw `new Error("NEXT_REDIRECT")`. (full-review 2026-12-02) ✅ resolved
 - **P1** `lib/config.ts:188` — `SLIP_MAX_BYTES = 10 MB` while story specifies 6 MB (Q72); client blocked at 6 MB but server accepted up to 10 MB via direct API call. Fix: set `SLIP_MAX_BYTES = 6 * 1024 * 1024`. (full-review 2026-12-02) ✅ resolved
+- **P1** `components/checkout/SlipUpload.tsx:8` — `MAX_BYTES = 6 * 1024 * 1024` duplicates the server-side `SLIP_MAX_BYTES` in `lib/config.ts`; client cannot import from `lib/config.ts` ("server-only"). Fix: added sync comment; proper fix (export via `lib/config.public.ts`) requires backend owner. (full-review round 4, 2026-12-02) ✅ comment added
 
 ## After this merges
 

@@ -5,6 +5,7 @@ import { uploadBankSlip } from "@/lib/bank/slips";
 import { t } from "@/messages/en";
 
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+// Keep in sync with SLIP_MAX_BYTES in lib/config.ts (server-only; cannot import here).
 const MAX_BYTES = 6 * 1024 * 1024; // 6 MB
 
 interface Props {
