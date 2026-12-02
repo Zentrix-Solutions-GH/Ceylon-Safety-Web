@@ -7,10 +7,11 @@ import { writeSessionStart, writeSupportRead, writeAuditRow } from "@/lib/audit/
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { upstashConfig } from "@/lib/config.upstash";
 import { Redis } from "@upstash/redis";
+import { USERS_PAGE_SIZE } from "@/types/user";
 import type { UserListItem, ListUsersResult } from "@/types/user";
 import type { AuditEventName } from "@/types/audit";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = USERS_PAGE_SIZE;
 const MAX_PAGE = 20;
 const SEARCH_MIN = 3;
 const SEARCH_MAX = 30;
