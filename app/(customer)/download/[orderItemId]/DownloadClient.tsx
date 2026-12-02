@@ -13,6 +13,7 @@ interface Props {
 type DownloadState =
   | "idle"
   | "loading"
+  | "done"
   | "limit_reached"
   | "error_retry"
   | "error_file_unavailable"
@@ -28,6 +29,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
     try {
       const res = await fetch(`/api/download/${pageData.entitlementId}`, {
         method: "POST",
+        credentials: "same-origin",
       });
 
       if (res.status === 401) {
@@ -47,7 +49,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
           setState("limit_reached");
           return;
         }
-        if (code === "not_allowed") {
+        if (code === "not_allowed" || code === "not_found") {
           setState("error_not_allowed");
           return;
         }
@@ -61,6 +63,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
 
       const data = await res.json() as { url: string };
       window.location.href = data.url;
+      setState("done");
     } catch {
       setState("error_retry");
     }
@@ -106,10 +109,10 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
         type="button"
         onClick={handleDownload}
         disabled={state === "loading"}
-        aria-label={t("download.button")}
+        aria-label={state === "done" ? t("download.button_done") : t("download.button")}
         className="inline-flex items-center gap-2 rounded-md bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
       >
-        {state === "loading" ? t("download.button_loading") : t("download.button")}
+        {state === "loading" ? t("download.button_loading") : state === "done" ? t("download.button_done") : t("download.button")}
       </button>
     </div>
   );

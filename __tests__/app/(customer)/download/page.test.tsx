@@ -186,26 +186,40 @@ describe("DownloadClient — AC3: POST on click", () => {
 });
 
 describe("DownloadClient — AC4: loading state", () => {
-  it("disables button while POST is in flight", async () => {
+  it("disables button while POST is in flight then re-enables after success", async () => {
     const user = userEvent.setup();
     let resolveResponse!: (v: unknown) => void;
     const pending = new Promise((res) => { resolveResponse = res; });
     (global.fetch as ReturnType<typeof vi.fn>).mockReturnValue(pending);
+
+    let capturedHref = "";
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "location");
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, set href(url: string) { capturedHref = url; }, get href() { return capturedHref; } },
+      writable: true, configurable: true,
+    });
 
     renderClient();
 
     const btn = screen.getByRole("button", { name: "download.button" }) as HTMLButtonElement;
     await user.click(btn);
 
-    // Button should be disabled while fetch is pending
-    await waitFor(() => {
-      expect(btn.disabled).toBe(true);
-    });
+    await waitFor(() => { expect(btn.disabled).toBe(true); });
 
     resolveResponse({
       ok: true,
       json: () => Promise.resolve({ url: "https://cdn.example.com/file.pptx" }),
     });
+
+    // After fetch resolves, button re-enables (done state shows "Download again")
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "download.button_done" })).toBeDefined();
+      expect((screen.getByRole("button", { name: "download.button_done" }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    if (originalDescriptor) {
+      Object.defineProperty(window, "location", originalDescriptor);
+    }
   });
 });
 
@@ -272,6 +286,75 @@ describe("DownloadClient — AC8: file unavailable error", () => {
   });
 });
 
+describe("DownloadClient — rate_limited fallback", () => {
+  it("shows error_retry message when server returns rate_limited (intentional fallback)", async () => {
+    const user = userEvent.setup();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ code: "rate_limited" }),
+    });
+
+    renderClient();
+    await user.click(screen.getByRole("button", { name: "download.button" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("download.error_retry")).toBeDefined();
+    });
+  });
+});
+
+describe("DownloadClient — not_found maps to error_not_allowed", () => {
+  it("shows not-available message when server returns not_found", async () => {
+    const user = userEvent.setup();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({ code: "not_found" }),
+    });
+
+    renderClient();
+    await user.click(screen.getByRole("button", { name: "download.button" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("download.error_not_allowed")).toBeDefined();
+    });
+  });
+});
+
+describe("DownloadClient — done state: second click allowed", () => {
+  it("re-enables button after successful download (done state)", async () => {
+    const user = userEvent.setup();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ url: "https://cdn.example.com/file.pptx" }),
+    });
+
+    let capturedHref = "";
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "location");
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, set href(url: string) { capturedHref = url; }, get href() { return capturedHref; } },
+      writable: true, configurable: true,
+    });
+
+    renderClient();
+    await user.click(screen.getByRole("button", { name: "download.button" }));
+
+    await waitFor(() => {
+      const doneBtn = screen.getByRole("button", { name: "download.button_done" }) as HTMLButtonElement;
+      expect(doneBtn.disabled).toBe(false);
+    });
+
+    // Second click does fire fetch (user can retry the download)
+    await user.click(screen.getByRole("button", { name: "download.button_done" }));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+
+    if (originalDescriptor) {
+      Object.defineProperty(window, "location", originalDescriptor);
+    }
+  });
+});
+
 describe("DownloadClient — EC2: revoked entitlement", () => {
   it("shows not-available message when server returns not_allowed", async () => {
     const user = userEvent.setup();
@@ -317,6 +400,7 @@ describe("DownloadClient — EC3: session expired", () => {
 
     await waitFor(() => {
       expect(capturedHref).toContain("/sign-in");
+      expect(capturedHref).toContain(`next=%2Fdownload%2F${ORDER_ITEM_ID}`);
     });
 
     if (originalDescriptor) {
