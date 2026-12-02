@@ -1,11 +1,11 @@
 ---
 id: S-096
 title: My Purchases
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-096-my-purchases
-pr: ~
+pr: "https://github.com/Zentrix-Solutions-GH/Ceylon-Safety-Web/pull/127"
 depends_on: [S-085, S-087]
 reqs: [REQ-049b, REQ-050, REQ-053, REQ-053b]
 ---
