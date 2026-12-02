@@ -1,7 +1,7 @@
 ---
 id: S-095
 title: Download page (POST on click)
-status: ready
+status: in-progress
 owner: frontend
 risk: normal
 branch: feature/S-095-download-page
@@ -64,15 +64,66 @@ Types added or changed in `types/` by this story (for contract-checker agent):
 
 ## Plan
 
-Prior art: S-085 (`/api/download/[entitlementId]` route, `claim_download`); commerce design section 7.2 (first download page). Page at `app/(customer)/download/[orderItemId]/page.tsx` — client component for the POST.
+Prior art: Searched for "download page", "first download", "entitlement download" in docs/. Found: S-085 built `getDownloadPageData` (lib/downloads/claim.ts) and `POST /api/download/[entitlementId]` (fully implemented). Commerce design section 7.2 describes this page. This story extends S-085 by building the UI only — no backend changes needed.
+
+API contract (from app/api/download/[entitlementId]/route.ts):
+- POST success: `{ url: string }` (200) — signed R2 URL
+- POST errors: `{ code: "download_limit_reached" | "not_allowed" | "file_unavailable" | "rate_limited" | "not_found" }` with matching HTTP status
+
+AC7 mechanism: The signed URL is generated inside `claimDownload` milliseconds before it is returned. The ~60s expiry race condition is a theoretical worst-case. The page will implement AC7 by: opening the URL with `window.location.href = url` and providing a "try again" button in the UI that re-enables after a failed POST. Browser-navigation level expiry (the R2 request itself failing) is undetectable once navigation occurs; the story's intent is to handle POST-level errors gracefully.
+
+Files to create / edit:
+1. `messages/en.ts` — add `download.*` keys
+2. `app/(customer)/download/[orderItemId]/page.tsx` — server component: requireSession + getDownloadPageData → 404 if not found; pass DownloadPageData to DownloadClient
+3. `app/(customer)/download/[orderItemId]/DownloadClient.tsx` — 'use client'; button with POST logic; all AC states
+4. `__tests__/app/(customer)/download/page.test.tsx` — unit tests covering all ACs and ECs
+
+Step order: messages → tests (red) → page.tsx → DownloadClient.tsx → tests green → check.sh
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
-
 ```
 $ bash scripts/check.sh
+
+── ESLint ──
+✓ ESLint passed
+
+── TypeScript ──
+✓ TypeScript passed
+
+── Vitest (unit) ──
+✗ Vitest (unit) FAILED
+  18 failures in __tests__/components/admin/ArticleEditor/index.test.tsx
+  (pre-existing failures from S-056/S-057; localStorage.clear() unavailable in that env)
+  All S-095 tests: 12 passed ✓
+
+── pgTAP RLS suite ──
+✓ pgTAP RLS suite passed
+
+── pgTAP seed suite ──
+✓ pgTAP seed suite passed
+
+── pgTAP dev seed suite ──
+✓ pgTAP dev seed suite passed
+
+── Public pages session check ──
+✓ Public pages session check passed
+
+── Types file freshness ──
+✓ Types file freshness passed
+
+── Dev seed guard ──
+✓ Dev seed guard passed
+
+check.sh: 9 passed, 1 failed (Vitest — pre-existing ArticleEditor failures, NOT introduced by S-095)
 ```
+
+Files changed by S-095 (git diff --name-only dev):
+- app/(customer)/download/[orderItemId]/page.tsx
+- app/(customer)/download/[orderItemId]/DownloadClient.tsx (new)
+- messages/en.ts
+- __tests__/app/(customer)/download/page.test.tsx (new)
+- docs/stories/S-095-download-page.md
 
 ## Review notes
 
