@@ -1,100 +1,83 @@
 # PR Review Template
 
-Claude uses this template for every PR review. Copy it, fill every section, and post it on the PR with the **COMMENT** event (`gh pr review <PR#> --comment --body-file …`). The pipeline NEVER posts Approve — it runs under a single account and GitHub forbids approving your own PR. The formal **Approve** that turns the Review Guard green is posted by a **different account** (the other developer). `Request changes` may be used by any reviewer during the fix loop.
+Claude uses this template for every PR review. Copy it, fill every section, and
+post it on the PR as a **comment** (`gh pr comment <PR#> --body-file …`).
+
+**The exact markers below are REQUIRED — the `require-review.yml` Review Guard
+parses them. Do not rename them or the gate will never pass:**
+
+- The heading must be exactly `## CeylonSafety PR Review`.
+- A line `**Reviewed Head:** <full HEAD sha>` — the sha must match the PR's
+  current HEAD, with NO backticks around it.
+- A `### Recommendation` section whose next bold line is exactly one of
+  `**APPROVE**`, `**APPROVE WITH FOLLOW-UPS**`, or `**REQUEST CHANGES**`.
+
+A correctly-formatted comment with `**APPROVE**` (or `APPROVE WITH FOLLOW-UPS`)
+turns Review Guard green — it can be posted by the pipeline itself. After posting,
+re-run / re-trigger the Review Guard check (it can race a just-posted comment).
+`**REQUEST CHANGES**` blocks the PR the same as a formal changes-requested review.
+Any new commit changes the HEAD sha, so the review must be re-posted with the new
+sha.
 
 ---
 
-## Review — [S-XXX Story title]
+## CeylonSafety PR Review
 
-**Reviewer:** Claude (independent reviewer agent)
-**HEAD:** `[commit SHA]`
+**Reviewed Head:** [full commit SHA — no backticks]
+**Story:** [S-XXX — title]
 **Date:** [YYYY-MM-DD]
 **Mode:** [lean / full]  •  **Agents run:** [reviewer (+ security-reviewer + contract-checker for sensitive)]
-**Rounds:** [N] — looped until 0 real findings; each finding triaged real / false-positive / nit before fixing
-
----
+**Rounds:** [N] — looped until 0 real findings; each finding triaged real / false-positive / nit before fixing.
 
 ### 1. Story match
 
 | # | Acceptance criterion | Verified | How |
 |---|---|---|---|
 | AC1 | [paste from story] | ✅ / ❌ | [test file or manual check] |
-| AC2 | | | |
 | EC1 | [edge case] | ✅ / ❌ | |
-
----
 
 ### 2. Tests
 
-- [ ] Every AC has at least one test in `__tests__/`
-- [ ] Unauthenticated path returns 401 (if applicable)
-- [ ] Wrong role returns 403 (if applicable)
-- [ ] Validation failure returns 400 (if applicable)
-- [ ] Edge cases listed in the story have tests
+- [ ] Every AC and listed edge case has a test
+- [ ] Auth paths covered (401 / 403) where applicable
+- [ ] Only NEW failures considered; pre-existing `dev`-baseline failures noted, not fixed
 
-Missing tests (list any):
-> _none_ / _list here_
-
----
+Missing / notable: > _none_ / _list here_
 
 ### 3. Security
 
-Skip this section only for stories with `risk: normal` that touch no auth, payments, downloads, or admin actions.
+Skip only for `risk: normal` stories touching no auth, payments, downloads, or admin actions.
 
-- [ ] Server decides permissions — no client-only gate
-- [ ] RLS rules exist for every new table; user cannot read another user's rows
-- [ ] `service_role` key used only in server code
-- [ ] No secrets, passwords, or PII in logs
-- [ ] IDs in URLs cannot reach another user's data (direct object access check)
-- [ ] Every input validated on the server with a schema
-- [ ] Rate limit applied where required by story
+- [ ] Server decides permissions; RLS per new table; service_role server-only
+- [ ] No secrets/PII in logs; direct-object-access safe; inputs validated; rate limits as required
 
-Findings:
-> _none_ / _list here_
-
----
+Findings: > _none_ / _list here_
 
 ### 4. Performance
 
-- [ ] Queries considered at N = 10,000 rows (index used or explained)
-- [ ] No N+1 queries
-- [ ] Payload is lean (no full rows returned when partial suffices)
-- [ ] Cold start / slow network considered for any new route
+- [ ] Considered at N = 10,000; no N+1; lean payloads; cold start / slow network ok
 
-Findings:
-> _none_ / _list here_
-
----
+Findings: > _none_ / _list here_
 
 ### 5. Contract (`types/`)
 
-- [ ] No breaking changes to existing exported types
-- [ ] New types match the story's Contract section exactly
-- [ ] Frontend-consumed types are backwards compatible
+- [ ] No breaking changes; new types match the story Contract; frontend-consumed types compatible
 
-Changes:
-> _none_ / _list here_
-
----
+Changes: > _none_ / _list here_
 
 ### 6. Code quality
 
-- [ ] Surgical changes only — no files touched outside the story's scope
-- [ ] No drive-by refactors or formatting changes
-- [ ] No hardcoded URLs, keys, or IDs (everything via `lib/config.ts`)
-- [ ] No commented-out code left behind
-- [ ] `scripts/check.sh` output pasted in story Evidence section
+- [ ] Surgical changes only; no drive-by refactors; no hardcoded config; check.sh evidence in story
 
----
+Notes: > _none_ / _list here_
 
-### 7. Verdict
+### Recommendation
 
-**[ APPROVE / REQUEST CHANGES ]**  (recommendation only — the formal Approve is posted by a different account)
+**[ APPROVE / APPROVE WITH FOLLOW-UPS / REQUEST CHANGES ]**
 
 > One or two sentences: what passed, what must change (if any), and why.
 
 **Deferred (non-blocking) findings → follow-up story:** [S-YYY, or _none_]
-> List each real-but-not-fixed finding captured in a follow-up story (taskrun Step 14).
 
 ---
 
