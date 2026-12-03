@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Tests for scripts/new-story-branch.sh
+# Run from repo root: bash scripts/__tests__/test-new-story-branch.sh
+
+set -euo pipefail
+
+SCRIPT="scripts/new-story-branch.sh"
+PASS=0
+FAIL=0
+
+pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+
+assert_exit() {
+  local desc="$1" expected="$2"
+  shift 2
+  local out code
+  out=$(bash "$@" 2>&1; echo "EXIT:$?") || true
+  code="${out##*EXIT:}"
+  if [[ "$code" == "$expected" ]]; then pass "$desc"; else fail "$desc (expected exit $expected, got $code)"; fi
+}
+
+assert_output_contains() {
+  local desc="$1" pattern="$2"
+  shift 2
+  local out
+  out=$(bash "$@" 2>&1) || true
+  if echo "$out" | grep -q "$pattern"; then pass "$desc"; else fail "$desc (pattern '$pattern' not found in output)"; fi
+}
+
+echo "=== new-story-branch.sh tests ==="
+
+# ── EC3: validation ───────────────────────────────────────────────────────────
+assert_exit "EC3a: no args exits 1" 1 "$SCRIPT"
+assert_exit "EC3b: invalid id 'foo' exits 1" 1 "$SCRIPT" "foo"
+assert_exit "EC3c: invalid id 's-123' (lowercase) exits 1" 1 "$SCRIPT" "s-123"
+assert_exit "EC3d: invalid id 'S123' (no hyphen) exits 1" 1 "$SCRIPT" "S123"
+assert_output_contains "EC3e: usage message contains script name on no args" "new-story-branch" "$SCRIPT" || true
+
+# ── EC5: outside repo root ────────────────────────────────────────────────────
+_repo_root="$PWD"
+_ec5_out=$(cd /tmp && bash "$_repo_root/$SCRIPT" S-999 2>&1) && _ec5_code=0 || _ec5_code=$?
+if [[ "$_ec5_code" -eq 1 ]]; then pass "EC5: outside repo root exits 1"; else fail "EC5: outside repo root exits 1 (got exit $_ec5_code)"; fi
+
+# ── EC1, EC2, EC4, happy path — use a temporary git repo ─────────────────────
+_tmpdir=$(mktemp -d)
+_cleanup() { rm -rf "$_tmpdir"; }
+trap _cleanup EXIT
+
+# Set up a minimal fake repo that mirrors what the script expects
+(
+  cd "$_tmpdir"
+  git init -q
+  git config user.email "test@test.com"
+  git config user.name "Test"
+  # Create CLAUDE.md so EC5 passes; create dev branch
+  touch CLAUDE.md
+  mkdir -p scripts docs
+  cp "$_repo_root/$SCRIPT" scripts/new-story-branch.sh
+  git add .
+  git commit -q -m "init"
+  git checkout -q -b dev
+  git commit -q --allow-empty -m "dev base"
+  # Point origin to itself so ls-remote works without a real remote
+  git remote add origin "$_tmpdir"
+  git fetch -q origin
+  git branch -q --set-upstream-to=origin/dev dev 2>/dev/null || true
+)
+
+_run_in_tmp() {
+  local out code
+  out=$(cd "$_tmpdir" && bash scripts/new-story-branch.sh "$@" 2>&1; echo "EXIT:$?") || true
+  code="${out##*EXIT:}"
+  echo "$code"
+}
+
+_run_in_tmp_out() {
+  cd "$_tmpdir" && bash scripts/new-story-branch.sh "$@" 2>&1 || true
+}
+
+# Happy path: creates branch and worktree
+_happy_code=$(_run_in_tmp S-800 happy-path)
+if [[ "$_happy_code" -eq 0 ]]; then
+  pass "Happy path: S-800 exits 0"
+else
+  fail "Happy path: S-800 exits 0 (got $_happy_code)"
+fi
+(cd "$_tmpdir" && git show-ref --verify --quiet "refs/heads/feature/S-800-happy-path") \
+  && pass "Happy path: branch feature/S-800-happy-path created" \
+  || fail "Happy path: branch feature/S-800-happy-path not created"
+[[ -d "$_tmpdir/.claude/worktrees/S-800" ]] \
+  && pass "Happy path: worktree .claude/worktrees/S-800 created" \
+  || fail "Happy path: worktree .claude/worktrees/S-800 not created"
+
+# Check printed output has branch name, worktree path, and next-step command (AC2)
+_happy_out=$(_run_in_tmp_out S-801 output-check 2>&1 || true)
+echo "$_happy_out" | grep -q "feature/S-801-output-check" \
+  && pass "AC2: output contains branch name" \
+  || fail "AC2: output does not contain branch name"
+echo "$_happy_out" | grep -q "worktrees/S-801" \
+  && pass "AC2: output contains worktree path" \
+  || fail "AC2: output does not contain worktree path"
+echo "$_happy_out" | grep -q "story-run" \
+  && pass "AC2: output contains next-step command" \
+  || fail "AC2: output does not contain next-step command"
+
+# EC1: duplicate branch exits 1
+_ec1_code=$(_run_in_tmp S-800 happy-path)   # S-800 branch already exists from happy path
+if [[ "$_ec1_code" -eq 1 ]]; then pass "EC1: duplicate local branch exits 1"; else fail "EC1: duplicate local branch exits 1 (got $_ec1_code)"; fi
+
+# EC2: existing worktree dir prompts; answer N → exits 1
+mkdir -p "$_tmpdir/.claude/worktrees/S-802"
+_ec2_actual=$(echo "N" | (cd "$_tmpdir" && bash scripts/new-story-branch.sh S-802 ec2-test 2>&1); echo "EXIT:$?") || true
+_ec2_exit="${_ec2_actual##*EXIT:}"
+if [[ "$_ec2_exit" -eq 1 ]]; then pass "EC2: existing worktree + answer N exits 1"; else fail "EC2: existing worktree + answer N exits 1 (got $_ec2_exit)"; fi
+
+# EC2: existing worktree dir prompts; answer Y → removes and recreates
+mkdir -p "$_tmpdir/.claude/worktrees/S-803"
+_ec2y_actual=$(echo "Y" | (cd "$_tmpdir" && bash scripts/new-story-branch.sh S-803 ec2-yes 2>&1); echo "EXIT:$?") || true
+_ec2y_exit="${_ec2y_actual##*EXIT:}"
+if [[ "$_ec2y_exit" -eq 0 ]]; then pass "EC2: existing worktree + answer Y exits 0"; else fail "EC2: existing worktree + answer Y exits 0 (got $_ec2y_exit)"; fi
+[[ -d "$_tmpdir/.claude/worktrees/S-803" ]] \
+  && pass "EC2: worktree recreated after answer Y" \
+  || fail "EC2: worktree not recreated after answer Y"
+
+# EC4: dev-behind warning — set up a bare repo as origin so fetch works correctly
+_bare=$(mktemp -d)
+_clone=$(mktemp -d)
+_cleanup2() { rm -rf "$_bare" "$_clone"; }
+trap '_cleanup; _cleanup2' EXIT
+# Create bare origin and clone it
+git clone -q --bare "$_tmpdir" "$_bare"
+git clone -q "$_bare" "$_clone"
+cp "$_tmpdir/scripts/new-story-branch.sh" "$_clone/scripts/new-story-branch.sh"
+# Add an extra commit to origin's dev (bare repo) so the clone is behind
+(cd "$_bare" && git commit-tree "$(git rev-parse dev^{tree})" -p "$(git rev-parse dev)" -m "origin-ahead" 2>/dev/null | xargs git update-ref refs/heads/dev)
+# Run script in clone — local dev is behind origin/dev
+_ec4_out=$(cd "$_clone" && bash scripts/new-story-branch.sh S-804 ec4-test 2>&1) || true
+echo "$_ec4_out" | grep -qi "behind\|Warning" \
+  && pass "EC4: dev-behind warning printed" \
+  || fail "EC4: dev-behind warning not printed"
+
+echo ""
+echo "Results: $PASS passed, $FAIL failed"
+[[ $FAIL -eq 0 ]] && exit 0 || exit 1
