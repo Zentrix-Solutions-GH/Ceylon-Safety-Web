@@ -1182,6 +1182,8 @@ const en = {
   "contact_coach.trainer.email": "Email {name}",
   "contact_coach.trainer.whatsapp": "WhatsApp {name}",
   "contact_coach.trainer.photo_alt": "Photo of {name}",
+  "contact_coach.trainer.qualifications": "Qualifications:",
+  "contact_coach.trainer.experience": "Experience:",
   "contact_coach.empty.heading": "Contact Us",
   "contact_coach.empty.body": "To book training, call, email or WhatsApp us.",
   "contact_coach.empty.call": "Call us",

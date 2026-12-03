@@ -44,12 +44,12 @@ export default function TrainerCard({ trainer }: TrainerCardProps) {
       {displayBio && <p className="mt-3 text-gray-700 dark:text-gray-300">{displayBio}</p>}
       {qualifications && (
         <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-          <span className="font-medium">Qualifications: </span>{qualifications}
+          <span className="font-medium">{t("contact_coach.trainer.qualifications")}{" "}</span>{qualifications}
         </p>
       )}
       {experience && (
         <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
-          <span className="font-medium">Experience: </span>{experience}
+          <span className="font-medium">{t("contact_coach.trainer.experience")}{" "}</span>{experience}
         </p>
       )}
 
