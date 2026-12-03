@@ -75,7 +75,7 @@ Your role is set by `CS_ROLE` in `.claude/settings.local.json` (`frontend` or `b
 | Role | Owns |
 |---|---|
 | `frontend` | `app/(public)/`, `app/(auth)/`, `app/(customer)/`, `app/admin/` (UI only), `components/`, `hooks/` |
-| `backend` | `app/api/`, `lib/`, `middleware.ts`, `supabase/` |
+| `backend` | `app/api/`, `lib/`, `middleware.ts`, `supabase/`, `.github/` (CI / infra) |
 | contract | `types/` — backend defines, frontend consumes; both read, backend writes |
 
 ---
@@ -99,6 +99,8 @@ Your role is set by `CS_ROLE` in `.claude/settings.local.json` (`frontend` or `b
 6. The other developer reviews and merges. You never merge your own pull request.
    - When acting as the reviewer agent, use `docs/review-template.md` as the exact structure for the GitHub review comment. Fill every section. Post as a formal GitHub review (Approve or Request changes), not a plain comment.
 7. Keep sessions short: one story per session. The story file holds state; resuming runs `/story-run S-XXX` again.
+
+**When a skill is run (e.g. `/taskrun`, `/story-run`), its steps are mandatory.** Follow every step of the skill in order — do not skip, reorder, or improvise past a step. In particular, the taskrun final gate (full `scripts/check.sh` + CI watched to green + a formal review posted) must pass before any approve or merge. If a step genuinely cannot be followed, stop and use the skill's Learning loop (surface it to the human, ask before changing the skill) — never silently deviate.
 
 ---
 
@@ -205,9 +207,10 @@ Removing or hiding a feature to save time is a scope cut. Label it as one, show 
 | story-analyst | `claude-sonnet-4-6` |
 | reviewer | `claude-sonnet-4-6` |
 | security-reviewer | `claude-sonnet-4-6` |
-| contract-checker | `claude-sonnet-4-6` |
+| contract-checker | `claude-haiku-4-5-20251001` (mechanical) |
+| brainstorming step | `claude-sonnet-5` |
 
-All agents use Sonnet 4.6 — same model as the main session. Do not spawn agents beyond what the story's run mode requires (lean = 2 agents, full = up to 4).
+Agents use Sonnet 4.6 by default; purely mechanical work (contract-checker, triage, formatting) uses Haiku, and the brainstorming step uses Sonnet 5. **Never use an Opus-tier model for taskrun.** Do not spawn agents beyond what the story's run mode requires (lean = 2 agents, full = up to 4).
 
 ---
 
