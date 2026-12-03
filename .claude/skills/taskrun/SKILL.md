@@ -156,19 +156,27 @@ Report all blockers found. If none, state "SAFE TO PLAN".
 
 ### Step 3 — Project-manager: Branch setup
 
+This step is **unconditional and self-verifying** — never skip it, never assume
+the worktree already exists without checking.
+
 1. Check for uncommitted changes: `git status`. If uncommitted changes exist on
    a non-dev branch, show them to the developer and stop until confirmed.
-2. Switch to dev and pull: `git checkout dev && git pull origin dev`
-3. Determine branch name from story frontmatter `branch:` field
-   (`feature/…`, `bug/…`, or matching prefix).
-4. Create a worktree for the story branch (never checkout in the main worktree —
-   the main worktree stays on `dev`):
+2. Create the branch + worktree in one command (pulls latest `dev` first,
+   branches from it):
    ```bash
-   git check-ignore -q .claude/worktrees/ || echo ".claude/worktrees/" >> .gitignore
-   git worktree add .claude/worktrees/S-XXX -b feature/S-XXX-short-title
+   scripts/new-story-branch.sh S-XXX
    ```
-   If the worktree/branch already exists (resume), reuse it instead of failing.
-   All subsequent implementation work runs inside that worktree path.
+   This is the standard path — do not hand-roll `git worktree add` unless the
+   script is unavailable. If the worktree/branch already exists (resume), reuse
+   it instead of failing.
+3. **Echo the mapping back as the first visible output:**
+   `Story S-XXX → branch feature/S-XXX-short-title → worktree .claude/worktrees/S-XXX`
+4. **Guard:** confirm you are NOT about to work in the main worktree. The main
+   worktree stays on `dev`; all implementation runs inside the story worktree
+   path. If the current directory is the main checkout on `dev`/`main`, refuse
+   to proceed until you are in the story worktree.
+5. One story per branch. If the developer asks to reuse a branch for a second
+   story, surface that it breaks one-story-per-branch and confirm before doing so.
 
 ---
 
@@ -217,8 +225,11 @@ performance at 10,000 rows, alignment with design docs.
 Return: suggested changes only. No praise. Be direct.
 ```
 
-Round 3 — PM incorporates feedback; one more architect pass if needed (max 3).
-Write the final plan in `## Plan`.
+Round 3 — PM incorporates feedback; one more architect pass if needed.
+
+**Early-exit:** run at MOST 3 architect rounds, but stop as soon as a round
+returns zero blocking findings — do not burn rounds (or tokens) for the sake of
+reaching 3. Even a single clean round is enough. Write the final plan in `## Plan`.
 
 For **SENSITIVE** stories (PayHere, auth, downloads, RLS, admin): note that full
 mode (security + contract agents) runs at Step 10.
@@ -301,6 +312,13 @@ plan lists e2e/Playwright, run them too (or declare e2e out of scope in
 
 If a test cannot pass without changing the design, note it in `## Out of scope`
 and inform the developer.
+
+**Demo-data check (vertical slice must be observable):** if the story renders a
+data-driven page (a list, a detail view, settings values, etc.), confirm there
+is a seed path so the page actually shows something — a migration seed, a
+documented seed script, or sample rows. If none exists, the slice is not truly
+observable end-to-end; add a seed path or record the gap in `## Out of scope`
+and the PR body. Never claim a data page "works" when it only renders empty.
 
 ---
 
@@ -468,11 +486,15 @@ independent review of the PR's ACTUAL code in an isolated worktree.
 3. Spawn the `full-review` skill / an independent reviewer agent targeting the
    PR in that worktree. Brief it to review the diff vs `origin/dev` adversarially
    and return P0/P1/P2 findings with repro.
+   **The independent reviewer ONLY reviews and reports — it never fixes code.**
+   It plays the external reviewer: find problems, don't touch the implementation.
 
-4. Fix loop — same as Step 10, repeat until ZERO real findings:
-   - Real findings → re-spawn the responsible developer, re-run `check.sh`,
-     re-run the independent review. Loop.
-   - No real findings → continue.
+4. Fix loop — the PM (not the reviewer) does the fixing; repeat until the
+   independent reviewer returns ZERO real findings:
+   - Real findings → the PM re-spawns the responsible DEVELOPER agent to fix,
+     re-runs `check.sh`, then re-spawns the independent reviewer to re-review.
+     Loop.
+   - No real findings → continue to the approval in step 5.
 
 5. **Post the formal GitHub approval** (the independent reviewer is the second
    pair of eyes, so it signs off — this is the agreed substitute for an external
@@ -590,3 +612,8 @@ propose a fix — then ASK before updating.
   docs/PROJECT_STATUS.md and pastes check.sh evidence. (Sinhala-summary idea
   deliberately NOT added — the pipeline runs autonomously with no human in the
   loop to read it.)
+- 2026-12-03 (batch 3) — Step 3 preflight hardening (new-story-branch.sh +
+  branch↔story echo + refuse-on-dev guard); Step 5 architect early-exit (max 3,
+  stop on first clean round); Step 8 demo/seed-data verify for data pages;
+  Step 13 clarified the independent reviewer ONLY reviews (never fixes) — the PM
+  assigns fixes to developer agents, then re-review, loop until 0.
