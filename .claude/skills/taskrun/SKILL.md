@@ -206,8 +206,13 @@ stop. Add the missing piece to this story's scope, record it as a re-baseline
 note in `## Plan`, and surface it later in the commit message and PR body so it
 is not silent scope creep.
 
-If **SAFE TO PLAN**: continue. Run `superpowers:brainstorming` to resolve any
-micro-questions; for each, pick the option that makes the product strongest.
+If **SAFE TO PLAN**: continue. Resolve any micro-questions before planning:
+run `superpowers:brainstorming` if that skill is available. **Fallback** — if
+`superpowers:brainstorming` is not installed (e.g. a teammate without the
+superpowers plugin), do the equivalent inline: for each open micro-question,
+list the realistic options with one-line pros/cons and pick the one that makes
+the product strongest (not the easiest or smallest). Never skip the thinking
+just because the skill is missing.
 
 ---
 
