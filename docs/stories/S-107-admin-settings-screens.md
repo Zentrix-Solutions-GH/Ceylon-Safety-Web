@@ -1,11 +1,11 @@
 ---
 id: S-107
 title: Admin settings screens
-status: in-progress
+status: pr-open
 owner: frontend
 risk: sensitive
 branch: feature/S-107-admin-settings-screens
-pr: ~
+pr: 128
 depends_on: [S-045, S-099]
 reqs: [REQ-045b, REQ-130c, REQ-150b, REQ-193]
 ---
@@ -25,20 +25,20 @@ M8 is **RESOLVED**: the backend (S-099, `lib/settings/save.ts` `GROUP_PERMISSION
 
 ## Acceptance criteria
 
-- [ ] AC1: An Admin sees one editable card — Site (footer extras, counters, bulk-buyer note/phone), the only group they hold `settings.site` for — plus a read-only "Shop rules" line. Groups the person may not edit are not rendered.
-- [ ] AC2: A Super Admin also sees three more cards, one per backend group: Contact (email, phone, WhatsApp, address, social links), Business (legal/tax details, address, bank account details, owner alert email + second alert email) and Analytics (GA4 measurement id). The ads card is added in S-114.
-- [ ] AC3: Each card has one Save that calls `saveSettingsGroup` (S-099) with the card's `updated_at`. A bad field refuses the whole card and shows the plain message on that field; `version_conflict` shows "Someone else changed this while you were editing. Reload to see their changes. Your text is kept."
-- [ ] AC4: Saving the Bank details card shows a field for the authenticator code; without it the server returns `mfa_required` and the screen shows "Enter the code from your authenticator app."
-- [ ] AC5: Each card shows "Last changed by [name] on [date]"; a Super Admin's name shows as "Support".
-- [ ] AC6: Shop rules and account rules have no edit screen in Release 1 (read-only line only).
-- [ ] AC7: Only people with `settings.site` (or higher) see the menu item; others get the normal "not found" page. No-store, `noindex`.
+- [x] AC1: An Admin sees one editable card — Site (footer extras, counters, bulk-buyer note/phone), the only group they hold `settings.site` for — plus a read-only "Shop rules" line. Groups the person may not edit are not rendered.
+- [x] AC2: A Super Admin also sees three more cards, one per backend group: Contact (email, phone, WhatsApp, address, social links), Business (legal/tax details, address, bank account details, owner alert email + second alert email) and Analytics (GA4 measurement id). The ads card is added in S-114.
+- [x] AC3: Each card has one Save that calls `saveSettingsGroup` (S-099) with the card's `updated_at`. A bad field refuses the whole card and shows the plain message on that field; `version_conflict` shows "Someone else changed this while you were editing. Reload to see their changes. Your text is kept."
+- [x] AC4: Saving the Bank details card shows a field for the authenticator code; without it the server returns `mfa_required` and the screen shows "Enter the code from your authenticator app."
+- [x] AC5: Each card shows "Last changed by [name] on [date]"; a Super Admin's name shows as "Support".
+- [x] AC6: Shop rules and account rules have no edit screen in Release 1 (read-only line only).
+- [x] AC7: Only people with `settings.site` (or higher) see the menu item; others get the normal "not found" page. No-store, `noindex`.
 
 ## Edge cases
 
-- [ ] EC1: An Admin opens the URL of a Super Admin card — nothing rendered and the server refuses a direct save.
-- [ ] EC2: Bank details emptied while a bank order is pending — the server refusal is shown with a plain sentence.
-- [ ] EC3: A save fails with `rate_limited` or `unknown` — the typed text is kept.
-- [ ] EC4: `bulk_contact_phone` empty — allowed (Q71 open).
+- [x] EC1: An Admin opens the URL of a Super Admin card — nothing rendered and the server refuses a direct save.
+- [x] EC2: Bank details emptied while a bank order is pending — the server refusal is shown with a plain sentence.
+- [x] EC3: A save fails with `rate_limited` or `unknown` — the typed text is kept.
+- [x] EC4: `bulk_contact_phone` empty — allowed (Q71 open).
 
 ## Contract
 
