@@ -169,7 +169,7 @@ export async function getMyOrderDetail(
   if (error || !data) return null;
 
   const slips = Array.isArray(data.bank_transfer_slips) ? data.bank_transfer_slips : [];
-  const latestSlip = slips[slips.length - 1] as { status: BankSlipStatus; rejection_reason: string | null } | undefined;
+  const latestSlip = slips[0] as { status: BankSlipStatus; rejection_reason: string | null } | undefined;
   const invoiceRow = Array.isArray(data.invoices) ? data.invoices[0] : (data.invoices as { pdf_key: string | null } | null);
 
   return {

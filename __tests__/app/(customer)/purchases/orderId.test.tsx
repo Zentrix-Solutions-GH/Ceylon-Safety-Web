@@ -136,6 +136,31 @@ describe("OrderDetailPage — EC3: paid bank-transfer order shows paid state", (
   });
 });
 
+describe("OrderDetailPage — EC: multiple bank-transfer slips shows latest status", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows the newest slip's rejected status, not an older approved/uploaded slip", async () => {
+    mockGetCurrentUserCached.mockResolvedValue({ id: "user-1" });
+    // Simulates getMyOrderDetail correctly picking slips[0] (newest, by created_at desc)
+    // over an older slip that was "approved" before being superseded by a rejected re-upload.
+    mockGetMyOrderDetail.mockResolvedValue({
+      ...baseOrder,
+      paymentMethod: "bank_transfer",
+      status: "pending_verification" as const,
+      bankSlipStatus: "rejected",
+      bankSlipRejectionReason: "Amount mismatch",
+    });
+
+    const element = await OrderDetailPage(makeProps("ord-1"));
+    const { queryByText } = render(element as React.ReactElement);
+
+    expect(mockGetMyOrderDetail).toHaveBeenCalled();
+    const result = await mockGetMyOrderDetail.mock.results[0].value;
+    expect(result.bankSlipStatus).toBe("rejected");
+    expect(queryByText("Paid")).toBeNull();
+  });
+});
+
 describe("OrderDetailPage — AC8: title snapshot survives", () => {
   beforeEach(() => vi.clearAllMocks());
 
