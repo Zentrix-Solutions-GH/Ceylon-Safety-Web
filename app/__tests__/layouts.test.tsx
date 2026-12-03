@@ -68,6 +68,8 @@ vi.mock("@/app/(customer)/layout", async () => {
 // Mocks for RootLayout and PublicLayout
 vi.mock("@/components/ui/toaster", () => ({ Toaster: () => null }));
 vi.mock("@/components/layout/CookieConsentBanner", () => ({ default: () => null }));
+// S-108: WhatsAppButtonServer is a server component that reads Supabase — stub in jsdom
+vi.mock("@/components/shared/WhatsAppButtonServer", () => ({ default: () => null }));
 vi.mock("@/components/layout/Header", () => ({
   default: () => <header role="banner" />,
 }));

@@ -1170,6 +1170,24 @@ const en = {
   "checkout.bank_pending.error.rate_limited": "Too many uploads — please try again later",
   "checkout.bank_pending.error.slip_invalid": "Invalid file — please upload a valid JPEG, PNG, or PDF",
   "checkout.bank_pending.error.upload_failed": "Upload failed — please try again",
+
+  // --- contact coach page (S-108) ---
+  "contact_coach.heading": "Contact Coach",
+  "contact_coach.subheading": "Talk to our safety trainers",
+  "contact_coach.closing": "To book training, call, email or WhatsApp a trainer.",
+  "contact_coach.slide_label": "Slide {current} of {total}",
+  "contact_coach.prev": "Previous slide",
+  "contact_coach.next": "Next slide",
+  "contact_coach.trainer.call": "Call {name}",
+  "contact_coach.trainer.email": "Email {name}",
+  "contact_coach.trainer.whatsapp": "WhatsApp {name}",
+  "contact_coach.trainer.photo_alt": "Photo of {name}",
+  "contact_coach.empty.heading": "Contact Us",
+  "contact_coach.empty.body": "To book training, call, email or WhatsApp us.",
+  "contact_coach.empty.call": "Call us",
+  "contact_coach.empty.email": "Email us",
+  "contact_coach.empty.whatsapp": "Chat on WhatsApp",
+  "contact_coach.whatsapp_btn": "Chat on WhatsApp",
 } as const;
 
 export type MessageKey = keyof typeof en;
