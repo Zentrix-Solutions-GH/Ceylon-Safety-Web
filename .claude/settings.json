@@ -39,7 +39,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": { "tool_name": "Write" },
+        "matcher": "Write",
         "hooks": [
           {
             "type": "command",
