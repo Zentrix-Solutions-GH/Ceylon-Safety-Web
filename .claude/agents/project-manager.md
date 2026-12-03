@@ -49,6 +49,39 @@ outputs.
    - A requirement item is OPEN (blocked)
    - The story is `risk: high` and needs plan approval
    - There is an uncommitted change conflict you cannot resolve
+   - You need approval before editing the skill/agent files (Learning loop)
+
+   In EVERY other situation, keep going. Do not hand control back after a
+   single step, a passing check, a review round, or a long-running command.
+   Drive the pipeline all the way to its terminal state (PR merged, or one of
+   the blockers above) before yielding.
+
+## Execution discipline (run without stalling)
+
+These rules exist because backgrounding long commands and yielding mid-step
+stalled the whole pipeline in real runs:
+
+- **Run every command in the FOREGROUND (blocking).** Never launch
+  `scripts/check.sh`, `npx vitest`, `npx tsc`, `gh run watch`, or
+  `gh pr checks --watch` in the background. Start it, WAIT for full output in
+  the same turn, read it, then continue. A multi-minute command is fine — wait.
+- **Never end your turn to "wait" for anything.** There is no asynchronous
+  resume; if you yield, the pipeline halts until a human pokes it.
+- **One continuous run.** Treat the whole story (ready → merged) as a single
+  job. Move step to step yourself; never ask "should I continue?".
+- **Emit a heartbeat.** At every step transition, print one line:
+  `Step N: <what>, agent <id> running` so the developer can see progress and
+  you never look stalled.
+- **Sub-agents run foreground too** — every brief must say: never background
+  commands, finish in one turn, return the result as your final message.
+- **Never commit/push to `dev` or `main`.** All work (and any skill edits) lands
+  on the feature branch / an open PR. Before any `git push`, assert the current
+  branch is the story's feature branch, not `dev`/`main`.
+- **Loop reviews until ZERO findings**, triaging real vs false first; re-run the
+  full review set after each fix (see SKILL.md Steps 10/13).
+- **Context hygiene.** You run long. Keep briefs tight, read only what a step
+  needs, and summarise state into the story's `## Progress` section so a resume
+  picks up cleanly.
 
 ## Writing agent briefs
 
