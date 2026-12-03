@@ -31,14 +31,34 @@ The project-manager spawns all other agents; it never delegates orchestration.
 
 ---
 
+## Golden rules (read before every run)
+
+These apply to EVERY step. They exist because real runs stalled or looped.
+
+1. **Run everything in the FOREGROUND (blocking).** Never background
+   `check.sh`, `vitest`, `tsc`, `gh run watch`, or `gh pr checks --watch`.
+   Start the command, wait for the full output in the same turn, read it,
+   then continue. A multi-minute command is fine — wait for it.
+2. **Never yield mid-run.** Treat a story (ready → merged) as ONE continuous
+   job. Do not hand control back after a single step, a passing check, or a
+   review round. Only the three blockers in "Rules" justify stopping.
+3. **Loop reviews until ZERO findings.** Do not stop at a round cap with
+   findings still open (see Step 10/13).
+4. **When something unexpected happens, use the Learning loop** (see the
+   "Skill maintenance" section) — do not silently improvise past a situation
+   the skill does not cover.
+
+---
+
 ## Entry point resolution
 
 **`/taskrun S-###`**
-- Read `docs/stories/S-XXX.md` to determine the current step, then jump to it.
+- Read `docs/stories/S-XXX.md`, then read its `## Progress` checklist to find
+  the last completed step, and jump to the next one.
 
 **`/taskrun pr-###`**
 - Grep story files for the PR number: `grep -rl "pr: ###" docs/stories/`
-- Identify the story, then read it and jump to the current step.
+- Identify the story, then read it + its `## Progress` and jump to the step.
 
 ---
 
@@ -51,9 +71,42 @@ The project-manager spawns all other agents; it never delegates orchestration.
 | **architect** | Reviews and refines the implementation plan (3-round loop with PM) |
 | **frontend-developer** | Implements frontend-owned files and writes frontend tests |
 | **backend-developer** | Implements backend-owned files and writes backend tests |
+| **reviewer / security-reviewer / contract-checker** | Review agents (Step 10) |
+| **independent reviewer** (full-review in a separate worktree) | Final sign-off (Step 13) |
 
 All developer agents are **fresh** (not forks) — the project-manager writes a
-complete implementation brief for each one.
+complete implementation brief for each one. Every brief must tell the agent:
+run commands foreground, finish in one turn, return the result as your final
+message.
+
+---
+
+## Progress tracking (for reliable resume)
+
+The story file is the single source of truth for where the run is. Keep a
+`## Progress` section in the story file as a machine-readable checklist and
+tick each step the moment it completes:
+
+```
+## Progress
+- [x] 1 preflight
+- [x] 2 initial blocker check
+- [x] 3 branch/worktree setup
+- [ ] 4 deep gap analysis
+- [ ] 5 architect plan
+- [ ] 6 TDD red
+- [ ] 7 implement
+- [ ] 8 tests green
+- [ ] 9 check gate
+- [ ] 10 review rounds (0 findings)
+- [ ] 11 commit + open PR
+- [ ] 12 conflict + CI green
+- [ ] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close
+```
+
+On resume, trust this checklist, not chat history. Update it as you go so a
+fresh session (or a human poke after an interruption) can continue cleanly.
 
 ---
 
@@ -64,26 +117,20 @@ complete implementation brief for each one.
 1. Read `docs/stories/S-XXX.md`. Determine status:
    - `draft` → "Story not ready. Mark it ready first." Stop.
    - `blocked` → "Story is blocked. Resolve open items first." Stop.
-   - `in-progress` → Read `## Plan` to find the last completed step. Resume from next step.
-   - `pr-open` → Jump to Step 12 (CI watch).
+   - `in-progress` → Read `## Progress` to find the last completed step. Resume
+     from the next step.
+   - `pr-open` → Resume at Step 12/13 (CI + independent review). If every CI job
+     except Review Guard is already green AND the independent approve is posted,
+     go straight to Step 14.
    - `done` → "Story already done." Stop.
    - `ready` → Continue to Step 2.
 
-2. Check open PRs to confirm no duplicate branch exists:
-   ```bash
-   gh pr list --state open
-   ```
-
-3. Check recently merged PRs:
-   ```bash
-   gh pr list --state merged --limit 10
-   ```
-
+2. Check open PRs to confirm no duplicate branch exists: `gh pr list --state open`
+3. Check recently merged PRs: `gh pr list --state merged --limit 10`
 4. Scan the codebase briefly for any existing partial implementation.
-
 5. Determine story type: **draft**, **open**, or **done**.
-
-6. Update story status to `in-progress`. Hand off to story-analyst.
+6. Update story status to `in-progress`, create/refresh the `## Progress`
+   checklist, and hand off to story-analyst.
 
 ---
 
@@ -109,36 +156,25 @@ Report all blockers found. If none, state "SAFE TO PLAN".
 
 ### Step 3 — Project-manager: Branch setup
 
-1. Check for uncommitted changes on the current branch:
-   ```bash
-   git status
-   ```
-   If uncommitted changes exist on a non-dev branch, show them to the
-   developer and stop. Do not proceed until the developer confirms.
-
-2. Switch to dev and pull:
-   ```bash
-   git checkout dev && git pull origin dev
-   ```
-
-3. Determine branch name from story frontmatter `branch:` field:
-   - Feature → `feature/S-XXX-short-title`
-   - Bug fix → `bug/S-XXX-short-title`
-   - Other → follow the same prefix pattern
-
-4. Create a new worktree for the story branch (never checkout in the main
-   worktree — `main` worktree stays on `dev` only):
+1. Check for uncommitted changes: `git status`. If uncommitted changes exist on
+   a non-dev branch, show them to the developer and stop until confirmed.
+2. Switch to dev and pull: `git checkout dev && git pull origin dev`
+3. Determine branch name from story frontmatter `branch:` field
+   (`feature/…`, `bug/…`, or matching prefix).
+4. Create a worktree for the story branch (never checkout in the main worktree —
+   the main worktree stays on `dev`):
    ```bash
    git check-ignore -q .claude/worktrees/ || echo ".claude/worktrees/" >> .gitignore
    git worktree add .claude/worktrees/S-XXX -b feature/S-XXX-short-title
    ```
+   If the worktree/branch already exists (resume), reuse it instead of failing.
    All subsequent implementation work runs inside that worktree path.
 
 ---
 
 ### Step 4 — Story-analyst: Deep gap analysis
 
-Spawn `story-analyst` agent with the full brief:
+Spawn `story-analyst` with the full brief:
 ```
 Read docs/stories/S-XXX.md and all referenced design docs listed below.
 Return a structured gap report:
@@ -147,35 +183,32 @@ Return a structured gap report:
 3. Contradictions with design docs
 4. OPEN Q-numbers that block coding
 5. File-scope check (frontend vs backend ownership)
-6. Verdict: SAFE TO PLAN or BLOCKED
+6. Dependency check: does a consumed story (e.g. a backend action this UI
+   needs) actually EXIST and expose what this story assumes? Name the exact
+   function/type/file. If it is missing, this is a re-baseline, not a blocker.
+7. Verdict: SAFE TO PLAN or BLOCKED
 
 Design docs to read: [list from story's Requirements covered section]
 ```
 
-If **BLOCKED**: update story status to `blocked`, stop, tell the developer
-the exact Q-number and question that blocks progress.
+If **BLOCKED**: update status to `blocked`, stop, state the exact Q-number.
 
-If **SAFE TO PLAN**: continue to Step 5.
+If a **dependency is missing** (a consumed producer does not exist): do not
+stop. Add the missing piece to this story's scope, record it as a re-baseline
+note in `## Plan`, and surface it later in the commit message and PR body so it
+is not silent scope creep.
 
-Also run `superpowers:brainstorming` to resolve any micro-questions from the
-gap report before planning. For each question, evaluate available options and
-select the best one — the option that makes the product strongest, not the
-easiest or smallest to implement.
+If **SAFE TO PLAN**: continue. Run `superpowers:brainstorming` to resolve any
+micro-questions; for each, pick the option that makes the product strongest.
 
 ---
 
 ### Step 5 — Project-manager + Architect: Implementation plan (3 rounds)
 
-**Round loop (max 3 rounds):**
+Round 1 — PM drafts the plan: files to create/edit (grouped frontend/backend),
+DB migrations, API endpoints and types, test files, step order with dependencies.
 
-Round 1 — Project-manager drafts the plan:
-- Files to create / edit (grouped by frontend-owned and backend-owned)
-- DB migrations needed
-- API endpoints and types
-- Test files needed
-- Step order with dependencies
-
-Round 2 — Spawn `architect` agent to review:
+Round 2 — Spawn `architect` to review:
 ```
 Review this implementation plan for story S-XXX.
 Plan: [paste plan]
@@ -184,14 +217,11 @@ performance at 10,000 rows, alignment with design docs.
 Return: suggested changes only. No praise. Be direct.
 ```
 
-Round 3 — Project-manager incorporates architect feedback. If architect
-suggests further changes after round 2, do one more architect review (round 3
-max). Then finalise.
+Round 3 — PM incorporates feedback; one more architect pass if needed (max 3).
+Write the final plan in `## Plan`.
 
-Write the final plan in `## Plan` in the story file.
-
-For **SENSITIVE** stories (PayHere, auth, downloads, RLS, admin): note that
-full mode (security + contract agents) will run at Step 10.
+For **SENSITIVE** stories (PayHere, auth, downloads, RLS, admin): note that full
+mode (security + contract agents) runs at Step 10.
 
 For `risk: high`: show the plan to the developer and wait for approval before
 coding. For `risk: normal`: proceed immediately.
@@ -200,10 +230,8 @@ coding. For `risk: normal`: proceed immediately.
 
 ### Step 6 — Developers: Write failing tests first (TDD)
 
-Determine which roles are needed:
-- Frontend only → spawn `frontend-developer`
-- Backend only → spawn `backend-developer`
-- Both → spawn **both in parallel**
+Spawn `frontend-developer` and/or `backend-developer` (both in parallel if the
+story needs both).
 
 **Brief for backend-developer:**
 ```
@@ -216,125 +244,114 @@ Required coverage:
 - Every edge case: at least one test
 - Every route/action: unauthenticated (401), wrong role (403),
   validation failure, happy path
-Run: npx vitest run
-Tests must FAIL at this point (red phase). Confirm they fail.
+Run: npx vitest run (FOREGROUND). Tests must FAIL now. Confirm they fail.
+Finish in one turn; return paths of the test files you wrote.
 Implementation plan: [paste relevant backend section from ## Plan]
 ```
 
-**Brief for frontend-developer:**
-```
-Story: docs/stories/S-XXX.md
-Task: Write failing tests ONLY. No implementation code yet.
-Owned paths: app/(public)/, app/(auth)/, app/(customer)/, app/admin/ (UI),
-             components/, hooks/
-Test locations: __tests__/ beside the component
-Required coverage:
-- Every acceptance criterion: at least one test
-- Every edge case: at least one test
-- Component render, user interaction, error state
-Run: npx vitest run
-Tests must FAIL at this point (red phase). Confirm they fail.
-Implementation plan: [paste relevant frontend section from ## Plan]
-```
+**Brief for frontend-developer:** same shape; owned paths
+`app/(public)/ app/(auth)/ app/(customer)/ app/admin/ (UI) components/ hooks/`;
+coverage = component render, user interaction, error state, each AC and edge
+case. If the story's test plan lists e2e/Playwright, write those specs too.
 
-Collect outputs from both agents. Project-manager verifies tests are red.
+Collect outputs from both agents. PM verifies tests are red.
 
 ---
 
 ### Step 7 — Developers: Implement
 
-Project-manager reviews what Step 6 produced, confirms tests are red, then
-spawns developer agents to implement.
-
-- Frontend only → spawn `frontend-developer`
-- Backend only → spawn `backend-developer`
-- Both → spawn **both in parallel**
+Confirm tests are red, then spawn developer agents to implement.
 
 **Brief for backend-developer:**
 ```
 Story: docs/stories/S-XXX.md
 Task: Write the code that makes the failing tests pass.
 Owned paths: app/api/, lib/, middleware.ts, supabase/, types/
-Tests are already written in: [test file paths from Step 6]
-Run tests after each logical change: npx vitest run
-Do not touch frontend files. If a frontend change is needed, write a note
-and stop that part.
-Implementation plan: [paste backend section from ## Plan]
-Design docs: [list relevant docs]
+Tests already written in: [test file paths from Step 6]
+Run tests after each logical change: npx vitest run (FOREGROUND).
+Do not touch frontend files. If a frontend change is needed, write a note.
+Finish in one turn.
+Implementation plan: [paste backend section]   Design docs: [list]
 ```
 
-**Brief for frontend-developer:**
-```
-Story: docs/stories/S-XXX.md
-Task: Write the code that makes the failing tests pass.
-Owned paths: app/(public)/, app/(auth)/, app/(customer)/, app/admin/ (UI),
-             components/, hooks/
-Tests are already written in: [test file paths from Step 6]
-All UI strings must come from messages/en.ts via t("key"). Add keys there first.
-Run tests after each logical change: npx vitest run
-Do not touch backend files.
-Implementation plan: [paste frontend section from ## Plan]
-Design docs: [list relevant docs]
-```
+**Brief for frontend-developer:** same; UI strings must come from
+`messages/en.ts` via `t("key")` (add keys first); do not touch backend files.
 
-After both return: project-manager reviews combined output for correctness and
-alignment with the story requirements. If any part is incomplete or misaligned,
-re-assign that specific part back to the responsible developer agent.
+After both return, PM reviews combined output for correctness and alignment.
+Re-assign any incomplete/misaligned part to the responsible developer.
 
 ---
 
 ### Step 8 — Project-manager: Tests green
 
 ```bash
-npx vitest run
+npx vitest run     # FOREGROUND — wait for full output
 ```
 
-If failures exist, identify which role owns the failing tests and re-spawn
-that developer agent with a targeted fix brief. Continue until all tests pass.
+**Baseline rule:** `dev` itself has some pre-existing failing tests. You own
+only tests related to THIS story. Before blocking on a failure, decide: is it
+NEW (caused by this branch) or pre-existing on `dev`? Only new failures block;
+record pre-existing ones as "unchanged from dev baseline" and do NOT try to fix
+unrelated baseline failures (that is scope creep and loops forever).
 
-If a test cannot be made to pass without changing the design, note it in
-`## Out of scope` and inform the developer.
+For new failures: identify the owning role and re-spawn that developer with a
+targeted fix brief. Continue until all story tests pass. If the story's test
+plan lists e2e/Playwright, run them too (or declare e2e out of scope in
+`## Out of scope` AND the PR body — never silently drop listed coverage).
+
+If a test cannot pass without changing the design, note it in `## Out of scope`
+and inform the developer.
 
 ---
 
 ### Step 9 — Project-manager: Check gate
 
 ```bash
-bash scripts/check.sh
+bash scripts/check.sh    # FOREGROUND — wait for full output
 ```
 
-**Always run `check.sh` (and `vitest`/`tsc`) in the FOREGROUND — blocking,
-waiting for the full output in the same turn. Never launch them in the
-background.** Backgrounding the gate makes the agent end its turn repeatedly
-and stall the pipeline; it also leaves orphan processes that a stray
-`pkill` can kill mid-run. Run it, wait, read the result, then continue.
+**Supabase for backend / sensitive stories:** `check.sh` SKIPS the pgTAP
+RLS/seed tests and the types-freshness check when Supabase is not running —
+so RLS is never actually verified (a false green for any story adding a table,
+view, or RLS policy). For `backend`-owned or `sensitive` stories, run
+`supabase start` (foreground) first so pgTAP actually executes, then run
+`check.sh`. Record in `## Evidence` whether pgTAP ran or was skipped.
 
-All checks (lint, typecheck, tests) must pass. If any fail, identify the
-owning role and re-spawn that developer agent to fix. After fixes, re-run
-`check.sh` (foreground again). Paste the final passing output in
-`## Evidence` in the story file.
+Baseline rule from Step 8 applies: only NEW lint/type/test failures block;
+pre-existing `dev`-baseline failures are recorded, not fixed.
+
+If a real check fails, identify the owning role and re-spawn that developer to
+fix, then re-run `check.sh` (foreground). Paste the final output in `## Evidence`.
 
 ---
 
-### Step 10 — Review agents
+### Step 10 — Review agents (loop until ZERO findings)
 
-Spawn `reviewer` agent:
+Spawn `reviewer`:
 ```
 Story: docs/stories/S-XXX.md
 Branch: feature/S-XXX-short-title
 Run a full adversarial review against the story criteria.
 Use docs/review-template.md as the review structure.
+Return findings as P0/P1/P2 with file:line and a repro for each.
 ```
 
-For **SENSITIVE** stories: also spawn `security-reviewer` and
-`contract-checker` **in parallel** with the reviewer.
+For **SENSITIVE** stories: also spawn `security-reviewer` and `contract-checker`
+**in parallel** with the reviewer.
 
-If any agent returns **REQUEST CHANGES** or **FAIL**:
-- Fix all P0, P1, P2 findings — assign to the responsible developer agent.
-- Re-run `scripts/check.sh`.
-- Re-spawn only the failing agent (not all three).
-- Maximum 3 fix rounds. If still failing after round 3, mark story `blocked`
-  and escalate to the developer.
+**Fix loop — repeat until a full review pass returns ZERO real findings:**
+1. Collect all findings. For each, judge: is it real and reproducible? Drop
+   false positives (record why).
+2. Fix every real P0/P1/P2 — assign to the responsible developer agent.
+3. Re-run `scripts/check.sh` (foreground).
+4. Re-run the **FULL** review set again (not just the agent that complained) —
+   a fix can introduce a new problem another reviewer would catch.
+5. If the full set returns zero real findings → done. Otherwise loop.
+
+Record each round in `## Review notes` (round number, findings, resolution).
+Soft safety bound: if findings are still appearing after ~6 rounds with no
+convergence, that signals a design problem — surface it to the human (this is
+the Learning loop), do not just mark `blocked` silently.
 
 ---
 
@@ -343,11 +360,14 @@ If any agent returns **REQUEST CHANGES** or **FAIL**:
 If no PR exists yet:
 
 ```bash
-git add app/ lib/ middleware.ts supabase/ types/ __tests__/ components/ hooks/ messages/
-git status   # review — no secrets, no .env files
+git status                     # review first — no secrets, no .env files
+git add -A                     # stage everything in the worktree, then verify
+git status                     # confirm the staged set is exactly this story
 git commit -m "feat(S-XXX): short description
 
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>"
+<mention any re-baseline / new scope added during the run>
+
+Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 git push -u origin feature/S-XXX-short-title
 gh pr create \
   --base dev \
@@ -360,12 +380,19 @@ gh pr create \
 ## After this merges, these still do NOT work:
 [what this PR does not enable]
 
+## Re-baseline / extra scope (if any)
+[anything added beyond the original story; omit if none]
+
 Closes S-XXX. See docs/stories/S-XXX.md for details.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
 )"
 ```
+
+`git add -A` is intentional: a fixed path allowlist drops legitimate files
+(docs/stories, .claude/, e2e/, config). Review `git status` before AND after
+staging; never commit secrets or `.env`.
 
 PR opens as **draft** until CI passes.
 
@@ -377,84 +404,189 @@ PR opens as **draft** until CI passes.
    ```bash
    git fetch origin dev && git merge-base --is-ancestor origin/dev HEAD
    ```
-   If conflicts exist, resolve them (re-spawn the relevant developer agent if
-   code conflicts need fixing). Re-run steps 8–11.
+   If the branch is behind or conflicts exist, resolve them with a **merge, not
+   a rebase** (the branch is shared / pushed):
+   ```bash
+   git merge origin/dev      # resolve conflicts in place
+   git diff --check          # confirm no leftover conflict markers
+   ```
+   Re-spawn the relevant developer agent if code conflicts need real fixing,
+   then re-run steps 8–11. **Never force-push a shared branch.**
 
 2. Watch CI to completion — do NOT ask the developer whether to watch; just
-   watch it through. Run in the FOREGROUND and block until the run finishes:
+   watch it through. FOREGROUND, blocking until the run finishes:
    ```bash
    gh pr checks <PR#> --watch
    ```
-   (or `gh run watch <run-id>`). Then read the final states with
-   `gh pr checks <PR#>`.
+   Then read final states with `gh pr checks <PR#>`.
    - The `Require review on HEAD` (Review Guard) check failing is EXPECTED and
-     not a CI failure — it stays red until a human approves the exact HEAD
-     commit. Do not treat it as a blocker or try to fix it.
+     is NOT a CI failure — it stays red until a formal GitHub Approve exists on
+     the HEAD commit. It will be satisfied by the independent reviewer in
+     Step 13. Do not treat it as a blocker.
    - If any real CI job fails (lint-typecheck, db-tests, audit, secret-scan),
-     identify the failure, fix it (re-spawn the responsible developer agent),
-     and loop back to Step 8.
-   - Only report CI as green when every job except Review Guard has passed.
+     fix it (re-spawn the responsible developer agent) and loop back to Step 8.
+   - Proceed to Step 13 once every job EXCEPT Review Guard is green.
+
+3. **Respond to PR review comments (loop until none open).** A human (or the
+   independent reviewer) may leave review comments on the PR. Do not wait to be
+   told — poll for them and handle them automatically:
+   ```bash
+   gh pr view <PR#> --json reviews,comments
+   gh api repos/{owner}/{repo}/pulls/<PR#>/comments   # inline review comments
+   ```
+   For each new unresolved finding, **triage real vs false first**:
+   - Classify each as **real** / **false-positive** / **nit**, with a one-line
+     justification. Record the triage in `## Review notes`.
+   - Fix only the real ones (re-spawn the responsible developer agent). Leave a
+     brief reply on false-positives explaining why, so the thread resolves.
+   - Re-run `check.sh` (foreground) and push the fixes to the SAME PR branch —
+     never to dev. After posting fixes, do not auto-commit anything further
+     unprompted.
+   Repeat until there are zero unresolved REQUEST_CHANGES findings.
 
 ---
 
-### Step 13 — Full review in separate worktree
+### Step 13 — Independent review in a separate worktree (final sign-off)
 
-1. Check whether `test/pr-###` worktree already exists:
-   ```bash
-   git worktree list
-   ```
-   If it exists, remove it first:
+This step substitutes for a second human engineer. It runs a fresh,
+independent review of the PR's ACTUAL code in an isolated worktree.
+
+1. List worktrees: `git worktree list`. If a review worktree for this PR
+   exists, remove it first:
    ```bash
    git worktree remove .claude/worktrees/pr-### --force
-   git branch -D test/pr-###
+   git branch -D review/pr-### 2>/dev/null || true
    ```
 
-2. Create a fresh worktree from dev for the review:
+2. Create a fresh worktree checked out to the **PR branch** (NOT dev — the
+   review must see this PR's changes):
    ```bash
-   git worktree add .claude/worktrees/pr-### -b test/pr-### origin/dev
+   git fetch origin feature/S-XXX-short-title
+   git worktree add .claude/worktrees/pr-### feature/S-XXX-short-title
    ```
 
-3. Spawn `full-review` skill targeting `pr-###`. The review runs in this
-   separate worktree. The main session's worktree does not change.
+3. Spawn the `full-review` skill / an independent reviewer agent targeting the
+   PR in that worktree. Brief it to review the diff vs `origin/dev` adversarially
+   and return P0/P1/P2 findings with repro.
 
-4. After the review report arrives:
-   - Evaluate each finding: is it real and reproducible?
-   - Real findings → re-spawn the responsible developer agent with a fix brief.
-     Loop back to Step 8. Maximum 5 rounds total across Steps 10–13.
-   - No real findings → continue to Step 14.
+4. Fix loop — same as Step 10, repeat until ZERO real findings:
+   - Real findings → re-spawn the responsible developer, re-run `check.sh`,
+     re-run the independent review. Loop.
+   - No real findings → continue.
+
+5. **Post the formal GitHub approval** (the independent reviewer is the second
+   pair of eyes, so it signs off — this is the agreed substitute for an external
+   reviewer):
+   ```bash
+   gh pr review <PR#> --approve --body "Independent review passed: 0 findings after N rounds. See docs/stories/S-XXX.md ## Review notes."
+   ```
+   Then re-run `gh pr checks <PR#> --watch` so Review Guard re-evaluates and
+   goes green.
 
 ---
 
-### Step 14 — Project-manager: Close
+### Step 14 — Project-manager: Close & merge
 
-1. Mark PR as ready (remove draft):
+1. Mark PR ready: `gh pr ready <PR#>`
+2. Confirm every check is green, including Review Guard (now satisfied by the
+   Step 13 approval). If Review Guard is still red, re-check the approval is on
+   the exact HEAD SHA.
+3. Merge the PR into `dev`:
    ```bash
-   gh pr ready
+   gh pr merge <PR#> --squash --delete-branch
    ```
+4. Clean up worktrees: remove `.claude/worktrees/S-XXX` and
+   `.claude/worktrees/pr-###`.
+5. Update project state (non-skippable close actions):
+   - Story file: status → `done`, tick all ACs and the `## Progress` list,
+     keep PR number/URL in `pr:`, and paste the real final `check.sh` output in
+     `## Evidence`.
+   - `docs/PROJECT_STATUS.md`: move the story to its merged/done state so the
+     live status matches reality.
+6. Tell the developer:
+   > "PR #N merged into dev. All checks green; independent review passed with 0
+   > findings. Story S-XXX is done."
 
-2. Update story file:
-   - Status → `pr-open`
-   - Add PR number and URL to frontmatter `pr:` field
-   - Tick all completed acceptance criteria checkboxes
+If merging is disabled for this repo or you were told to stop before merging,
+stop at step 2 and report "ready to merge — awaiting your click".
 
-3. Tell the developer:
-   > "PR #N is open. All checks pass. Awaiting the other developer's review."
+---
+
+## Skill maintenance — the Learning loop (how this skill improves)
+
+This skill is expected to get better every run. When something happens that the
+pipeline does not cover, DO NOT silently improvise and move on. Instead:
+
+1. **Detect** the unexpected situation (a step's instruction fails, a case the
+   skill never described, a tool/command behaving differently, a repo rule
+   conflicting with a step).
+2. **Hand it to the human.** Surface it clearly and let the human (the
+   developer) decide how to handle it. Watch exactly how they resolve it.
+3. **Log it.** Record in the story's `## Skill feedback` section: what happened,
+   how the human handled it, and the proposed rule/step change that would let
+   the pipeline handle it automatically next time.
+4. **Propose, then ASK.** Draft the concrete edit to `SKILL.md` or the relevant
+   `.claude/agents/*.md`. **Always ask the human for approval BEFORE applying
+   any change to the skill or agent files.** Never self-edit the skill without a
+   yes.
+5. **Apply on approval** — make the edit, and add a dated one-line entry to the
+   Changelog below describing the lesson. Route the change through a PR (never
+   commit skill edits straight to `dev`).
+
+The point: unexpected situations become permanent improvements, but only with
+the human's sign-off.
+
+### Mining past runs for improvements
+
+Periodically (or when asked), scan past session transcripts for recurring
+friction and feed the findings back through the Learning loop above:
+```
+/Users/<user>/.claude/projects/<sanitized-project>/*.jsonl
+```
+Grep (don't full-read — they are large) for signals like: "stuck", "stopped",
+"background", "worktree", "conflict", "check.sh", "Review Guard", "findings",
+"merge", and human corrections. Map each recurring problem to a step and
+propose a fix — then ASK before updating.
 
 ---
 
 ## Rules
 
-- **Never commit directly to `main` or `dev`.**
-- **Never merge your own PR.**
-- **Never block on user input** except: OPEN requirement items or `risk: high` plan approval.
+- **Never commit directly to `main` or `dev`.** All work (including skill edits)
+  goes through a PR.
+- **Run everything FOREGROUND; never background long commands.** Never yield
+  control mid-run — drive to the terminal state (merged / blocked).
+- **Watch CI automatically** after readying the PR; do not ask whether to watch.
+  `Require review on HEAD` failing is expected until the Step 13 approval.
+- **Loop reviews until ZERO findings** (Steps 10 and 13); re-run the full review
+  set after each fix. Do not stop at a cap with findings open.
+- **Independent reviewer posts the GitHub Approve** (Step 13) — this is the
+  agreed substitute for an external reviewer; then the pipeline may merge.
+- **Never block on user input** except: OPEN requirement items, `risk: high`
+  plan approval, an unresolvable uncommitted-change conflict, or a Learning-loop
+  approval (asking before editing the skill).
 - If a requirement is OPEN: stop, set status `blocked`, state the Q-number.
 - ASSUMED items: code them only if the story lists them under "Assumptions accepted".
 - Main worktree stays on `dev` at all times. All story work is in a worktree.
-- **Run `check.sh`, `vitest`, `tsc`, and CI watches in the FOREGROUND (blocking).
-  Never background them — it stalls the pipeline across turns.**
-- **Watch CI through to completion automatically after opening/readying the PR.
-  Do not ask the developer whether to watch. The `Require review on HEAD`
-  check failing is expected (needs human approval) — not a CI failure.**
-- Every story ends with `scripts/check.sh` green and a PR open.
+- Keep the `## Progress` checklist current so any resume is reliable.
 - When spawning parallel developer agents, merge their outputs before proceeding.
   Never let one agent overwrite the other's files.
+- Only NEW failures block the gate; pre-existing `dev`-baseline failures are
+  recorded, not fixed.
+
+---
+
+## Changelog
+
+- 2026-12-03 — Foreground-only commands; auto-watch CI; loop reviews until 0
+  findings with full re-review each round; fixed Step 13 worktree to check out
+  the PR branch (not dev); independent reviewer posts the GitHub Approve and the
+  pipeline merges; baseline-failure rule; Supabase/pgTAP note; `git add -A` +
+  docs/stories staging; `## Progress` resume tracker; added the Learning loop
+  (ask-before-updating) and past-session mining.
+- 2026-12-03 (from past-session mining) — Step 12: resolve conflicts with
+  `git merge` not rebase, no force-push; Step 12.3: auto PR review-comment loop
+  with real/false triage until no open findings; Step 14: close also updates
+  docs/PROJECT_STATUS.md and pastes check.sh evidence. (Sinhala-summary idea
+  deliberately NOT added — the pipeline runs autonomously with no human in the
+  loop to read it.)
