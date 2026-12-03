@@ -558,6 +558,20 @@ independent review of the PR's ACTUAL code in an isolated worktree.
 
 ### Step 14 — Project-manager: Close & merge
 
+**FINAL GATE — all of these must be true before approving or merging. After
+ANY fix (review-round or otherwise), you MUST re-verify them, in this order:**
+
+1. **Full local gate green.** Re-run `bash scripts/check.sh` (foreground) — not
+   just the files you touched. Apply the baseline rule: only NEW failures block.
+   Never rely on having run a subset of tests.
+2. **CI green.** `gh pr checks <PR#> --watch` (foreground) until it finishes;
+   every job except Review Guard must pass. If any real job is red, fix and loop
+   back to Step 8 — do NOT proceed.
+3. **Independent review = 0 findings**, and only THEN is the GitHub approval
+   posted (Step 13.5). The approval comes AFTER CI is green, never before.
+
+Only when 1–3 all hold:
+
 1. Mark PR ready: `gh pr ready <PR#>`
 2. Confirm every check is green, including Review Guard (now satisfied by the
    Step 13 approval). If Review Guard is still red, re-check the approval is on
@@ -672,6 +686,10 @@ propose a fix — then ASK before updating.
   before each fan-out + lean-by-default (full only for SENSITIVE); reuse the
   same developer agent (SendMessage) for fix rounds instead of fresh spawns.
   Also: Step 4 brainstorming fallback when the superpowers plugin is absent.
+- 2026-12-03 (final gate) — Step 14 now has an explicit FINAL GATE: after ANY
+  fix, re-run the FULL `check.sh` (not a subset) + watch CI to green, and only
+  then post the approval and merge. Approval always comes after CI is green.
+  (Added after a run where only a test subset was re-run and CI was not watched.)
 - 2026-12-03 (CI ownership) — Step 4 now checks whether a story needs a new/
   changed CI workflow and treats it as a re-baseline; `.github/` (CI / infra) is
   declared backend-owned in CLAUDE.md so CI changes have a clear owner.
