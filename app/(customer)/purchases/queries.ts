@@ -44,13 +44,14 @@ export async function getMyOrders(userId: string): Promise<PurchaseListItem[]> {
       )
     `)
     .eq("user_id", userId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false, foreignTable: "bank_transfer_slips" });
 
   if (error || !data) return [];
 
   return data.map((row) => {
     const slips = Array.isArray(row.bank_transfer_slips) ? row.bank_transfer_slips : [];
-    const latestSlip = slips[slips.length - 1] as { status: BankSlipStatus; rejection_reason: string | null } | undefined;
+    const latestSlip = slips[0] as { status: BankSlipStatus; rejection_reason: string | null } | undefined;
     const invoiceRow = Array.isArray(row.invoices) ? row.invoices[0] : (row.invoices as { pdf_key: string | null } | null);
 
     return {
@@ -162,6 +163,7 @@ export async function getMyOrderDetail(
     `)
     .eq("id", orderId)
     .eq("user_id", userId)
+    .order("created_at", { ascending: false, foreignTable: "bank_transfer_slips" })
     .single();
 
   if (error || !data) return null;

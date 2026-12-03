@@ -18,22 +18,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { CancelOrderButton } from "@/components/purchases/CancelOrderButton";
+import { statusBadgeVariant, statusLabel } from "@/lib/purchases/status-helpers";
 
 export const metadata: Metadata = {
   title: "My Purchases — CeylonSafety",
 };
-
-function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "paid") return "default";
-  if (status === "pending" || status === "pending_verification") return "secondary";
-  if (status === "expired" || status === "failed" || status === "cancelled") return "destructive";
-  return "outline";
-}
-
-function statusLabel(status: string): string {
-  const key = `purchases.status.${status}` as Parameters<typeof t>[0];
-  try { return t(key); } catch { return status; }
-}
 
 export default async function PurchasesPage() {
   const user = await getCurrentUserCached();

@@ -11,6 +11,7 @@ import { formatPrice } from "@/components/cart/format-price";
 import { Badge } from "@/components/ui/badge";
 import { RequestDownloadButton } from "@/components/purchases/RequestDownloadButton";
 import { ResendReceiptButton } from "@/components/purchases/ResendReceiptButton";
+import { statusBadgeVariant, statusLabel } from "@/lib/purchases/status-helpers";
 
 export const metadata: Metadata = {
   robots: { index: false },
@@ -25,16 +26,13 @@ function formatDate(iso: string): string {
   });
 }
 
-function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "paid") return "default";
-  if (status === "pending" || status === "pending_verification") return "secondary";
-  if (status === "expired" || status === "failed" || status === "cancelled") return "destructive";
-  return "outline";
-}
-
-function statusLabel(status: string): string {
-  const key = `purchases.status.${status}` as Parameters<typeof t>[0];
-  try { return t(key); } catch { return status; }
+function formatBillingAddress(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as { address?: string; city?: string };
+    return [parsed.address, parsed.city].filter(Boolean).join(", ");
+  } catch {
+    return raw;
+  }
 }
 
 interface Props {
@@ -113,7 +111,7 @@ export default async function OrderDetailPage({ params }: Props) {
           {order.billingName && <p>{order.billingName}</p>}
           {order.billingEmail && <p>{order.billingEmail}</p>}
           {order.billingPhone && <p>{order.billingPhone}</p>}
-          {order.billingAddress && <p>{order.billingAddress}</p>}
+          {order.billingAddress && <p>{formatBillingAddress(order.billingAddress)}</p>}
         </div>
       </section>
 

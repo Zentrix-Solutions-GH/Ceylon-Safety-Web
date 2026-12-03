@@ -120,3 +120,57 @@ describe("PurchasesPage — AC2: pending card order shows continue + cancel butt
     expect(getByTestId("cancel-ord-pending")).toBeDefined();
   });
 });
+
+describe("PurchasesPage — AC3: bank transfer status", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const bankOrder = {
+    orderId: "ord-bank",
+    orderNumber: "CS-0003",
+    status: "pending" as const,
+    totalCents: 3000,
+    createdAt: "2026-11-03T10:00:00Z",
+    paymentMethod: "bank_transfer",
+    items: [{ orderItemId: "item-3", titleSnapshot: "Safety Sign Pack", language: "EN" as const, lineTotalCents: 3000, entitlementId: null }],
+    bankSlipStatus: null as string | null,
+    bankSlipRejectionReason: null as string | null,
+    invoiceUrl: null,
+  };
+
+  it("shows waiting-for-slip message when no slip has been uploaded", async () => {
+    mockGetCurrentUserCached.mockResolvedValue({ id: "user-1" });
+    mockGetMyOrders.mockResolvedValue([{ ...bankOrder, bankSlipStatus: null }]);
+
+    const element = await PurchasesPage();
+    const { getByText } = render(element as React.ReactElement);
+
+    expect(getByText("Waiting for slip upload")).toBeDefined();
+  });
+
+  it("shows waiting-for-verification message when awaiting second approval", async () => {
+    mockGetCurrentUserCached.mockResolvedValue({ id: "user-1" });
+    mockGetMyOrders.mockResolvedValue([
+      { ...bankOrder, bankSlipStatus: "awaiting_second_approval" },
+    ]);
+
+    const element = await PurchasesPage();
+    const { getByText } = render(element as React.ReactElement);
+
+    expect(getByText("Waiting for verification")).toBeDefined();
+  });
+
+  it("shows rejected message with reason and a re-upload link", async () => {
+    mockGetCurrentUserCached.mockResolvedValue({ id: "user-1" });
+    mockGetMyOrders.mockResolvedValue([
+      { ...bankOrder, bankSlipStatus: "rejected", bankSlipRejectionReason: "Amount mismatch" },
+    ]);
+
+    const element = await PurchasesPage();
+    const { getByText } = render(element as React.ReactElement);
+
+    expect(getByText("Rejected")).toBeDefined();
+    expect(getByText("Reason: Amount mismatch")).toBeDefined();
+    const reuploadLink = getByText("Upload a new slip").closest("a");
+    expect(reuploadLink?.getAttribute("href")).toBe("/checkout/pending?order=ord-bank");
+  });
+});

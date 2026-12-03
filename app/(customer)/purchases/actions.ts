@@ -39,7 +39,9 @@ export async function resendReceiptAction(
   const supabase = await createSupabaseServerClient();
   const result = await resendMyReceiptLib(orderId, auth.user.id, supabase);
   if (result.ok) return { ok: true };
-  if (result.error?.startsWith("Rate limit")) return { ok: false, code: "rate_limited" };
+  if (result.error === "Rate limit: too many resend requests today") {
+    return { ok: false, code: "rate_limited" };
+  }
   return { ok: false, code: "error" };
 }
 
