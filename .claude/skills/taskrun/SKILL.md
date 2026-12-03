@@ -129,7 +129,7 @@ Report all blockers found. If none, state "SAFE TO PLAN".
 4. Create a new worktree for the story branch (never checkout in the main
    worktree — `main` worktree stays on `dev` only):
    ```bash
-   git check-ignore -q .worktrees || echo ".worktrees" >> .gitignore
+   git check-ignore -q .claude/worktrees/ || echo ".claude/worktrees/" >> .gitignore
    git worktree add .claude/worktrees/S-XXX -b feature/S-XXX-short-title
    ```
    All subsequent implementation work runs inside that worktree path.

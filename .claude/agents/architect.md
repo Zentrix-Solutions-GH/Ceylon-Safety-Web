@@ -10,7 +10,6 @@ allowed-tools:
   - Read
   - Glob
   - Grep
-  - Bash
 ---
 
 # Software Architect Agent — CeylonSafety

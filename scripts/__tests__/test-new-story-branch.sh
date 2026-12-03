@@ -114,6 +114,32 @@ _ec2_actual=$(echo "N" | (cd "$_tmpdir" && bash scripts/new-story-branch.sh S-80
 _ec2_exit="${_ec2_actual##*EXIT:}"
 if [[ "$_ec2_exit" -eq 1 ]]; then pass "EC2: existing worktree + answer N exits 1"; else fail "EC2: existing worktree + answer N exits 1 (got $_ec2_exit)"; fi
 
+# EC2: existing worktree dir prompts; answer Y → removes and recreates
+mkdir -p "$_tmpdir/.claude/worktrees/S-803"
+_ec2y_actual=$(echo "Y" | (cd "$_tmpdir" && bash scripts/new-story-branch.sh S-803 ec2-yes 2>&1); echo "EXIT:$?") || true
+_ec2y_exit="${_ec2y_actual##*EXIT:}"
+if [[ "$_ec2y_exit" -eq 0 ]]; then pass "EC2: existing worktree + answer Y exits 0"; else fail "EC2: existing worktree + answer Y exits 0 (got $_ec2y_exit)"; fi
+[[ -d "$_tmpdir/.claude/worktrees/S-803" ]] \
+  && pass "EC2: worktree recreated after answer Y" \
+  || fail "EC2: worktree not recreated after answer Y"
+
+# EC4: dev-behind warning — set up a bare repo as origin so fetch works correctly
+_bare=$(mktemp -d)
+_clone=$(mktemp -d)
+_cleanup2() { rm -rf "$_bare" "$_clone"; }
+trap '_cleanup; _cleanup2' EXIT
+# Create bare origin and clone it
+git clone -q --bare "$_tmpdir" "$_bare"
+git clone -q "$_bare" "$_clone"
+cp "$_tmpdir/scripts/new-story-branch.sh" "$_clone/scripts/new-story-branch.sh"
+# Add an extra commit to origin's dev (bare repo) so the clone is behind
+(cd "$_bare" && git commit-tree "$(git rev-parse dev^{tree})" -p "$(git rev-parse dev)" -m "origin-ahead" 2>/dev/null | xargs git update-ref refs/heads/dev)
+# Run script in clone — local dev is behind origin/dev
+_ec4_out=$(cd "$_clone" && bash scripts/new-story-branch.sh S-804 ec4-test 2>&1) || true
+echo "$_ec4_out" | grep -qi "behind\|Warning" \
+  && pass "EC4: dev-behind warning printed" \
+  || fail "EC4: dev-behind warning not printed"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]] && exit 0 || exit 1

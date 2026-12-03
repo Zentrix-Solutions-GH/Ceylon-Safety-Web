@@ -42,7 +42,7 @@ fi
 # Derive slug — sanitise to lowercase, replace spaces/underscores with hyphens, strip unsafe chars
 STORY_NUM="${STORY_ID#S-}"
 if [[ -z "$SHORT_TITLE" ]]; then
-  SLUG="${STORY_ID,,}"
+  SLUG=$(echo "${STORY_ID}" | tr '[:upper:]' '[:lower:]')
 else
   SLUG=$(echo "$SHORT_TITLE" | tr '[:upper:]' '[:lower:]' | tr ' _' '-' | tr -cd 'a-z0-9-')
 fi
@@ -56,7 +56,7 @@ WORKTREE_DIR=".claude/worktrees/${STORY_ID}"
 
 # ── EC4: ensure dev is not behind remote ─────────────────────────────────────
 echo "Fetching origin/dev ..."
-git fetch origin dev --quiet
+git fetch origin dev --quiet || { echo "Warning: could not reach origin; proceeding with local dev." >&2; }
 LOCAL=$(git rev-parse dev 2>/dev/null || echo "")
 REMOTE=$(git rev-parse origin/dev 2>/dev/null || echo "")
 if [[ -n "$LOCAL" && -n "$REMOTE" && "$LOCAL" != "$REMOTE" ]]; then
@@ -79,7 +79,7 @@ fi
 # ── EC2: worktree dir must not already exist ─────────────────────────────────
 if [[ -d "$WORKTREE_DIR" ]]; then
   read -r -p "Worktree '$WORKTREE_DIR' already exists. Remove and recreate? [y/N] " confirm
-  if [[ "${confirm,,}" == "y" ]]; then
+  if [[ "$(echo "$confirm" | tr '[:upper:]' '[:lower:]')" == "y" ]]; then
     git worktree remove --force "$WORKTREE_DIR" 2>/dev/null || rm -rf "$WORKTREE_DIR"
   else
     echo "Aborted." >&2
