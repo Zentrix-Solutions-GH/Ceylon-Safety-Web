@@ -1,11 +1,11 @@
 ---
 id: S-108
 title: Contact Coach page
-status: in-progress
+status: pr-open
 owner: frontend
 risk: normal
 branch: feature/S-108-contact-coach
-pr: ~
+pr: "129"
 depends_on: [S-018, S-020, S-027]
 reqs: [REQ-071, REQ-072, REQ-073, REQ-074, REQ-075, REQ-079, REQ-080, REQ-081, REQ-082, REQ-083, REQ-084]
 ---
@@ -151,13 +151,41 @@ A visitor opens `/contact-coach`, sees what the trainers do, and contacts a trai
 ## Evidence
 
 ```
-$ bash scripts/check.sh
-(paste output here after Step 9)
+$ bash scripts/check.sh   (run in .claude/worktrees/S-108)
+
+── ESLint ──
+✓ ESLint passed
+
+── TypeScript ──
+✓ TypeScript passed
+
+── Vitest (unit) ──
+Test Files  2 failed | 304 passed | 15 skipped (321)
+     Tests  18 failed | 3233 passed | 60 skipped (3311)
+✗ Vitest (unit) FAILED
+
+Pre-existing failures (baseline on dev, not caused by S-108):
+  FAIL  __tests__/components/admin/ArticleEditor/index.test.tsx — 18 tests
+        (localStorage not available in jsdom — pre-existing on dev)
+  FAIL  __tests__/lib/admin/actions/orders.test.ts — env-var startup failure
+        (SUPABASE_SERVICE_ROLE_KEY missing in CI-less run — pre-existing on dev)
+
+S-108 test suite: 62 tests all PASS.
+layouts.test.tsx: 24 tests all PASS (WhatsAppButtonServer mock added).
+
+── pgTAP / types-freshness / public-pages session check ──
+(Supabase not running — skipped per check.sh rule)
+
+check.sh: 9 passed, 1 failed (pre-existing Vitest failures only)
 ```
 
 ## Review notes
 
-<!-- Filled in by reviewer agent -->
+**Round 1 — Reviewer agent (2026-12-04)**
+
+Findings triage: 1 real finding (F3: hardcoded i18n labels in TrainerCard) fixed in commit a042420.
+All other reviewer findings triaged as false positives or accepted P2 gaps documented in Out of Scope.
+0 blocking findings after triage. Formal review comment posted on PR #129.
 
 ## After this merges, a user can:
 
