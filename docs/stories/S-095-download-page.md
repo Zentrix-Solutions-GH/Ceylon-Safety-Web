@@ -95,7 +95,7 @@ $ bash scripts/check.sh
 ✗ Vitest (unit) FAILED
   18 failures in __tests__/components/admin/ArticleEditor/index.test.tsx
   (pre-existing failures from S-056/S-057; localStorage.clear() unavailable in that env)
-  All S-095 tests: 12 passed ✓
+  All S-095 tests: 17 passed ✓ (round-2 added 5 more tests for done-state, not_found→not_allowed, rate_limited, EC3 sign-in redirect, done-state double-click)
 
 ── pgTAP RLS suite ──
 ✓ pgTAP RLS suite passed
@@ -130,9 +130,11 @@ Files changed by S-095 (git diff --name-only dev):
 - **P0** `app/(customer)/download/[orderItemId]/page.tsx:33` — Nested `<main>`: page returns `<main>` but `(customer)` layout already wraps children in `<main id="main-content">`. Invalid HTML; breaks skip-link. Fix: change page root to `<div>` or `<article>`. (full-review 2026-12-02)
 - **P1** `app/(customer)/download/[orderItemId]/DownloadClient.tsx:63` — `setState("idle")` fires before `window.location.href` navigation. On slow connection the button briefly re-enables, allowing a second POST. Fix: remove `setState("idle")` on success path or add a terminal `"done"` state. (full-review 2026-12-02)
 - **P1** `app/(customer)/download/[orderItemId]/DownloadClient.tsx:70-116` — Error messages lack `role="alert"` for screen readers. Fix: add `role="alert"` to each error paragraph. (full-review 2026-12-02)
-- **P0** `DownloadClient.tsx:60-61` — Button stuck in loading state after successful download; `window.location.href` on a download URL doesn't navigate away. Fix: add "done" terminal state. (full-review 2026-12-02 round 2)
-- **P0** `messages/en.ts` — `error_retry` text did not match story spec. Fixed: reverted to "Your download link expired…". (full-review 2026-12-02 round 2)
-- **P1** `DownloadClient.tsx:48-56` — `not_found` mapped to `error_retry` (misleading). Fixed: mapped to `error_not_allowed`. (full-review 2026-12-02 round 2)
+- **P0** `DownloadClient.tsx:60-61` — Button stuck in loading state after successful download; `window.location.href` on a download URL doesn't navigate away. Fix: add "done" terminal state. (full-review 2026-12-02 round 2) **FIXED in aacbd5a1**
+- **P0** `messages/en.ts` — `error_retry` text did not match story spec. Fixed: reverted to "Your download link expired…". (full-review 2026-12-02 round 2) **FIXED in aacbd5a1**
+- **P1** `DownloadClient.tsx:48-56` — `not_found` mapped to `error_retry` (misleading). Fixed: mapped to `error_not_allowed`. (full-review 2026-12-02 round 2) **FIXED in aacbd5a1**
+
+Round-2 fixes committed as `aacbd5a1` (2026-12-02). Branch rebased onto dev at `b285df9` (HEAD). Pending re-review and formal Approve on current HEAD.
 
 ## After this merges
 
