@@ -665,9 +665,10 @@ propose a fix — then ASK before updating.
 - **Loop reviews until ZERO findings** (Steps 10 and 13); re-run the full review
   set after each fix. Do not stop at a cap with findings open.
 - **Independent reviewer posts a full review COMMENT, never an Approve** (Step 13).
+  The comment MUST follow `docs/review-template.md` — every section filled.
   The pipeline does not approve or merge — a different GitHub account posts the
   formal APPROVE (which turns Review Guard green) and merges. Real CI green +
-  review comment posted is the pipeline's terminal state.
+  template-formatted review comment posted is the pipeline's terminal state.
 - **Never block on user input** except: OPEN requirement items, `risk: high`
   plan approval, an unresolvable uncommitted-change conflict, or a Learning-loop
   approval (asking before editing the skill).
