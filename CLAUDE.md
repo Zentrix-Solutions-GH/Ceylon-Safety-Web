@@ -205,9 +205,10 @@ Removing or hiding a feature to save time is a scope cut. Label it as one, show 
 | story-analyst | `claude-sonnet-4-6` |
 | reviewer | `claude-sonnet-4-6` |
 | security-reviewer | `claude-sonnet-4-6` |
-| contract-checker | `claude-sonnet-4-6` |
+| contract-checker | `claude-haiku-4-5-20251001` (mechanical) |
+| brainstorming step | `claude-sonnet-5` |
 
-All agents use Sonnet 4.6 — same model as the main session. Do not spawn agents beyond what the story's run mode requires (lean = 2 agents, full = up to 4).
+Agents use Sonnet 4.6 by default; purely mechanical work (contract-checker, triage, formatting) uses Haiku, and the brainstorming step uses Sonnet 5. **Never use an Opus-tier model for taskrun.** Do not spawn agents beyond what the story's run mode requires (lean = 2 agents, full = up to 4).
 
 ---
 

@@ -74,10 +74,38 @@ These apply to EVERY step. They exist because real runs stalled or looped.
 | **reviewer / security-reviewer / contract-checker** | Review agents (Step 10) |
 | **independent reviewer** (full-review in a separate worktree) | Final sign-off (Step 13) |
 
-All developer agents are **fresh** (not forks) — the project-manager writes a
-complete implementation brief for each one. Every brief must tell the agent:
-run commands foreground, finish in one turn, return the result as your final
-message.
+Developer agents are **fresh spawns for the FIRST implementation** — the
+project-manager writes a complete, self-contained brief for each one. Every
+brief must tell the agent: run commands foreground, finish in one turn, return
+the result as your final message.
+
+**Reuse for fix rounds (token saving D):** for a round-2+ fix, do NOT spawn a
+new developer — continue the SAME developer agent with `SendMessage`. It keeps
+its warm prompt cache and the prior plan, so the fix is cheaper and better
+informed. Fresh spawn only for the first implementation of a role.
+
+### Model policy (keep it cheap — no Opus anywhere)
+
+| Work | Model |
+|---|---|
+| Brainstorming step (Step 4) | `claude-sonnet-5` |
+| project-manager, story-analyst, architect, developers, reviewer, security-reviewer | `claude-sonnet-4-6` |
+| Mechanical / smallest work: contract-checker, test-log triage, status/format edits | `claude-haiku-4-5-20251001` |
+
+Never use an Opus-tier model for taskrun. When a step is purely mechanical
+(parsing, formatting, a type-compat check), prefer Haiku.
+
+### Run mode & context (token saving C)
+
+- **Default to LEAN mode:** story-analyst + one developer. Only escalate to
+  FULL mode (add architect rounds + security-reviewer + contract-checker) for
+  **SENSITIVE** stories (PayHere, auth, downloads, RLS, admin actions). Fewer
+  agents = fewer independent context windows = fewer tokens.
+- **Compact before every fan-out (hard gate):** the project-manager MUST run
+  `/compact` right before the Step 6/7 implement fan-out and before the Step 10
+  review fan-out — proactively, not reactively at the context limit.
+- Parallelise the matching fan-out (spawn both developers in one message so the
+  second shares the first's warm cache); keep dependent steps sequential.
 
 ---
 
@@ -195,6 +223,12 @@ Return a structured gap report:
    needs) actually EXIST and expose what this story assumes? Name the exact
    function/type/file. If it is missing, this is a re-baseline, not a blocker.
 7. Verdict: SAFE TO PLAN or BLOCKED
+
+Return COMPACT JSON, not prose (token saving B):
+{ "gaps":[], "edge_cases":[], "contradictions":[],
+  "blockers":[{"req":"","q":"","question":""}],
+  "file_scope":{"frontend":[],"backend":[]},
+  "missing_deps":[], "verdict":"SAFE TO PLAN|BLOCKED" }
 
 Design docs to read: [list from story's Requirements covered section]
 ```
@@ -356,7 +390,9 @@ Story: docs/stories/S-XXX.md
 Branch: feature/S-XXX-short-title
 Run a full adversarial review against the story criteria.
 Use docs/review-template.md as the review structure.
-Return findings as P0/P1/P2 with file:line and a repro for each.
+Return COMPACT JSON, not prose (token saving B):
+{ "findings":[{"severity":"P0|P1|P2","file":"","line":0,"summary":"","repro":""}],
+  "verdict":"APPROVE|REQUEST_CHANGES" }
 ```
 
 For **SENSITIVE** stories: also spawn `security-reviewer` and `contract-checker`
@@ -622,3 +658,9 @@ propose a fix — then ASK before updating.
   stop on first clean round); Step 8 demo/seed-data verify for data pages;
   Step 13 clarified the independent reviewer ONLY reviews (never fixes) — the PM
   assigns fixes to developer agents, then re-review, loop until 0.
+- 2026-12-03 (token savings A–D + model policy) — Model policy (no Opus;
+  brainstorm = Sonnet 5; agents = Sonnet 4.6; mechanical/contract-checker =
+  Haiku); structured JSON output for analyst + reviewer; compact hard gate
+  before each fan-out + lean-by-default (full only for SENSITIVE); reuse the
+  same developer agent (SendMessage) for fix rounds instead of fresh spawns.
+  Also: Step 4 brainstorming fallback when the superpowers plugin is absent.
