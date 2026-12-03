@@ -17,6 +17,8 @@ Stack: Next.js App Router, Supabase (PostgreSQL + Auth), Cloudflare R2, Resend, 
 
 **Story and status files** — `docs/stories/` (one story per pull request); `docs/PROJECT_STATUS.md` (live status).
 
+**Implementation workflow** — `docs/workflow.md` (branch setup, implementation loop, skippable steps, common failure modes). Use `scripts/new-story-branch.sh <story-id>` to create the branch and worktree for a new story in one command.
+
 ---
 
 ## Commands
