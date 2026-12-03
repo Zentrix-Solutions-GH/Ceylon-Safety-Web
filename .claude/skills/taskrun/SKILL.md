@@ -303,9 +303,16 @@ If a test cannot be made to pass without changing the design, note it in
 bash scripts/check.sh
 ```
 
+**Always run `check.sh` (and `vitest`/`tsc`) in the FOREGROUND — blocking,
+waiting for the full output in the same turn. Never launch them in the
+background.** Backgrounding the gate makes the agent end its turn repeatedly
+and stall the pipeline; it also leaves orphan processes that a stray
+`pkill` can kill mid-run. Run it, wait, read the result, then continue.
+
 All checks (lint, typecheck, tests) must pass. If any fail, identify the
 owning role and re-spawn that developer agent to fix. After fixes, re-run
-`check.sh`. Paste the final passing output in `## Evidence` in the story file.
+`check.sh` (foreground again). Paste the final passing output in
+`## Evidence` in the story file.
 
 ---
 
@@ -373,12 +380,20 @@ PR opens as **draft** until CI passes.
    If conflicts exist, resolve them (re-spawn the relevant developer agent if
    code conflicts need fixing). Re-run steps 8–11.
 
-2. Watch CI:
+2. Watch CI to completion — do NOT ask the developer whether to watch; just
+   watch it through. Run in the FOREGROUND and block until the run finishes:
    ```bash
-   gh run list --branch feature/S-XXX-short-title --limit 5
+   gh pr checks <PR#> --watch
    ```
-   If CI fails, identify the failure, fix it (re-spawn the responsible
-   developer agent), and loop back to Step 8.
+   (or `gh run watch <run-id>`). Then read the final states with
+   `gh pr checks <PR#>`.
+   - The `Require review on HEAD` (Review Guard) check failing is EXPECTED and
+     not a CI failure — it stays red until a human approves the exact HEAD
+     commit. Do not treat it as a blocker or try to fix it.
+   - If any real CI job fails (lint-typecheck, db-tests, audit, secret-scan),
+     identify the failure, fix it (re-spawn the responsible developer agent),
+     and loop back to Step 8.
+   - Only report CI as green when every job except Review Guard has passed.
 
 ---
 
@@ -435,6 +450,11 @@ PR opens as **draft** until CI passes.
 - If a requirement is OPEN: stop, set status `blocked`, state the Q-number.
 - ASSUMED items: code them only if the story lists them under "Assumptions accepted".
 - Main worktree stays on `dev` at all times. All story work is in a worktree.
+- **Run `check.sh`, `vitest`, `tsc`, and CI watches in the FOREGROUND (blocking).
+  Never background them — it stalls the pipeline across turns.**
+- **Watch CI through to completion automatically after opening/readying the PR.
+  Do not ask the developer whether to watch. The `Require review on HEAD`
+  check failing is expected (needs human approval) — not a CI failure.**
 - Every story ends with `scripts/check.sh` green and a PR open.
 - When spawning parallel developer agents, merge their outputs before proceeding.
   Never let one agent overwrite the other's files.
