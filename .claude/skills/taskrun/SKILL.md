@@ -72,7 +72,7 @@ These apply to EVERY step. They exist because real runs stalled or looped.
 | **frontend-developer** | Implements frontend-owned files and writes frontend tests |
 | **backend-developer** | Implements backend-owned files and writes backend tests |
 | **reviewer / security-reviewer / contract-checker** | Review agents (Step 10) |
-| **independent reviewer** (full-review in a separate worktree) | Final sign-off (Step 13) |
+| **independent reviewer** (full-review in a separate worktree) | Independent review + review comment, Step 13 (never approves) |
 
 Developer agents are **fresh spawns for the FIRST implementation** — the
 project-manager writes a complete, self-contained brief for each one. Every
@@ -545,20 +545,19 @@ independent review of the PR's ACTUAL code in an isolated worktree.
      Loop.
    - No real findings → continue to the approval in step 5.
 
-5. **Post a FULL formal GitHub review, then approve — this is what makes Review
-   Guard pass.** A one-line approve is not enough: the review body MUST be a
-   complete review filled out against `docs/review-template.md` (every section),
-   summarising the rounds, findings, and resolutions. Post it as a formal review
-   (not a plain comment) with the APPROVE event — the independent reviewer is the
-   agreed substitute for an external engineer, so it signs off:
+5. **Post a FULL review COMMENT once CI is green — do NOT approve.** The body
+   MUST be a complete review filled out against `docs/review-template.md` (every
+   section), summarising rounds, findings, and resolutions. Post it as a review
+   with the COMMENT event:
    ```bash
-   gh pr review <PR#> --approve --body-file /path/to/filled-review-template.md
+   gh pr review <PR#> --comment --body-file /path/to/filled-review-template.md
    ```
-   Without a formal APPROVE review on the exact HEAD SHA, the `require-review.yml`
-   Review Guard stays red and the PR cannot merge. After posting, re-run
-   `gh pr checks <PR#> --watch` so Review Guard re-evaluates and goes green.
-   (If a new commit is pushed afterwards, the approval no longer matches HEAD —
-   re-post the review on the new SHA.)
+   **Do NOT run `--approve`.** The pipeline runs under a single GitHub account
+   and GitHub forbids approving your own PR, so a self-approve is impossible AND
+   undesirable — the formal APPROVE is deliberately left to a different person /
+   account. The pipeline's job ends at: all real CI jobs green + this review
+   comment posted. The `require-review.yml` Review Guard staying red is EXPECTED
+   until that other account approves.
 
 ---
 
@@ -573,27 +572,27 @@ ANY fix (review-round or otherwise), you MUST re-verify them, in this order:**
 2. **CI green.** `gh pr checks <PR#> --watch` (foreground) until it finishes;
    every job except Review Guard must pass. If any real job is red, fix and loop
    back to Step 8 — do NOT proceed.
-3. **Independent review = 0 findings**, and only THEN is the GitHub approval
-   posted (Step 13.5). The approval comes AFTER CI is green, never before.
+3. **Independent review = 0 findings**, and the full review COMMENT posted
+   (Step 13.5) AFTER CI is green. The pipeline does NOT approve and does NOT
+   merge — a different GitHub account approves and merges.
 
 Only when 1–3 all hold:
 
 1. Mark PR ready: `gh pr ready <PR#>`
-2. Confirm every check is green, including Review Guard (now satisfied by the
-   Step 13 approval). If Review Guard is still red, re-check the approval is on
-   the exact HEAD SHA.
-3. Merge the PR into `dev`:
-   ```bash
-   gh pr merge <PR#> --squash --delete-branch
-   ```
-4. Clean up worktrees: remove `.claude/worktrees/S-XXX` and
-   `.claude/worktrees/pr-###`.
+2. Confirm every real CI job is green (lint-typecheck, db-tests, audit,
+   secret-scan). `Require review on HEAD` (Review Guard) staying red is EXPECTED —
+   it needs the APPROVE from the other account; do not try to self-approve.
+3. **Stop here — do NOT merge.** The pipeline's terminal state is: real CI green
+   + full review comment posted. Hand off: a different person/account reviews,
+   approves (which turns Review Guard green), and merges.
+4. Clean up any review worktree you created (`.claude/worktrees/pr-###`); leave
+   the story worktree until the PR is actually merged.
 5. Update project state (non-skippable close actions):
-   - Story file: status → `done`, tick all ACs and the `## Progress` list,
-     keep PR number/URL in `pr:`, and paste the real final `check.sh` output in
-     `## Evidence`.
-   - `docs/PROJECT_STATUS.md`: move the story to its merged/done state so the
-     live status matches reality.
+   - Story file: status → `pr-open` (NOT `done` — the pipeline does not merge;
+     the story is done only once a different account merges it), tick all ACs and
+     the `## Progress` list, keep PR number/URL in `pr:`, and paste the real final
+     `check.sh` output in `## Evidence`.
+   - `docs/PROJECT_STATUS.md`: reflect "PR open, awaiting approval + merge".
 6. **Capture deferred findings as a follow-up story (non-skippable).** Any
    finding that was triaged real but NOT fixed in this PR — and is not already
    covered by an existing story — must become a new follow-up story, so it is not
@@ -608,11 +607,12 @@ Only when 1–3 all hold:
      source ("… P2, S-XXX review"). Commit it on the SAME PR branch.
    - If there are no deferred findings, skip this step.
 7. Tell the developer:
-   > "PR #N merged into dev. All checks green; independent review passed with 0
-   > findings. Story S-XXX is done."
+   > "PR #N is ready: all real CI jobs green, independent review passed with 0
+   > findings, full review comment posted. Review Guard is red pending a formal
+   > APPROVE from another account — have the other developer approve and merge."
 
-If merging is disabled for this repo or you were told to stop before merging,
-stop at step 2 and report "ready to merge — awaiting your click".
+The pipeline never merges. Merging always happens after a different account
+posts the formal APPROVE, done by that person.
 
 ---
 
@@ -664,8 +664,10 @@ propose a fix — then ASK before updating.
   `Require review on HEAD` failing is expected until the Step 13 approval.
 - **Loop reviews until ZERO findings** (Steps 10 and 13); re-run the full review
   set after each fix. Do not stop at a cap with findings open.
-- **Independent reviewer posts the GitHub Approve** (Step 13) — this is the
-  agreed substitute for an external reviewer; then the pipeline may merge.
+- **Independent reviewer posts a full review COMMENT, never an Approve** (Step 13).
+  The pipeline does not approve or merge — a different GitHub account posts the
+  formal APPROVE (which turns Review Guard green) and merges. Real CI green +
+  review comment posted is the pipeline's terminal state.
 - **Never block on user input** except: OPEN requirement items, `risk: high`
   plan approval, an unresolvable uncommitted-change conflict, or a Learning-loop
   approval (asking before editing the skill).
@@ -705,6 +707,12 @@ propose a fix — then ASK before updating.
   before each fan-out + lean-by-default (full only for SENSITIVE); reuse the
   same developer agent (SendMessage) for fix rounds instead of fresh spawns.
   Also: Step 4 brainstorming fallback when the superpowers plugin is absent.
+- 2026-12-03 (no self-approve) — Pipeline NEVER approves or merges. Step 13.5
+  posts a full review COMMENT (not Approve) once CI is green; a DIFFERENT GitHub
+  account posts the formal APPROVE (self-approve is impossible on a single
+  account and undesirable) and merges. Terminal state = real CI green + review
+  comment posted; story stays `pr-open` until someone else merges. Supersedes the
+  earlier "independent reviewer posts Approve + pipeline merges" entries.
 - 2026-12-03 (follow-ups + review gate) — Step 14 now creates a follow-up story
   for deferred-but-real findings not covered elsewhere, choosing a story number
   that conflicts with no open PR / dev / local story. Step 13.5 now requires a
