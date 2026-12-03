@@ -75,7 +75,7 @@ Your role is set by `CS_ROLE` in `.claude/settings.local.json` (`frontend` or `b
 | Role | Owns |
 |---|---|
 | `frontend` | `app/(public)/`, `app/(auth)/`, `app/(customer)/`, `app/admin/` (UI only), `components/`, `hooks/` |
-| `backend` | `app/api/`, `lib/`, `middleware.ts`, `supabase/` |
+| `backend` | `app/api/`, `lib/`, `middleware.ts`, `supabase/`, `.github/` (CI / infra) |
 | contract | `types/` — backend defines, frontend consumes; both read, backend writes |
 
 ---

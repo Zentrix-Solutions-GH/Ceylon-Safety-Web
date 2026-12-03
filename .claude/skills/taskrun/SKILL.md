@@ -240,6 +240,14 @@ stop. Add the missing piece to this story's scope, record it as a re-baseline
 note in `## Plan`, and surface it later in the commit message and PR body so it
 is not silent scope creep.
 
+**CI check:** decide whether this story needs a NEW or CHANGED CI workflow
+(`.github/workflows/`) — e.g. a new check type that must run on every PR, a new
+`scripts/check.sh` step that must mirror in CI, or a new scheduled/cron job.
+Most stories need none (existing `ci.yml` covers lint/typecheck/tests/db-tests/
+audit/secret-scan). If one IS needed, treat it as a re-baseline, note it in
+`## Plan`, and assign it to the **backend** role — `.github/` (CI / infra) is
+backend-owned. Never let a required CI change be discovered at the finish line.
+
 If **SAFE TO PLAN**: continue. Resolve any micro-questions before planning:
 run `superpowers:brainstorming` if that skill is available. **Fallback** — if
 `superpowers:brainstorming` is not installed (e.g. a teammate without the
@@ -664,3 +672,6 @@ propose a fix — then ASK before updating.
   before each fan-out + lean-by-default (full only for SENSITIVE); reuse the
   same developer agent (SendMessage) for fix rounds instead of fresh spawns.
   Also: Step 4 brainstorming fallback when the superpowers plugin is absent.
+- 2026-12-03 (CI ownership) — Step 4 now checks whether a story needs a new/
+  changed CI workflow and treats it as a re-baseline; `.github/` (CI / infra) is
+  declared backend-owned in CLAUDE.md so CI changes have a clear owner.
