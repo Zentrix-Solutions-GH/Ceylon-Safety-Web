@@ -177,8 +177,8 @@ $ bash scripts/check.sh   (worktree .claude/worktrees/S-107, 2026-12-03)
 ✓ TypeScript passed   (pre-existing @react-pdf/renderer missing fixed by npm install)
 
 ── Vitest (unit) ──
-Story tests: 4 files, 24 tests — all passed
-  ✓ app/__tests__/admin/settings.test.tsx       (8 tests)
+Story tests: 4 files, 25 tests — all passed (after independent-review fixes)
+  ✓ app/__tests__/admin/settings.test.tsx       (9 tests)
   ✓ app/__tests__/admin/settings-bank.test.tsx  (4 tests)
   ✓ app/__tests__/admin/settings-cards.test.tsx (5 tests)
   ✓ lib/admin/actions/__tests__/settings.test.ts (7 tests)
@@ -190,7 +190,34 @@ Pre-existing failures (unchanged from dev baseline, not caused by S-107):
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+### Independent review round — 2026-12-03 (full mode: reviewer + security-reviewer + contract-checker)
+
+- **security-reviewer: PASS.** Per-group `requireStaff` enforced server-side,
+  bank MFA step-up enforced on the server (not UI-only), service-role client is
+  server-only, super-admin name masked as "Support". One P2 deferred (see below).
+- **contract-checker: SAFE.** Frontend consumes `types/setting.ts` correctly; no
+  breaking change to the shared contract. One P2 deferred (see below).
+- **reviewer: REQUEST_CHANGES → all real findings fixed:**
+  - P1 AC6 — page rendered only `account_rules`, never `shop_rules`. **Fixed**:
+    `app/admin/settings/page.tsx` now renders both read-only lines.
+  - P2 — a rate-limit/unknown load failure threw into the error boundary instead
+    of showing a message. **Fixed**: page now renders the friendly
+    `admin.settings.error.unknown` message; added a regression test.
+  - P2 — AC6 test was a false positive (the SiteSettingsCard stub hard-coded
+    "Shop rules", so it tested the stub). **Fixed**: removed the stub text; the
+    test now verifies the real page render.
+  - P1 (bank error shown twice) — **false positive**: the top-level error is
+    suppressed by `error && !fieldError`, so `bank_order_pending` shows only the
+    field-level alert. No change needed.
+
+**Deferred (non-blocking P2, tracked for follow-up):**
+- `lib/admin/actions/settings.ts` `loadSettingsGroups` casts `values` as
+  `SettingGroupData` without runtime validation of DB key names.
+- `lib/settings/save.ts:143` logs `actorId` with the group name — this is S-099
+  code (not changed by S-107); flag to the backend owner for that story.
+
+Post-fix: 25 story tests pass (settings.test.tsx 9, settings-bank 4,
+settings-cards 5, lib settings 7); eslint + tsc clean.
 
 ## After this merges, a user can:
 

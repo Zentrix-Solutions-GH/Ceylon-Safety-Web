@@ -18,8 +18,15 @@ export default async function AdminSettingsPage() {
 
   if (!result.ok) {
     if (result.code === "not_allowed") notFound();
-    // unknown DB error — throw so Next.js serves the error boundary page (not a 404)
-    throw new Error("Failed to load settings");
+    // Any other failure (a transient DB error, or a rate limit collapsed into
+    // "unknown") — show a friendly message instead of crashing into the error
+    // boundary page.
+    return (
+      <div>
+        <h1>Settings</h1>
+        <p role="alert">{t("admin.settings.error.unknown")}</p>
+      </div>
+    );
   }
 
   const { groups } = result;
@@ -70,6 +77,7 @@ export default async function AdminSettingsPage() {
         }
         return null;
       })}
+      <p>{t("admin.settings.shop_rules")}</p>
       <p>{t("admin.settings.account_rules")}</p>
     </div>
   );

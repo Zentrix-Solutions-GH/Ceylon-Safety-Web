@@ -32,7 +32,6 @@ vi.mock("@/components/admin/settings/SiteSettingsCard", () => ({
       <h2>Site Settings</h2>
       {lastChangedBy && <span>{lastChangedBy}</span>}
       {updatedAt && <span>{new Date(updatedAt).toLocaleDateString()}</span>}
-      <span>Shop rules</span>
     </div>
   ),
 }));
@@ -204,6 +203,17 @@ describe("AC7: not_allowed gate", () => {
     });
     await AdminSettingsPage().catch(() => {});
     expect(vi.mocked(notFound)).toHaveBeenCalledOnce();
+  });
+
+  it("renders a friendly message (not an error boundary throw) on unknown/rate-limited load failure", async () => {
+    vi.mocked(loadSettingsGroups).mockResolvedValue({
+      ok: false,
+      code: "unknown",
+    });
+    const ui = await AdminSettingsPage();
+    render(ui);
+    expect(screen.getByText("Something went wrong. Please try again.")).toBeDefined();
+    expect(vi.mocked(notFound)).not.toHaveBeenCalled();
   });
 });
 
