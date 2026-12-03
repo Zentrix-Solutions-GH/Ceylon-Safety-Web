@@ -40,6 +40,8 @@ export type DeleteAccountResult = ActionResult;
 
 // ─── listUsers (S-105) ────────────────────────────────────────────────────────
 
+export const USERS_PAGE_SIZE = 25;
+
 export interface UserListItem {
   id: string;
   displayName: string;

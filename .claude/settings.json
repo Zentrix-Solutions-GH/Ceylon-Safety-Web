@@ -12,7 +12,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": { "tool_name": "Edit|Write" },
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
@@ -27,7 +27,7 @@
         ]
       },
       {
-        "matcher": { "tool_name": "Bash" },
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
@@ -39,7 +39,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": { "tool_name": "Write" },
+        "matcher": "Write",
         "hooks": [
           {
             "type": "command",
