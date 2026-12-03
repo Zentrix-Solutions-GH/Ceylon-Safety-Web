@@ -545,14 +545,20 @@ independent review of the PR's ACTUAL code in an isolated worktree.
      Loop.
    - No real findings → continue to the approval in step 5.
 
-5. **Post the formal GitHub approval** (the independent reviewer is the second
-   pair of eyes, so it signs off — this is the agreed substitute for an external
-   reviewer):
+5. **Post a FULL formal GitHub review, then approve — this is what makes Review
+   Guard pass.** A one-line approve is not enough: the review body MUST be a
+   complete review filled out against `docs/review-template.md` (every section),
+   summarising the rounds, findings, and resolutions. Post it as a formal review
+   (not a plain comment) with the APPROVE event — the independent reviewer is the
+   agreed substitute for an external engineer, so it signs off:
    ```bash
-   gh pr review <PR#> --approve --body "Independent review passed: 0 findings after N rounds. See docs/stories/S-XXX.md ## Review notes."
+   gh pr review <PR#> --approve --body-file /path/to/filled-review-template.md
    ```
-   Then re-run `gh pr checks <PR#> --watch` so Review Guard re-evaluates and
-   goes green.
+   Without a formal APPROVE review on the exact HEAD SHA, the `require-review.yml`
+   Review Guard stays red and the PR cannot merge. After posting, re-run
+   `gh pr checks <PR#> --watch` so Review Guard re-evaluates and goes green.
+   (If a new commit is pushed afterwards, the approval no longer matches HEAD —
+   re-post the review on the new SHA.)
 
 ---
 
@@ -588,7 +594,20 @@ Only when 1–3 all hold:
      `## Evidence`.
    - `docs/PROJECT_STATUS.md`: move the story to its merged/done state so the
      live status matches reality.
-6. Tell the developer:
+6. **Capture deferred findings as a follow-up story (non-skippable).** Any
+   finding that was triaged real but NOT fixed in this PR — and is not already
+   covered by an existing story — must become a new follow-up story, so it is not
+   lost in `## Review notes`. Steps:
+   - Pick a NON-CONFLICTING story number: scan `docs/stories/` on this branch,
+     `git ls-tree origin/dev --name-only docs/stories/`, and the story files on
+     every open PR branch (`gh pr list --state open` → check each for new
+     `S-XXX` files). Take the lowest number above the current max that appears in
+     NONE of them — never reuse or guess a number another open PR already claimed.
+   - Create `docs/stories/S-YYY-<slug>.md` (status `draft`, owner = the role that
+     owns the deferred code) listing each deferred finding as an AC with its
+     source ("… P2, S-XXX review"). Commit it on the SAME PR branch.
+   - If there are no deferred findings, skip this step.
+7. Tell the developer:
    > "PR #N merged into dev. All checks green; independent review passed with 0
    > findings. Story S-XXX is done."
 
@@ -686,6 +705,12 @@ propose a fix — then ASK before updating.
   before each fan-out + lean-by-default (full only for SENSITIVE); reuse the
   same developer agent (SendMessage) for fix rounds instead of fresh spawns.
   Also: Step 4 brainstorming fallback when the superpowers plugin is absent.
+- 2026-12-03 (follow-ups + review gate) — Step 14 now creates a follow-up story
+  for deferred-but-real findings not covered elsewhere, choosing a story number
+  that conflicts with no open PR / dev / local story. Step 13.5 now requires a
+  FULL formal review (docs/review-template.md) posted with the APPROVE event —
+  Review Guard needs that formal review on the HEAD SHA to go green. CLAUDE.md
+  now states skill steps are mandatory when a skill is run.
 - 2026-12-03 (final gate) — Step 14 now has an explicit FINAL GATE: after ANY
   fix, re-run the FULL `check.sh` (not a subset) + watch CI to green, and only
   then post the approval and merge. Approval always comes after CI is green.
