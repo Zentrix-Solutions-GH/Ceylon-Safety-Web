@@ -249,7 +249,25 @@ describe("DownloadClient — AC5: download_limit_reached", () => {
 });
 
 describe("DownloadClient — AC7: expired link friendly error", () => {
-  it("shows expired-link error and re-enables button after POST error", async () => {
+  it("shows expired-link error message when server returns code: expired", async () => {
+    const user = userEvent.setup();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 410,
+      json: () => Promise.resolve({ code: "expired" }),
+    });
+
+    renderClient();
+    await user.click(screen.getByRole("button", { name: "download.button" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("download.error_expired")).toBeDefined();
+    });
+    // Button re-enabled after expired error
+    expect(screen.getByRole("button", { name: "download.button" })).not.toHaveProperty("disabled", true);
+  });
+
+  it("shows generic retry error when server returns unknown code", async () => {
     const user = userEvent.setup();
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: false,

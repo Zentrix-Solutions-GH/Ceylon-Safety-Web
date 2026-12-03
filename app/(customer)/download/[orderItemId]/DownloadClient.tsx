@@ -16,6 +16,7 @@ type DownloadState =
   | "done"
   | "limit_reached"
   | "error_retry"
+  | "error_expired"
   | "error_file_unavailable"
   | "error_not_allowed";
 
@@ -57,6 +58,10 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
           setState("error_file_unavailable");
           return;
         }
+        if (code === "expired") {
+          setState("error_expired");
+          return;
+        }
         setState("error_retry");
         return;
       }
@@ -94,6 +99,25 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
         <Link href="/purchases" className="text-sm text-primary underline">
           {t("download.purchases_link")}
         </Link>
+      </div>
+    );
+  }
+
+  if (state === "error_expired") {
+    return (
+      <div className="space-y-4">
+        <p role="alert" className="rounded-md border bg-muted px-4 py-3 text-sm text-muted-foreground">
+          {t("download.error_expired")}
+        </p>
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={false}
+          aria-label={t("download.button")}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
+        >
+          {t("download.button")}
+        </button>
       </div>
     );
   }
