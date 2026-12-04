@@ -560,6 +560,7 @@ const en = {
   "admin.download_requests.approve_note_placeholder": "Optional note for buyer",
   "admin.download_requests.no_last_download": "—",
   "admin.download_requests.confirm_reject": "Confirm reject",
+  "admin.download_requests.error_generic": "Something went wrong. Please try again.",
   "admin.download_requests.cancel": "Cancel",
   "admin.download_requests.pagination.previous": "Previous",
   "admin.download_requests.pagination.next": "Next",

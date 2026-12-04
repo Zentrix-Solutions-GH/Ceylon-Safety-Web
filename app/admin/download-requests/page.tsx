@@ -29,7 +29,7 @@ export default async function AdminDownloadRequestsPage({
     return (
       <div>
         <h1 className="mb-6 text-2xl font-semibold">{t("admin.download_requests.heading")}</h1>
-        <p className="py-8 text-center text-destructive">Something went wrong. Please try again.</p>
+        <p className="py-8 text-center text-destructive">{t("admin.download_requests.error_generic")}</p>
       </div>
     );
   }
@@ -39,7 +39,8 @@ export default async function AdminDownloadRequestsPage({
 
   // AC5: get staff email to grey out self-review rows
   const user = await getCurrentUser();
-  const staffEmail = user?.email ?? "";
+  if (!user) redirect("/admin");
+  const staffEmail = user.email ?? "";
 
   // AC6: for closed filter, we show all items but filter client-side
   // NOTE: getDownloadRequestQueue only returns open items (status=open in the view).

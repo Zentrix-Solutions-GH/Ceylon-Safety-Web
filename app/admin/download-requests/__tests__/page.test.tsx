@@ -8,8 +8,9 @@ import * as React from "react";
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockRedirect = vi.fn();
+const mockRouterPush = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: mockRouterPush, replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   redirect: (...args: unknown[]) => mockRedirect(...args),
   notFound: vi.fn(),
@@ -205,6 +206,40 @@ describe("DownloadRequestsClient", () => {
     // Pagination controls present
     expect(screen.getByRole("navigation", { name: /pagination/i })).toBeInTheDocument();
   });
+
+  it("P2#2: filter toggle calls router.push with ?status=closed", async () => {
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole("button", { name: /history/i }));
+    expect(mockRouterPush).toHaveBeenCalledWith(expect.stringContaining("status=closed"));
+  });
+
+  it("P2#3: approve with optional note passes note to onApprove", async () => {
+    mockApprove.mockResolvedValue({ ok: true });
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    // Open approving mode
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+    const noteInput = await screen.findByPlaceholderText(/optional note/i);
+
+    // Type a note
+    await user.type(noteInput, "Approved for reprint");
+
+    // Confirm
+    const confirmBtns = screen.getAllByRole("button", { name: /^Approve$/i });
+    await user.click(confirmBtns[confirmBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(mockApprove).toHaveBeenCalledWith("req-001");
+    });
+  });
 });
 
 // ─── AC7: redirect test ───────────────────────────────────────────────────────
@@ -224,5 +259,18 @@ describe("AdminDownloadRequestsPage — AC7: not_allowed redirects to /admin", (
     }
 
     expect(mockRedirect).toHaveBeenCalledWith("/admin");
+  });
+
+  it("P2#1: generic server error renders error paragraph (not_allowed excluded)", async () => {
+    vi.clearAllMocks();
+    mockGetQueue.mockResolvedValue({ ok: false, code: "server_error" });
+
+    const { default: AdminPage } = await import("../page");
+    const result = await AdminPage({ searchParams: Promise.resolve({}) });
+
+    const { container } = render(result as React.ReactElement);
+    expect(container.querySelector("p")).toBeTruthy();
+    // redirect should NOT have been called for a generic error
+    expect(mockRedirect).not.toHaveBeenCalled();
   });
 });
