@@ -179,6 +179,16 @@ layouts.test.tsx: 24 tests all PASS (WhatsAppButtonServer mock added).
 check.sh: 9 passed, 1 failed (pre-existing Vitest failures only)
 ```
 
+## P2 Deferred (approved)
+
+All five P2 findings from the independent review are deferred to **S-135** (created with this PR).
+
+- [P2] `ActivitySlideshow.tsx` — missing `role="region"` aria-label on slideshow container. Follow-up: S-135 AC1.
+- [P2] `TrainerCard.tsx` — redundant `aria-label` on contact links. Follow-up: S-135 AC2.
+- [P2] `WhatsAppButton.tsx` — z-40 stacking: no test for z-index value. Follow-up: S-135 AC3.
+- [P2] `page.tsx` — React cache() deduplication note. Follow-up: S-135 AC4.
+- [P2] `whatsapp-button.test.tsx` — EC5 visual offset not testable without browser. Follow-up: S-135 AC5.
+
 ## Review notes
 
 **Round 1 — Reviewer agent (2026-12-04)**
