@@ -1,4 +1,4 @@
-// S-109: /courses/[slug] page tests — AC2, AC3, EC3, EC4
+// S-109: /courses/[slug] page tests — AC2, AC3, EC1, EC2, EC3, EC4
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -37,27 +37,11 @@ vi.mock("next/image", () => ({
 }));
 
 import CourseSlugPage, { generateMetadata } from "../page";
-import type { PublicCourse } from "@/types/course";
+import { makeCourse } from "@/app/__tests__/fixtures/course";
 
-const FULL_COURSE: PublicCourse = {
-  id: "1",
-  slug: "fire-safety-basics",
-  title: "Fire Safety Basics",
+const FULL_COURSE = makeCourse({
   description: "Learn the fundamentals of fire safety.\n\nSecond paragraph here.",
-  level: "Beginner",
-  lesson_count: 12,
-  duration_minutes: 210,
-  pricing_type: "paid",
-  price_cents: 125000,
-  category_name: "Fire Safety",
-  thumbnail_key: "courses/fire-safety.jpg",
-  locale: "en",
-  translation_group_id: "tg-1",
-  is_coming_soon: true,
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-  deleted_at: null,
-};
+});
 
 describe("/courses/[slug] page", () => {
   beforeEach(() => {
@@ -81,8 +65,6 @@ describe("/courses/[slug] page", () => {
   it("renders the category name", async () => {
     mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course: FULL_COURSE } });
     render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
-    // Category is "Fire Safety" — there will be multiple matches with title/description,
-    // so verify at least one element matches the exact string
     expect(screen.getAllByText(/Fire Safety/i).length).toBeGreaterThanOrEqual(1);
   });
 
@@ -160,16 +142,58 @@ describe("/courses/[slug] page", () => {
     expect(mockNotFound).toHaveBeenCalled();
   });
 
-  it("throws or rejects with validation error for an invalid slug", async () => {
-    mockGetPublicCourse.mockResolvedValue({ ok: false, code: "validation_failed" });
+  // P1: validate slug BEFORE calling getPublicCourse for invalid input
+  it("calls notFound without calling getPublicCourse for an invalid slug", async () => {
     await expect(
       CourseSlugPage({ params: Promise.resolve({ slug: "a".repeat(200) }) })
     ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockGetPublicCourse).not.toHaveBeenCalled();
   });
 
   it("generateMetadata returns a title for a valid course", async () => {
     mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course: FULL_COURSE } });
     const meta = await generateMetadata({ params: Promise.resolve({ slug: "fire-safety-basics" }) });
     expect((meta as { title?: string }).title).toBeTruthy();
+  });
+
+  // P1: EC1 — optional fields (level, lesson_count, duration_minutes all null)
+  it("EC1: renders correctly when level, lessons, and duration are all null", async () => {
+    const minimalCourse = makeCourse({ level: null, lesson_count: null, duration_minutes: null });
+    mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course: minimalCourse } });
+    render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
+    // Page must render without crashing
+    expect(screen.getByRole("heading", { name: /Fire Safety Basics/i })).toBeInTheDocument();
+    // No false metadata values
+    expect(screen.queryByText(/Beginner|Intermediate|Advanced/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/lessons/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+\s*(hours|min)/i)).not.toBeInTheDocument();
+  });
+
+  it("EC1: does not show '0 lessons' when lesson_count is 0", async () => {
+    const course = makeCourse({ lesson_count: 0 });
+    mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course } });
+    render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
+    expect(screen.queryByText(/0 lessons/i)).not.toBeInTheDocument();
+  });
+
+  // P1: EC2 — pricing variants on detail page
+  it("EC2: renders 'Free' when pricing_type is 'free'", async () => {
+    const course = makeCourse({ pricing_type: "free", price_cents: null });
+    mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course } });
+    render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
+    expect(screen.getByText(/^Free$/i)).toBeInTheDocument();
+  });
+
+  it("EC2: renders 'Price on request' when pricing_type is 'enquire'", async () => {
+    const course = makeCourse({ pricing_type: "enquire", price_cents: null });
+    mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course } });
+    render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
+    expect(screen.getByText(/Price on request/i)).toBeInTheDocument();
+  });
+
+  it("EC2: renders LKR amount when pricing_type is 'paid'", async () => {
+    mockGetPublicCourse.mockResolvedValue({ ok: true, data: { course: FULL_COURSE } });
+    render(await CourseSlugPage({ params: Promise.resolve({ slug: "fire-safety-basics" }) }));
+    expect(screen.getByText(/LKR 1,250/i)).toBeInTheDocument();
   });
 });

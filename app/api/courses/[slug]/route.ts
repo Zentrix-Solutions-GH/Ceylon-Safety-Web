@@ -35,7 +35,7 @@ export async function GET(
 
   if ("redirect" in result.data) {
     return NextResponse.json(
-      { redirect: result.data.redirect },
+      { ok: true, redirect: result.data.redirect },
       { headers: { "Cache-Control": CACHE_CONTROL } }
     );
   }

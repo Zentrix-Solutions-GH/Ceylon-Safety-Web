@@ -44,27 +44,16 @@ vi.mock("@/components/courses/CourseCard", () => ({
 import CoursesPage from "@/app/(public)/courses/page";
 import CourseSlugPage from "@/app/(public)/courses/[slug]/page";
 import JobsPage from "@/app/(public)/jobs/page";
-import type { PublicCourse } from "@/types/course";
+import { makeCourse } from "@/app/__tests__/fixtures/course";
 
-const SAMPLE_COURSE: PublicCourse = {
-  id: "1",
+const SAMPLE_COURSE = makeCourse({
   slug: "fire-safety",
   title: "Fire Safety",
   description: "Description of the course.",
-  level: "Beginner",
-  lesson_count: 5,
-  duration_minutes: 60,
   pricing_type: "free",
   price_cents: null,
-  category_name: "Fire Safety",
   thumbnail_key: null,
-  locale: "en",
-  translation_group_id: "tg-1",
-  is_coming_soon: true,
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-  deleted_at: null,
-};
+});
 
 function getCriticalOrSerious(violations: axe.Result[]) {
   return violations.filter((v) => v.impact === "critical" || v.impact === "serious");

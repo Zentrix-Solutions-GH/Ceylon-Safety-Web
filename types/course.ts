@@ -26,7 +26,11 @@ export type CourseRow = {
   deleted_at: string | null;
 };
 
-/** Public API response shape; status is intentionally omitted. */
+/**
+ * Public API response shape.
+ * Intentionally omits: status (moderation), thumbnail_key (internal R2 key),
+ * deleted_at (internal metadata).
+ */
 export type PublicCourse = {
   id: string;
   locale: string;
@@ -40,11 +44,9 @@ export type PublicCourse = {
   pricing_type: CoursePricingType;
   price_cents: number | null;
   category_name: string | null;
-  thumbnail_key: string | null;
   is_coming_soon: boolean;
   created_at: string;
   updated_at: string;
-  deleted_at: string | null;
 };
 
 export type ListPublicCoursesResult =

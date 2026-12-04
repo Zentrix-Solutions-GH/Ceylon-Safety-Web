@@ -24,7 +24,7 @@ function formatPrice(course: PublicCourse): string {
   // paid
   if (course.price_cents != null) {
     const lkr = course.price_cents / 100;
-    return "LKR " + lkr.toLocaleString("en-LK");
+    return t("courses.price.paid", { amount: lkr.toLocaleString("en-LK") });
   }
   return t("courses.price.on_request");
 }

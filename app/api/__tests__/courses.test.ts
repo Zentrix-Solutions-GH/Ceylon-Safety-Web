@@ -1,5 +1,4 @@
 // S-109 Backend tests: GET /api/courses and GET /api/courses/[slug]
-// Red phase only — no implementation exists yet. All tests must FAIL.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -7,15 +6,12 @@ import type { PublicCourse } from "@/types/course";
 
 vi.mock("server-only", () => ({}));
 
-// Mock the lib functions that the routes will call.
-// These modules do not exist yet — vi.mock will auto-stub them.
 vi.mock("@/lib/courses/public", () => ({
   listPublicCourses: vi.fn(),
   getPublicCourse: vi.fn(),
 }));
 
 import { listPublicCourses, getPublicCourse } from "@/lib/courses/public";
-// Routes do not exist yet — imports will fail, causing compile-time failures (red).
 import { GET as listGET } from "@/app/api/courses/route";
 import { GET as detailGET } from "@/app/api/courses/[slug]/route";
 
@@ -23,7 +19,7 @@ const mockList = vi.mocked(listPublicCourses);
 const mockGet = vi.mocked(getPublicCourse);
 
 // ---------------------------------------------------------------------------
-// Seed data helpers
+// Seed data
 // ---------------------------------------------------------------------------
 
 const seedCourses: PublicCourse[] = [
@@ -40,11 +36,9 @@ const seedCourses: PublicCourse[] = [
     pricing_type: "paid",
     price_cents: 1250000,
     category_name: "Fire Safety",
-    thumbnail_key: "courses/fire-safety-basics.jpg",
     is_coming_soon: true,
     created_at: "2026-10-20T10:00:00.000Z",
     updated_at: "2026-10-20T10:00:00.000Z",
-    deleted_at: null,
   },
   {
     id: "00000000-0000-0000-0000-000000000002",
@@ -59,11 +53,9 @@ const seedCourses: PublicCourse[] = [
     pricing_type: "free",
     price_cents: null,
     category_name: "First Aid",
-    thumbnail_key: null,
     is_coming_soon: true,
     created_at: "2026-10-19T10:00:00.000Z",
     updated_at: "2026-10-19T10:00:00.000Z",
-    deleted_at: null,
   },
   {
     id: "00000000-0000-0000-0000-000000000003",
@@ -78,11 +70,9 @@ const seedCourses: PublicCourse[] = [
     pricing_type: "enquire",
     price_cents: null,
     category_name: "Workplace Safety",
-    thumbnail_key: "courses/hazard-identification.jpg",
     is_coming_soon: true,
     created_at: "2026-10-18T10:00:00.000Z",
     updated_at: "2026-10-18T10:00:00.000Z",
-    deleted_at: null,
   },
 ];
 
@@ -112,11 +102,9 @@ describe("GET /api/courses — list published courses (AC1)", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.courses).toHaveLength(3);
-    // newest first: fire-safety-basics (2026-10-20) → first-aid-essentials → hazard-identification
     expect(body.courses[0].slug).toBe("fire-safety-basics");
     expect(body.courses[1].slug).toBe("first-aid-essentials");
     expect(body.courses[2].slug).toBe("hazard-identification");
-    // status field must NOT appear in response
     expect(body.courses[0]).not.toHaveProperty("status");
   });
 
@@ -166,7 +154,6 @@ describe("GET /api/courses/[slug] — course detail (AC2)", () => {
     expect(body.ok).toBe(true);
     expect(body.course.slug).toBe("fire-safety-basics");
     expect(body.course.category_name).toBe("Fire Safety");
-    // status must not leak
     expect(body.course).not.toHaveProperty("status");
   });
 
@@ -257,7 +244,7 @@ describe("GET /api/courses/[slug] — not found / draft / deleted (AC3)", () => 
 });
 
 describe("GET /api/courses/[slug] — slug redirect (AC3, EC3)", () => {
-  it("returns structured redirect object with new slug when old slug exists in slug_redirects", async () => {
+  it("returns 200 with ok:true and redirect path when old slug exists in slug_redirects", async () => {
     mockGet.mockResolvedValue({
       ok: true,
       data: { redirect: "/courses/fire-safety-basics" },
@@ -267,13 +254,10 @@ describe("GET /api/courses/[slug] — slug redirect (AC3, EC3)", () => {
       params: Promise.resolve({ slug: "old-fire-safety" }),
     });
 
-    // Route must return 200 with { redirect: "/courses/new-slug" } so the
-    // Server Component can call redirect() for a 308 response.
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toHaveProperty("redirect");
+    expect(body.ok).toBe(true);
     expect(body.redirect).toBe("/courses/fire-safety-basics");
-    // No course object in a redirect response
     expect(body).not.toHaveProperty("course");
   });
 });
