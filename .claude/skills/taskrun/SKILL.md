@@ -515,8 +515,11 @@ PR opens as **draft** until CI passes.
 
 ### Step 13 — Independent review in a separate worktree (final sign-off)
 
-This step substitutes for a second human engineer. It runs a fresh,
-independent review of the PR's ACTUAL code in an isolated worktree.
+This step substitutes for a second human engineer. It runs a fresh, rigorous,
+multi-perspective independent review of the PR's ACTUAL code in an isolated worktree.
+**Goal: catch P0/P1/P2 findings with high confidence. Never defer findings.**
+
+#### Step 13.1 — Worktree setup
 
 1. List worktrees: `git worktree list`. If a review worktree for this PR
    exists, remove it first:
@@ -525,45 +528,185 @@ independent review of the PR's ACTUAL code in an isolated worktree.
    git branch -D review/pr-### 2>/dev/null || true
    ```
 
-2. Create a fresh worktree checked out to the **PR branch** (NOT dev — the
-   review must see this PR's changes):
+2. Create a fresh worktree checked out to the **PR branch** (NOT dev):
    ```bash
    git fetch origin feature/S-XXX-short-title
    git worktree add .claude/worktrees/pr-### feature/S-XXX-short-title
    ```
 
-3. Spawn the `full-review` skill / an independent reviewer agent targeting the
-   PR in that worktree. Brief it to review the diff vs `origin/dev` adversarially
-   and return P0/P1/P2 findings with repro.
-   **The independent reviewer ONLY reviews and reports — it never fixes code.**
-   It plays the external reviewer: find problems, don't touch the implementation.
+#### Step 13.2 — Multi-agent review panel (parallel, 4 lenses)
 
-4. Fix loop — the PM (not the reviewer) does the fixing; repeat until the
-   independent reviewer returns ZERO real findings:
-   - Real findings → the PM re-spawns the responsible DEVELOPER agent to fix,
-     re-runs `check.sh`, then re-spawns the independent reviewer to re-review.
-     Loop.
-   - No real findings → continue to the approval in step 5.
+Spawn FOUR independent reviewer agents in parallel, each with a different attack angle:
 
-5. **Post the full review COMMENT once CI is green — this is what makes Review
-   Guard pass.** CeylonSafety's `require-review.yml` accepts a formatted review
-   COMMENT as the approval (a formal GitHub `--approve` is NOT required, and a
-   self-approve is blocked by GitHub anyway). The comment MUST follow
-   `docs/review-template.md` exactly, because the guard parses these markers:
-   - heading `## CeylonSafety PR Review`
-   - `**Reviewed Head:** <current HEAD sha>` (no backticks around the sha)
-   - `### Recommendation` → `**APPROVE**` (or `**APPROVE WITH FOLLOW-UPS**`;
-     `**REQUEST CHANGES**` blocks the PR)
-   Get the HEAD sha first (`gh pr view <PR#> --json headRefOid -q .headRefOid`),
-   put it in the comment, then post:
-   ```bash
-   gh pr comment <PR#> --body-file /path/to/filled-review.md
+**Agent 1 — Correctness & Logic**
+- Edge cases: What breaks if inputs are edge-case (null, empty, max, min)?
+- Race conditions: What if network stalls mid-POST? User double-clicks?
+- Async: Are promises chained correctly? Can state go stale?
+- Error handling: All error codes tested? Timeout? 5xx? Network failure?
+
+**Agent 2 — Security & Architecture**
+- RLS: Does any code bypass RLS using `service_role` when it shouldn't?
+- Auth: Every route checks session? Secrets only in server code?
+- IDOR: Can user access another user's data via URL/request?
+- Download/PayHere: Link scoped, time-limited, key never exposed?
+- Performance: What happens at 10k rows? Slow network? N+1 queries?
+
+**Agent 3 — Test Quality & Coverage**
+- Isolation: Mocks reset between tests? State cleaned up? Order-independent?
+- Realism: Are mocks realistic or hiding real bugs?
+- Strength: Can the test pass for wrong reasons? Use wrong assertion?
+- Coverage: Every AC individually tested (not just "tests pass")?
+- Edge cases: All listed ECs tested distinctly?
+
+**Agent 4 — Code Quality & Maintainability**
+- Duplication: Is this code copy-pasted elsewhere?
+- Complexity: Would a junior understand this?
+- Naming: Are variables/functions named well?
+- Simplicity: Is there a simpler way to write this?
+- Patterns: Does it follow project conventions?
+
+**Brief for each agent:**
+```
+Task: Independent review of PR #<number> for S-<story>.
+Review angle: [Correctness | Security | Tests | Quality]
+Scope: Review the diff vs origin/dev. Find P0/P1/P2 issues from your angle.
+Return: Bullet list of findings with file:line. Tag each P0/P1/P2.
+Mandatory: Check the [Correctness/Security/Test/Quality] checklist below.
+```
+
+#### Step 13.3 — Mandatory verification checklists (per agent)
+
+**Correctness checklist:**
+- [ ] All acceptance criteria individually tested
+- [ ] All edge cases individually tested
+- [ ] Error handling: all error codes from server have UI
+- [ ] Race conditions (double-click, stalled network, timeout)
+- [ ] Async/await: promises chained, errors caught, state consistent
+- [ ] Null/undefined safety: edge-case inputs handled
+
+**Security checklist:**
+- [ ] RLS: new tables/views have policies, service_role not bypassed
+- [ ] Auth: every route checks session, 401 handled, secrets server-only
+- [ ] IDOR: direct object access validated against user
+- [ ] Download/PayHere: link scoped, time-limited, key never in response
+- [ ] Rate limits: enforced by DB trigger or middleware
+- [ ] Input validation: all server inputs validated with schema
+- [ ] No secrets in logs or response bodies
+
+**Test Quality checklist:**
+- [ ] Mock isolation: `beforeEach` resets mocks, state cleaned
+- [ ] Test order independence: tests pass in any order
+- [ ] Assertion strength: not just "defined", actual `.toBeInTheDocument()`
+- [ ] Happy path AND failure paths tested
+- [ ] All ACs tested individually (not just "coverage")
+- [ ] All ECs tested individually
+
+**Code Quality checklist:**
+- [ ] No duplication (not copy-pasted from elsewhere)
+- [ ] Naming clear (junior engineer would understand)
+- [ ] Follows project conventions (strings via `t()`, config via `lib/config`, etc.)
+- [ ] No over-engineering (simplest code that works)
+- [ ] Complexity reasonable (not deeply nested, long functions)
+
+#### Step 13.4 — Merge findings, deduplicate, assign severity
+
+1. Collect findings from all 4 agents
+2. Deduplicate (same issue listed once, most severe severity kept)
+3. Classify each: **real** / **false-positive** / **nit**
+4. Only real findings block merge; false-positives documented
+
+#### Step 13.5 — Zero-findings fix loop
+
+**Loop rule: Keep looping until all 4 agents return ZERO real findings.**
+
+```
+findings_round = 0
+while True:
+  findings_round += 1
+  
+  if findings_round > 1:
+    # Must re-run ALL 4 agents (Correctness + Security + Tests + Quality)
+    # not just the one that complained
+    re_review_all_four_agents()
+  
+  all_findings = merge(correctness_findings, security_findings, 
+                       test_findings, quality_findings)
+  real_findings = filter(all_findings, is_real=True)
+  
+  if len(real_findings) == 0:
+    # SUCCESS: zero findings across all dimensions
+    break
+  
+  # Fix: PM spawns responsible developer agent to fix
+  for finding in real_findings:
+    developer_agent.fix(finding)
+  
+  # Re-run checks
+  bash scripts/check.sh
+  
+  if findings_round > 6 and still_new_findings:
+    # Soft safety: if not converging after 6 loops, escalate
+    alert("Design problem — not converging. Escalate to human.")
+```
+
+**Key: After ANY fix, FULL re-review (all 4 agents), not subset.**
+
+#### Step 13.6 — P2 escalation (never silent defer)
+
+**Rule: Every P2 finding is either FIXED or explicitly approved for deferral.**
+
+If review finds P2 findings:
+1. **Option A (preferred):** Fix in-loop before merge
+2. **Option B (explicit):** Document reason why it's safe to defer + create follow-up story immediately (block):
    ```
-   **Then re-trigger / re-run Review Guard** — it can race a just-posted comment,
-   so a fresh run is often needed (re-run the check, or edit the comment to fire
-   `issue_comment`). Confirm it goes green with `gh pr checks <PR#>`.
-   NOTE: any new commit changes the HEAD sha and invalidates the comment —
-   re-post the review with the new sha and re-run the guard.
+   ## P2 Deferred (approved)
+   - [P2] lib/foo.ts:42 — Unused variable `x`
+     Reason: Harmless dead code, refactor in S-200
+     Follow-up: S-200 (created with this PR)
+   ```
+
+**Never** silently defer. Every P2 is accounted for.
+
+#### Step 13.7 — Rigor score and trend tracking
+
+After all 4 agents report, calculate a **rigor score** to track improvement:
+
+```
+Rigor Score: XX/100
+
+Coverage:        X% (% of ACs tested + % of ECs tested; goal: 100%)
+Depth:           X/5 (realistic mocks vs shallow stubs)
+Security rigor:  X/10 (# security checks run vs required)
+Adversarial:     X/5 ("happy path only" vs "failure paths too")
+Finding quality: X/5 (% real findings vs false-positives)
+P2 handling:     ✓ (all P2s fixed or explicitly deferred)
+
+Trend: (compare to prior reviews — rigor improving or declining?)
+```
+
+Display score in final review comment so trends are visible.
+
+#### Step 13.8 — Post approval once ZERO findings
+
+**Post the full review COMMENT once CI is green.** CeylonSafety's
+`require-review.yml` accepts a formatted review COMMENT as the approval.
+The comment MUST follow `docs/review-template.md` exactly:
+- heading `## CeylonSafety PR Review`
+- `**Reviewed Head:** <current HEAD sha>` (no backticks around the sha)
+- `### Recommendation` → `**APPROVE**` (or `**APPROVE WITH FOLLOW-UPS**`;
+  `**REQUEST CHANGES**` blocks the PR)
+
+Get the HEAD sha first (`gh pr view <PR#> --json headRefOid -q .headRefOid`),
+then post:
+```bash
+gh pr comment <PR#> --body-file /path/to/filled-review.md
+```
+
+**Then re-trigger Review Guard** — it can race a just-posted comment.
+Confirm it goes green with `gh pr checks <PR#>`.
+
+**Note:** Any new commit changes the HEAD sha and invalidates the comment —
+re-post the review with the new sha and re-run the guard.
 
 ---
 
@@ -740,12 +883,13 @@ propose a fix — then ASK before updating.
 - 2026-12-03 (CI ownership) — Step 4 now checks whether a story needs a new/
   changed CI workflow and treats it as a re-baseline; `.github/` (CI / infra) is
   declared backend-owned in CLAUDE.md so CI changes have a clear owner.
-- 2026-12-04 (review rigor + P2 non-deferral) — S-095 (independent review round)
-  found that prior reviews missed 3 P1 findings (dynamic export, 401 fallback,
-  DOM assertions) + 4 P2 findings (mounted ref, test isolation, idiomatic
-  assertions, jsdom warnings) despite concluding "0 findings ready to merge".
-  Root cause: different review rigor levels + prior reviews focused on P0/P1 only,
-  deferring P2s to follow-ups (which never happen). **FIX:** Step 13 independent
-  review must ALWAYS check P0/P1/P2 comprehensively, never defer. Loop until
-  ZERO findings across all severity levels. For perfect app quality, all
-  identified issues (P2 included) are fixed before merge in the same cycle.
+- 2026-12-04 (Strengthened Step 13 — multi-agent + rigor scoring) — S-095 found
+  that prior reviews missed 3 P1 + 4 P2 findings despite "0 findings ready".
+  Root cause: single reviewer + focused on P0 only + silent P2 deferrals. **Fix:**
+  Step 13 now uses 4-agent review panel (Correctness, Security, Tests, Quality)
+  each with independent attack angle. Added mandatory verification checklists
+  per agent. P2 rule: fix in-loop or explicitly defer + create follow-up story.
+  Rigor score tracks coverage %, depth, security rigor, adversarial testing,
+  finding quality. Zero-findings loop enforces FULL re-review after each fix
+  (not subset). Max 6 loops before escalating design problem to human. Never
+  silent deferrals. Result: higher accuracy, better trend visibility.
