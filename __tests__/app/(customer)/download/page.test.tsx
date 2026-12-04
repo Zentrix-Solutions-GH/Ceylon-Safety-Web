@@ -1,5 +1,5 @@
 // S-095: /download/[orderItemId] page — AC1–AC8, EC1–EC3
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -49,7 +49,13 @@ const PAGE_DATA = {
 
 const PAGE_PARAMS = { params: Promise.resolve({ orderItemId: ORDER_ITEM_ID }) };
 
+beforeAll(() => {
+  delete (window as unknown as { location?: unknown }).location;
+  (window as unknown as { location: { href: string } }).location = { href: "" };
+});
+
 beforeEach(() => {
+  vi.resetAllMocks();
   mockRequireActiveAccount.mockReset();
   mockGetDownloadPageData.mockReset();
   mockRequireActiveAccount.mockResolvedValue({ ok: true, user: { id: USER_ID } });
@@ -94,8 +100,8 @@ describe("DownloadPage — AC2: page renders document info", () => {
     const result = await DownloadPage(PAGE_PARAMS);
     render(result as React.ReactElement);
 
-    expect(screen.getByText("Fire Safety Checklist")).toBeDefined();
-    expect(screen.getByText("en")).toBeDefined();
+    expect(screen.getByText("Fire Safety Checklist")).toBeInTheDocument();
+    expect(screen.getByText("en")).toBeInTheDocument();
   });
 });
 
@@ -108,7 +114,7 @@ describe("DownloadPage — AC2: language null branch", () => {
     const result = await DownloadPage(PAGE_PARAMS);
     render(result as React.ReactElement);
 
-    expect(screen.getByText("Fire Safety Checklist")).toBeDefined();
+    expect(screen.getByText("Fire Safety Checklist")).toBeInTheDocument();
     expect(screen.queryByText("en")).toBeNull();
   });
 });
@@ -119,7 +125,7 @@ describe("DownloadPage — AC6: one-time warning", () => {
     render(result as React.ReactElement);
 
     // The key is rendered by t("download.one_time_warning") → "download.one_time_warning"
-    expect(screen.getByText("download.one_time_warning")).toBeDefined();
+    expect(screen.getByText("download.one_time_warning")).toBeInTheDocument();
   });
 });
 
@@ -213,7 +219,7 @@ describe("DownloadClient — AC4: loading state", () => {
 
     // After fetch resolves, button re-enables (done state shows "Download again")
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "download.button_done" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "download.button_done" })).toBeInTheDocument();
       expect((screen.getByRole("button", { name: "download.button_done" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
@@ -228,7 +234,7 @@ describe("DownloadClient — AC5: download_limit_reached", () => {
     renderClient({ ...PAGE_DATA, downloadsLeft: 0 });
 
     expect(screen.queryByRole("button", { name: "download.button" })).toBeNull();
-    expect(screen.getByText("download.limit_reached")).toBeDefined();
+    expect(screen.getByText("download.limit_reached")).toBeInTheDocument();
   });
 
   it("shows limit-reached message after server returns download_limit_reached", async () => {
@@ -243,13 +249,31 @@ describe("DownloadClient — AC5: download_limit_reached", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.limit_reached")).toBeDefined();
+      expect(screen.getByText("download.limit_reached")).toBeInTheDocument();
     });
   });
 });
 
 describe("DownloadClient — AC7: expired link friendly error", () => {
-  it("shows expired-link error and re-enables button after POST error", async () => {
+  it("shows expired-link error message when server returns code: expired", async () => {
+    const user = userEvent.setup();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 410,
+      json: () => Promise.resolve({ code: "expired" }),
+    });
+
+    renderClient();
+    await user.click(screen.getByRole("button", { name: "download.button" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("download.error_expired")).toBeInTheDocument();
+    });
+    // Button re-enabled after expired error
+    expect(screen.getByRole("button", { name: "download.button" })).not.toBeDisabled();
+  });
+
+  it("shows generic retry error when server returns unknown code", async () => {
     const user = userEvent.setup();
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: false,
@@ -261,10 +285,10 @@ describe("DownloadClient — AC7: expired link friendly error", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.error_retry")).toBeDefined();
+      expect(screen.getByText("download.error_retry")).toBeInTheDocument();
     });
     // Button re-enabled after error
-    expect(screen.getByRole("button", { name: "download.button" })).not.toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "download.button" })).not.toBeDisabled();
   });
 });
 
@@ -281,7 +305,7 @@ describe("DownloadClient — AC8: file unavailable error", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.error_file_unavailable")).toBeDefined();
+      expect(screen.getByText("download.error_file_unavailable")).toBeInTheDocument();
     });
   });
 });
@@ -299,7 +323,7 @@ describe("DownloadClient — rate_limited fallback", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.error_retry")).toBeDefined();
+      expect(screen.getByText("download.error_retry")).toBeInTheDocument();
     });
   });
 });
@@ -317,7 +341,7 @@ describe("DownloadClient — not_found maps to error_not_allowed", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.error_not_allowed")).toBeDefined();
+      expect(screen.getByText("download.error_not_allowed")).toBeInTheDocument();
     });
   });
 });
@@ -368,7 +392,7 @@ describe("DownloadClient — EC2: revoked entitlement", () => {
     await user.click(screen.getByRole("button", { name: "download.button" }));
 
     await waitFor(() => {
-      expect(screen.getByText("download.error_not_allowed")).toBeDefined();
+      expect(screen.getByText("download.error_not_allowed")).toBeInTheDocument();
     });
   });
 });
