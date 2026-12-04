@@ -28,8 +28,8 @@ export type CourseRow = {
 
 /**
  * Public API response shape.
- * Intentionally omits: status (moderation), thumbnail_key (internal R2 key),
- * deleted_at (internal metadata).
+ * Intentionally omits: status (moderation), deleted_at (internal metadata).
+ * Includes thumbnail_key so the frontend can build a CDN URL via mediaCdnUrl.
  */
 export type PublicCourse = {
   id: string;
@@ -44,6 +44,7 @@ export type PublicCourse = {
   pricing_type: CoursePricingType;
   price_cents: number | null;
   category_name: string | null;
+  thumbnail_key: string | null;
   is_coming_soon: boolean;
   created_at: string;
   updated_at: string;

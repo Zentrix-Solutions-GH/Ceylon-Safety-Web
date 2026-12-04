@@ -12,7 +12,8 @@ vi.mock("server-only", () => ({}));
 // We capture the builder chain so each test can configure the terminal result.
 type BuilderResult = { data: unknown; error: unknown; count?: number | null };
 
-const mockTerminal = vi.fn<[], Promise<BuilderResult>>();
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const mockTerminal = vi.fn<() => Promise<BuilderResult>>();
 
 const builder = {
   select: vi.fn().mockReturnThis(),
@@ -155,7 +156,7 @@ describe("listPublicCourses", () => {
     expect(result.data.limit).toBe(50);
   });
 
-  it("omits deleted_at and thumbnail_key from the mapped response", async () => {
+  it("omits deleted_at from the mapped response and includes thumbnail_key", async () => {
     const rows = [makeRow({ deleted_at: "2026-10-01T00:00:00.000Z", thumbnail_key: "courses/img.jpg" })];
     builder.range.mockResolvedValueOnce({ data: rows, error: null, count: 1 });
 
@@ -164,7 +165,7 @@ describe("listPublicCourses", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.courses[0]).not.toHaveProperty("deleted_at");
-    expect(result.data.courses[0]).not.toHaveProperty("thumbnail_key");
+    expect(result.data.courses[0].thumbnail_key).toBe("courses/img.jpg");
   });
 });
 
@@ -185,7 +186,7 @@ describe("getPublicCourse — happy path", () => {
     expect(result.data.course.category_name).toBe("Fire Safety");
   });
 
-  it("omits deleted_at and thumbnail_key from the course response", async () => {
+  it("omits deleted_at from the course response and includes thumbnail_key", async () => {
     builder.maybeSingle.mockResolvedValueOnce({
       data: makeRow({ deleted_at: "2026-10-01T00:00:00.000Z", thumbnail_key: "courses/img.jpg" }),
       error: null,
@@ -197,7 +198,7 @@ describe("getPublicCourse — happy path", () => {
     if (!result.ok) return;
     if ("redirect" in result.data) return;
     expect(result.data.course).not.toHaveProperty("deleted_at");
-    expect(result.data.course).not.toHaveProperty("thumbnail_key");
+    expect(result.data.course.thumbnail_key).toBe("courses/img.jpg");
   });
 });
 

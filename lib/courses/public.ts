@@ -19,7 +19,7 @@ export const slugSchema = z
   .regex(/^[a-zA-Z0-9-]+$/, "slug must contain only alphanumeric characters and hyphens");
 
 // ---------------------------------------------------------------------------
-// Row-to-PublicCourse mapper (deleted_at / thumbnail_key intentionally omitted)
+// Row-to-PublicCourse mapper
 // ---------------------------------------------------------------------------
 
 function mapRow(row: Record<string, unknown>): PublicCourse {
@@ -38,6 +38,7 @@ function mapRow(row: Record<string, unknown>): PublicCourse {
     category_name: row.categories
       ? ((row.categories as Record<string, unknown>).name as string)
       : null,
+    thumbnail_key: (row.thumbnail_key ?? null) as string | null,
     is_coming_soon: row.is_coming_soon as boolean,
     created_at: row.created_at as string,
     updated_at: row.updated_at as string,
@@ -47,7 +48,7 @@ function mapRow(row: Record<string, unknown>): PublicCourse {
 const COURSE_SELECT = `
   id, locale, translation_group_id, slug, title, description,
   level, lesson_count, duration_minutes,
-  pricing_type, price_cents, is_coming_soon,
+  pricing_type, price_cents, thumbnail_key, is_coming_soon,
   created_at, updated_at,
   categories ( name )
 `;

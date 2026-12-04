@@ -20,7 +20,6 @@ export function makeCourse(overrides: Partial<PublicCourse> = {}): PublicCourse 
     is_coming_soon: true,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
-    deleted_at: null,
     ...overrides,
   };
 }
