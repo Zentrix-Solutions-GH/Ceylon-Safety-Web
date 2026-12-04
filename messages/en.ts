@@ -1247,6 +1247,33 @@ const en = {
   "download.error_file_unavailable": "The file is temporarily unavailable. Our team has been notified. Please check My Purchases to request a new download link.",
   "download.error_not_allowed": "This download is no longer available. Please contact support.",
   "download.purchases_link": "Go to My Purchases",
+
+  // --- courses pages (S-109) ---
+  "courses.page.title": "Courses",
+  "courses.page.description": "Browse safety training courses available from CeylonSafety.",
+  "courses.coming_soon.label": "Coming soon",
+  "courses.price.free": "Free",
+  "courses.price.on_request": "Price on request",
+  "courses.lessons": "{count} lessons",
+  "courses.duration": "{hours} hours {minutes} min",
+  "courses.duration.hours_only": "{hours} hours",
+  "courses.duration.minutes_only": "{minutes} min",
+  "courses.empty.message": "Courses are coming soon.",
+  "courses.empty.articles_link": "Read our free articles",
+  "courses.detail.not_open_yet": "This course is not open yet. It will be available in a later version of the website.",
+  "courses.detail.coach_link_text": "Ask a coach about training",
+  "courses.detail.back_link_text": "Back to courses",
+  "courses.thumbnail.placeholder_alt": "Course thumbnail placeholder",
+
+  // --- jobs page (S-109) ---
+  "jobs.page.title": "Jobs",
+  "jobs.page.description": "Safety jobs — coming soon.",
+  "jobs.page.heading": "Coming soon",
+  "jobs.page.subtitle": "A place for safety jobs and job seekers is planned. This page shows how it may look.",
+  "jobs.sample.label": "Sample",
+  "jobs.sample.card.title": "Safety Officer",
+  "jobs.sample.card.company": "Example Company",
+  "jobs.sample.card.location": "Colombo, Sri Lanka",
 } as const;
 
 export type MessageKey = keyof typeof en;
