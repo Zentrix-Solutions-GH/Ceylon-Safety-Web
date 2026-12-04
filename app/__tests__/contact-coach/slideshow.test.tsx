@@ -79,11 +79,20 @@ describe("ActivitySlideshow — AC2", () => {
     expect(imgs[1]).toHaveAttribute("loading", "lazy");
   });
 
-  it("non-visible slides have aria-hidden", () => {
+  it("non-visible slides have aria-hidden and active slide does not", () => {
     render(<ActivitySlideshow images={makeImages(3)} />);
-    // Only the first slide is visible; others should be aria-hidden
-    const hiddenSlides = document.querySelectorAll("[aria-hidden='true']");
-    expect(hiddenSlides.length).toBeGreaterThan(0);
+    // Slide wrappers are the divs with absolute positioning (direct children of the aspect-ratio box)
+    const slideWrappers = document.querySelectorAll("[aria-hidden]");
+    // All hidden wrappers should have aria-hidden="true"
+    slideWrappers.forEach((el) => {
+      expect(el).toHaveAttribute("aria-hidden", "true");
+    });
+    // The active slide (index 0) should NOT have aria-hidden
+    const imgs = document.querySelectorAll("img");
+    // The first img's parent div is the active slide — it must not have aria-hidden
+    expect(imgs[0].closest("[aria-hidden]")).toBeNull();
+    // The second img's parent must have aria-hidden="true"
+    expect(imgs[1].closest("div[aria-hidden]")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("renders image alt text", () => {

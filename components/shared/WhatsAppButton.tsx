@@ -1,7 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { t } from "@/messages/en";
 import { buildWaLink } from "@/components/contact-coach/links";
+
+const ALLOWED_PATHS = ["/", "/contact-coach", "/courses"];
 
 interface WhatsAppButtonProps {
   whatsappNumber: string | null | undefined;
@@ -13,8 +16,10 @@ interface WhatsAppButtonProps {
  * Not rendered when whatsappNumber is empty.
  */
 export default function WhatsAppButton({ whatsappNumber }: WhatsAppButtonProps) {
+  const pathname = usePathname();
   const link = buildWaLink(whatsappNumber ?? null);
   if (!link) return null;
+  if (!ALLOWED_PATHS.includes(pathname)) return null;
 
   return (
     <a
@@ -23,14 +28,13 @@ export default function WhatsAppButton({ whatsappNumber }: WhatsAppButtonProps) 
       rel="noopener noreferrer"
       aria-label={t("contact_coach.whatsapp_btn")}
       className={[
-        "fixed bottom-6 right-6 z-40",
+        "fixed right-6 z-40",
         "flex h-14 w-14 items-center justify-center",
         "rounded-full bg-green-500 text-white shadow-lg",
         "[opacity:0.45] transition-opacity",
         "hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-400",
-        // Moves above cookie bar when it is visible (cookie bar uses bottom-0 / h-16)
-        "sm:bottom-6",
       ].join(" ")}
+      style={{ bottom: "calc(1.5rem + var(--cookie-bar-height, 0px))" }}
     >
       {/* WhatsApp SVG icon */}
       <svg

@@ -1,16 +1,24 @@
 /**
  * AC1, AC7 — Page-level tests via rendered components.
- *
- * NOTE: The actual page component (app/(public)/contact-coach/page.tsx) imports
- * @/lib/trainers/public which is created by the backend developer (story S-108
- * re-baseline). Until that file exists this test file tests the same acceptance
- * criteria through the individual components that the page renders.
- *
- * Full RSC integration tests for the page can be added once
- * lib/trainers/public.ts is in place.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
+import * as PageModule from "@/app/(public)/contact-coach/page";
+
+vi.mock("@/lib/trainers/public", () => ({
+  getContactCoachPage: vi.fn().mockResolvedValue({
+    images: [],
+    intro: null,
+    trainers: [],
+    services: null,
+    companyContacts: { phone: null, email: null, whatsapp_number: null },
+  }),
+}));
+
+vi.mock("@/lib/content/render", () => ({
+  renderArticleBody: vi.fn().mockReturnValue(null),
+}));
+
 import TrainerCard from "@/components/contact-coach/TrainerCard";
 import EmptyState from "@/components/contact-coach/EmptyState";
 import ActivitySlideshow from "@/components/contact-coach/ActivitySlideshow";
@@ -95,5 +103,11 @@ describe("ContactCoachPage components — AC7", () => {
   it("empty state renders no form element", () => {
     const { container } = render(<EmptyState companyContacts={companyContacts} />);
     expect(container.querySelector("form")).toBeNull();
+  });
+});
+
+describe("ContactCoachPage — AC7 revalidate", () => {
+  it("exports revalidate = 60", () => {
+    expect(PageModule.revalidate).toBe(60);
   });
 });

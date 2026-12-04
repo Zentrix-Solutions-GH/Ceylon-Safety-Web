@@ -1,8 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
+import { axe, toHaveNoViolations } from "jest-axe";
 import TrainerCard from "@/components/contact-coach/TrainerCard";
 import WhatsAppButton from "@/components/shared/WhatsAppButton";
 import EmptyState from "@/components/contact-coach/EmptyState";
+
+expect.extend(toHaveNoViolations);
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/contact-coach",
+}));
 
 vi.mock("@/messages/en", () => ({
   t: (key: string, params?: Record<string, string>) => {
@@ -61,5 +68,17 @@ describe("Accessibility — AC8", () => {
   it("trainer card is an article element (landmark)", () => {
     const { container } = render(<TrainerCard trainer={baseTrainer} />);
     expect(container.querySelector("article")).toBeInTheDocument();
+  });
+
+  it("trainer card has no axe violations", async () => {
+    const { container } = render(<TrainerCard trainer={baseTrainer} />);
+    const results = await axe(container);
+    expect(results).toHaveNoViolations();
+  });
+
+  it("WhatsApp button has no axe violations", async () => {
+    const { container } = render(<WhatsAppButton whatsappNumber="+94771234567" />);
+    const results = await axe(container);
+    expect(results).toHaveNoViolations();
   });
 });

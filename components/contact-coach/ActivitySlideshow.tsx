@@ -74,7 +74,11 @@ export default function ActivitySlideshow({ images }: ActivitySlideshowProps) {
 
       {/* AC2: Slide label and controls */}
       <div className="mt-2 flex items-center justify-between">
-        <span className="text-sm text-gray-600 dark:text-gray-400">
+        <span
+          className="text-sm text-gray-600 dark:text-gray-400"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {t("contact_coach.slide_label", { current: String(current + 1), total: String(total) })}
         </span>
         {hasControls && (

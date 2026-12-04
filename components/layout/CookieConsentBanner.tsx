@@ -33,9 +33,11 @@ export default function CookieConsentBanner() {
     if (!visible) return;
     document.body.style.paddingBottom = "4rem";
     document.documentElement.style.scrollPaddingBottom = "4rem";
+    document.documentElement.style.setProperty("--cookie-bar-height", "64px");
     return () => {
       document.body.style.paddingBottom = "";
       document.documentElement.style.scrollPaddingBottom = "";
+      document.documentElement.style.removeProperty("--cookie-bar-height");
     };
   }, [visible]);
 

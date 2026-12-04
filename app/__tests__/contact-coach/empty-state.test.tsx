@@ -1,6 +1,21 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import EmptyState from "@/components/contact-coach/EmptyState";
+import { generateMetadata } from "@/app/(public)/contact-coach/page";
+
+vi.mock("@/lib/trainers/public", () => ({
+  getContactCoachPage: vi.fn().mockResolvedValue({
+    images: [],
+    intro: null,
+    trainers: [],
+    services: null,
+    companyContacts: { phone: null, email: null, whatsapp_number: null },
+  }),
+}));
+
+vi.mock("@/lib/content/render", () => ({
+  renderArticleBody: vi.fn().mockReturnValue(null),
+}));
 
 vi.mock("@/messages/en", () => ({
   t: (key: string) => {
@@ -63,5 +78,12 @@ describe("EmptyState — AC5", () => {
   it("omits WhatsApp link when whatsapp_number is null", () => {
     render(<EmptyState companyContacts={{ ...contacts, whatsapp_number: null }} />);
     expect(screen.queryByRole("link", { name: /whatsapp/i })).toBeNull();
+  });
+});
+
+describe("EmptyState — AC5 noindex", () => {
+  it("generateMetadata returns noindex robots when no trainers", async () => {
+    const metadata = await generateMetadata();
+    expect(metadata.robots).toEqual({ index: false, follow: false });
   });
 });
