@@ -1,44 +1,22 @@
----
-id: S-097
-title: Admin bank transfers queue
-status: ready
-owner: frontend
-risk: normal
-branch: feature/S-097-admin-bank-transfers
-pr: ~
-depends_on: [S-045, S-084]
-reqs: [REQ-154b]
----
 
-## Goal
+## Blockers
 
-Build the admin bank transfers queue at `/admin/bank-transfers` and the detail page `/admin/bank-transfers/[id]` where a staff member can view an uploaded slip, approve or reject (with a required reason), and see the order amount and customer. The second-approval rule for LKR 25,000+ (M6/M7) is implemented if those decisions have been made.
+### Blocker 1: BankQueueItem type missing firstApprovedBy field
+**Status:** Requires backend task  
+AC6 requires the UI to show "who gave the first approval", but `types/bank-slip.ts` `BankQueueItem` type (delivered by S-084) has no `firstApprovedBy` or `firstApprovedByName` field. The story consumes existing types only; this field must be added by the backend role in a separate task or S-084 amendment before AC6 can be implemented.
 
-## Requirements covered
+### Blocker 2: AC4 missing step-up MFA code collection
+**Status:** AC requires clarification  
+S-084 defines `approveBankOrder(orderId, slipId, code)` and `rejectBankOrder(orderId, slipId, reason, code)` where `code` is a step-up authenticator code (S-038 helpers). AC4 makes no mention of collecting this code from the staff member. The UI must present a step-up prompt and pass the code, or the server call will fail with `mfa_required`. AC4 must be updated to include the step-up UX.
 
-- REQ-154b: admin reviews the uploaded slip and approves or rejects the bank transfer order
+### Blocker 3: M6/M7 second-approval rule still PROPOSED in design doc
+**Status:** Requires owner confirmation in writing  
+The story asserts "M6/M7 is confirmed and must be implemented", but `docs/superpowers/specs/2026-10-11-ceylonsafety-commerce-design.md` section 483 still lists "PROPOSED, pending owner". Per CLAUDE.md "never guess" rule, formal confirmation must be recorded in the design doc or a new decision document before AC6 (second-approval badge and second-approver enforcement) is coded.
 
-## Acceptance criteria
-
-- [ ] AC1: `/admin/bank-transfers` requires `bank_transfers.review` permission; shows a `DataTable` of pending (and recently actioned) orders: order number, customer name, amount (LKR), uploaded date, current status
-- [ ] AC2: Default view is filtered to `pending_verification` orders with an uploaded slip; tab or filter to show all statuses
-- [ ] AC3: `/admin/bank-transfers/[id]` shows: `SlipViewer` (fetches a short-lived signed link to display the image), order amount, order number (to check against the slip reference), customer name
-- [ ] AC4: `ApprovalActions` on the detail page: "Approve" button calls `approveBankOrder` server action; "Reject" button requires a text reason (non-empty) and calls `rejectBankOrder`
-- [ ] AC5: Self-approval is refused by the server (`not_allowed`); the UI greys out the Approve button with a tooltip "You cannot approve your own order" if the staff member is the order owner
-- [ ] AC6: For orders above LKR 25,000 (if M6/M7 PROPOSED rules are active): a "First approval" badge shows after the first approval; a different staff member must give the second approval; the UI shows who gave the first approval
-- [ ] AC7: After approve or reject, the page navigates back to the queue list and shows a success toast
-- [ ] AC8: Staff without `bank_transfers.review` → 403 redirect to `/admin`
-
-## Edge cases
-
-- [ ] EC1: Slip signed link expired when the admin opens the detail page → `SlipViewer` shows a "Reload to view slip" button; no broken `<img>` tag
-- [ ] EC2: Admin approves an already-approved order → server returns `not_allowed`; show an inline error "This order is already paid"
-- [ ] EC3: Reject without a reason text → form validation prevents submission
-
-## Contract
-
-Types added or changed in `types/` by this story (for contract-checker agent):
-- Consumes `BankTransferQueueItem`, `BankTransferDetail` from `types/bank-slip.ts` (S-084)
+**Next steps:**
+1. Backend owner: add `firstApprovedBy` (name or ID) field to `BankQueueItem` in types/bank-slip.ts, or create a follow-up story.
+2. Story owner: update AC4 to include "collect step-up MFA code via step-up prompt before calling server action".
+3. Product owner: confirm M6/M7 (second-approval above LKR 25,000 and no self-approval) in writing and update the design doc to reflect CONFIRMED.
 
 ## Out of scope
 
@@ -47,7 +25,6 @@ Types added or changed in `types/` by this story (for contract-checker agent):
 
 ## Assumptions accepted
 
-- Second-approval rule (M6/M7) is PROPOSED; implement the guard if the decisions are confirmed before this story is coded; otherwise leave a TODO comment and the guard will be added in a follow-up
 - Slip display uses a signed link fetched from the server (never a public URL)
 
 ## Test plan
