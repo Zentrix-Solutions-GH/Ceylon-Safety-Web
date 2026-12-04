@@ -225,7 +225,7 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
                 disabled={page <= 1}
                 className="rounded border px-3 py-1 text-sm disabled:opacity-40"
               >
-                Previous
+                {t("admin.download_requests.pagination.previous")}
               </button>
               {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
                 <button
@@ -247,7 +247,7 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
                 disabled={page >= totalPages}
                 className="rounded border px-3 py-1 text-sm disabled:opacity-40"
               >
-                Next
+                {t("admin.download_requests.pagination.next")}
               </button>
             </nav>
           )}

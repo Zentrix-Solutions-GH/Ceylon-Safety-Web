@@ -71,13 +71,19 @@ describe("DownloadRequestsClient", () => {
     DownloadRequestsClient = mod.default;
   });
 
-  it("renders table with request rows", () => {
-    const items = [makeItem()];
+  it("renders table with request rows (AC1)", () => {
+    const items = [makeItem({ lastDownloadAt: "2026-02-15T08:00:00Z" })];
     render(
       <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
     );
     expect(screen.getByText("John Buyer")).toBeInTheDocument();
     expect(screen.getByText("Safety Checklist")).toBeInTheDocument();
+    // language column
+    expect(screen.getByText("en")).toBeInTheDocument();
+    // requestedAt — formatted as "Jan 1, 2026" in en-LK locale
+    expect(screen.getByText(/jan.*2026/i)).toBeInTheDocument();
+    // lastDownloadAt — formatted date present (not the em-dash placeholder)
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
   it("Approve success → row updated with success status", async () => {
@@ -137,7 +143,7 @@ describe("DownloadRequestsClient", () => {
     expect(rejectBtn).toBeDisabled();
   });
 
-  it("Already-actioned request → inline error shown", async () => {
+  it("EC1: already_done → inline error shown", async () => {
     mockApprove.mockResolvedValue({ ok: false, code: "validation_failed", reason: "already_done" });
     const items = [makeItem()];
     render(
@@ -157,6 +163,29 @@ describe("DownloadRequestsClient", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/already been reviewed/i)).toBeInTheDocument();
+    });
+  });
+  it("EC1: not_allowed concurrent race → self-review error shown", async () => {
+    // Simulates: another admin approved the request at the same instant, server returns not_allowed
+    mockApprove.mockResolvedValue({ ok: false, code: "not_allowed" });
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    // Click Approve → opens approving mode
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+
+    // Wait for note textarea
+    await screen.findByPlaceholderText(/optional note/i);
+
+    // Click confirm
+    const confirmBtns = screen.getAllByRole("button", { name: /^Approve$/i });
+    await user.click(confirmBtns[confirmBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/cannot review your own request/i)).toBeInTheDocument();
     });
   });
 });

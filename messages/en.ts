@@ -498,7 +498,7 @@ const en = {
   "admin.download_requests.page_title": "Download Requests",
   "admin.download_requests.heading": "Download Requests",
   "admin.download_requests.empty_open": "No open download requests",
-  "admin.download_requests.empty_closed": "No closed download requests",
+  "admin.download_requests.empty_closed": "Request history is not available yet.",
   "admin.download_requests.filter.open": "Open requests",
   "admin.download_requests.filter.closed": "History",
   "admin.download_requests.col.customer": "Customer",
@@ -520,6 +520,9 @@ const en = {
   "admin.download_requests.approve_note_placeholder": "Optional note for buyer",
   "admin.download_requests.no_last_download": "—",
   "admin.download_requests.confirm_reject": "Confirm reject",
+  "admin.download_requests.cancel": "Cancel",
+  "admin.download_requests.pagination.previous": "Previous",
+  "admin.download_requests.pagination.next": "Next",
 
   // S-103: Admin orders list
   "admin.orders.page_title": "Orders",

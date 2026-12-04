@@ -118,7 +118,7 @@ export default function ApprovalActions({
               disabled={busy}
               onClick={() => { setMode("idle"); setApproveNote(""); }}
             >
-              Cancel
+              {t("admin.download_requests.cancel")}
             </Button>
           </div>
         </div>
@@ -156,7 +156,7 @@ export default function ApprovalActions({
               disabled={busy}
               onClick={() => { setMode("idle"); setRejectNote(""); }}
             >
-              Cancel
+              {t("admin.download_requests.cancel")}
             </Button>
           </div>
         </div>
