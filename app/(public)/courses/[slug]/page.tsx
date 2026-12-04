@@ -17,7 +17,7 @@ export const revalidate = 60;
 
 /** Slug must be 1-120 chars, lowercase alphanumeric + hyphens only. */
 function isValidSlug(slug: string): boolean {
-  return /^[a-z0-9-]{1,120}$/.test(slug);
+  return /^[a-zA-Z0-9-]{1,120}$/.test(slug);
 }
 
 function formatPrice(course: PublicCourse): string {
