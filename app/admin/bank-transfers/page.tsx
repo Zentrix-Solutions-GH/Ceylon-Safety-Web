@@ -1,7 +1,7 @@
 ﻿// S-097: Admin bank transfers queue — AC1, AC2, AC8
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getBankTransferQueue } from "@/lib/admin/actions";
+import { getBankTransferQueue } from "@/lib/admin/actions/bank-transfers";
 import { t } from "@/messages/en";
 import BankTransfersListClient from "./BankTransfersListClient";
 

@@ -13,13 +13,13 @@ vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; chil
 // Mock messages/en
 vi.mock("@/messages/en", () => ({ t: (k: string) => k, errorMessage: (k: string) => k }));
 // Mock admin actions
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/bank-transfers", () => ({
   getBankTransferQueue: vi.fn(),
 }));
 
 import BankTransfersListClient from "@/app/admin/bank-transfers/BankTransfersListClient";
 import AdminBankTransfersPage from "@/app/admin/bank-transfers/page";
-import { getBankTransferQueue } from "@/lib/admin/actions";
+import { getBankTransferQueue } from "@/lib/admin/actions/bank-transfers";
 import type { BankQueueItem } from "@/types/bank-slip";
 
 const makeItem = (overrides: Partial<BankQueueItem> = {}): BankQueueItem => ({

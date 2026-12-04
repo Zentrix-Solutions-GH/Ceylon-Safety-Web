@@ -1,7 +1,7 @@
 ﻿// S-097: Admin bank transfer detail — AC3–AC8
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getBankTransferDetail } from "@/lib/admin/actions";
+import { getBankTransferDetail } from "@/lib/admin/actions/bank-transfers";
 import { t } from "@/messages/en";
 import BankTransferDetailClient from "./BankTransferDetailClient";
 
