@@ -3,11 +3,16 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: vi.fn(() => ({ push: vi.fn() })) }));
+const mockPush = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({ push: mockPush })),
+  notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
+}));
 vi.mock("@/messages/en", () => ({ t: (k: string) => k, errorMessage: (k: string) => k }));
 vi.mock("@/lib/admin/actions/bank-transfers", () => ({
   approveBankOrder: vi.fn(),
   rejectBankOrder: vi.fn(),
+  getBankTransferDetail: vi.fn(),
 }));
 
 // Mock fetch for SlipViewer
@@ -15,7 +20,8 @@ const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
 import BankTransferDetailClient from "@/app/admin/bank-transfers/[id]/BankTransferDetailClient";
-import { approveBankOrder, rejectBankOrder } from "@/lib/admin/actions/bank-transfers";
+import AdminBankTransferDetailPage from "@/app/admin/bank-transfers/[id]/page";
+import { approveBankOrder, rejectBankOrder, getBankTransferDetail } from "@/lib/admin/actions/bank-transfers";
 import type { BankTransferDetail } from "@/types/bank-slip";
 
 const mockDetail: BankTransferDetail = {
@@ -38,7 +44,7 @@ function setupSlipFetchFail() {
 }
 
 describe("BankTransferDetailClient", () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); mockPush.mockReset(); });
 
   it("renders order info", async () => {
     setupSlipFetchSuccess();
@@ -75,7 +81,6 @@ describe("BankTransferDetailClient", () => {
     render(<BankTransferDetailClient detail={mockDetail} />);
     await user.click(screen.getByRole("button", { name: "admin.bank_transfers.detail.reject" }));
     const submitBtn = screen.getByRole("button", { name: "admin.bank_transfers.detail.reject", hidden: false });
-    // The submit button should be disabled when reason is empty
     expect(submitBtn).toBeDisabled();
   });
 
@@ -115,5 +120,29 @@ describe("BankTransferDetailClient", () => {
     const detail = { ...mockDetail, awaitingSecondApproval: true };
     render(<BankTransferDetailClient detail={detail} />);
     expect(screen.getByText("admin.bank_transfers.detail.second_approval_badge")).toBeInTheDocument();
+  });
+
+  it("AC7: shows success toast and navigates to queue after approve", async () => {
+    setupSlipFetchSuccess();
+    vi.mocked(approveBankOrder).mockResolvedValue({ ok: true, data: { outcome: "first_approved" } });
+    const user = userEvent.setup();
+    render(<BankTransferDetailClient detail={mockDetail} />);
+    await user.click(screen.getByRole("button", { name: "admin.bank_transfers.detail.approve" }));
+    await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/admin/bank-transfers"), { timeout: 3000 });
+  });
+});
+
+describe("AdminBankTransferDetailPage permission gate (AC8)", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it("calls notFound() when getBankTransferDetail returns not_allowed", async () => {
+    vi.mocked(getBankTransferDetail).mockResolvedValue({ ok: false, code: "not_allowed" } as never);
+    await expect(AdminBankTransferDetailPage({ params: Promise.resolve({ id: "ord-1" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("calls notFound() when getBankTransferDetail returns not_found", async () => {
+    vi.mocked(getBankTransferDetail).mockResolvedValue({ ok: false, code: "not_found" } as never);
+    await expect(AdminBankTransferDetailPage({ params: Promise.resolve({ id: "ord-1" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

@@ -38,7 +38,7 @@ function SlipViewer({ slipId }: { slipId: string }) {
   return (
     <div className="border rounded overflow-hidden max-w-lg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="Bank transfer slip" className="w-full object-contain max-h-[500px]" />
+      <img src={url} alt={t("admin.bank_transfers.detail.slip_alt")} className="w-full object-contain max-h-[500px]" />
     </div>
   );
 }
@@ -184,7 +184,7 @@ export default function BankTransferDetailClient({ detail }: { detail: BankTrans
       {/* Order info */}
       <div className="grid grid-cols-2 gap-4 rounded border p-4 text-sm">
         <div><span className="font-medium">{t("admin.bank_transfers.detail.order_number")}:</span> {detail.orderNumber}</div>
-        <div><span className="font-medium">{t("admin.bank_transfers.detail.amount")}:</span> LKR {(detail.amountCents / 100).toLocaleString("en-LK")}</div>
+        <div><span className="font-medium">{t("admin.bank_transfers.detail.amount")}:</span> {t("admin.bank_transfers.amount_lkr").replace("{amount}", (detail.amountCents / 100).toLocaleString("en-LK"))}</div>
         <div><span className="font-medium">{t("admin.bank_transfers.detail.customer")}:</span> {detail.buyerName}</div>
         {detail.awaitingSecondApproval && (
           <div><span className="rounded bg-amber-100 text-amber-800 text-xs px-2 py-0.5">{t("admin.bank_transfers.detail.second_approval_badge")}</span></div>

@@ -7,7 +7,7 @@ import type { BankQueueItem } from "@/types/bank-slip";
 
 // format cents to LKR
 function formatLkr(cents: number) {
-  return `LKR ${(cents / 100).toLocaleString("en-LK")}`;
+  return t("admin.bank_transfers.amount_lkr").replace("{amount}", (cents / 100).toLocaleString("en-LK"));
 }
 function formatDate(iso: string) {
   try {
