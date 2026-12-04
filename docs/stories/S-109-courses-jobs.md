@@ -1,7 +1,7 @@
 ---
 id: S-109
 title: Courses grid, course pages, Jobs placeholder
-status: blocked
+status: ready
 owner: frontend
 risk: normal
 branch: feature/S-109-courses-jobs
@@ -10,12 +10,13 @@ depends_on: [S-018, S-027]
 reqs: [REQ-018, REQ-018b, REQ-061b, REQ-062b, REQ-064b, REQ-065b, REQ-066b]
 ---
 
-## Blocked
+## Unblocked
 
-- **Q25 (marked BLOCKS)**: what "not in V1" meant for admin course cards. REQ-066b is ASSUMED, not confirmed. Release 1 shows seeded cards, but whether course cards exist in v1 at all follows this answer.
-- **Q26**: whether the price still shows on a "coming soon" card (REQ-062b open detail) and how: "LKR 12,500", "Free" or "Price on request".
-- Not blocking, but needed before launch: Q27 (how many cards at launch).
-- Unblock: the client (or the owner, for the design default) answers Q25 and Q26 in writing; the status moves to `ready`.
+**Q25 (answered):** Release 1 shows course cards. Use an `.env` variable to control visibility:
+- **Production:** Cards render with "Coming soon" label (blocked from purchase)
+- **Development:** Cards render fully (for testing)
+
+**Q26 (answered):** Admin-entered price is displayed on the card, but the whole card is blocked/disabled with the "Coming soon" label to prevent purchase.
 
 ## Goal
 
