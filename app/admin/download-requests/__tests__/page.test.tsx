@@ -165,8 +165,9 @@ describe("DownloadRequestsClient", () => {
       expect(screen.getByText(/already been reviewed/i)).toBeInTheDocument();
     });
   });
-  it("EC1: not_allowed concurrent race → self-review error shown", async () => {
-    // Simulates: another admin approved the request at the same instant, server returns not_allowed
+  it("EC1: not_allowed from server → self-review error message shown", async () => {
+    // `not_allowed` = self-review enforcement on the server side.
+    // Concurrent-race (another admin already acted) returns validation_failed/already_done (covered above).
     mockApprove.mockResolvedValue({ ok: false, code: "not_allowed" });
     const items = [makeItem()];
     render(
@@ -187,6 +188,22 @@ describe("DownloadRequestsClient", () => {
     await waitFor(() => {
       expect(screen.getByText(/cannot review your own request/i)).toBeInTheDocument();
     });
+  });
+
+  it("EC3: pagination renders correctly with more than PAGE_SIZE items", () => {
+    // 25 items > PAGE_SIZE (20) — first page shows 20, pagination controls appear
+    const items = Array.from({ length: 25 }, (_, i) =>
+      makeItem({ requestId: `req-${String(i).padStart(3, "0")}`, buyerName: `Buyer ${i}` })
+    );
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    // Only first 20 items rendered on page 1
+    expect(screen.getByText("Buyer 0")).toBeInTheDocument();
+    expect(screen.getByText("Buyer 19")).toBeInTheDocument();
+    expect(screen.queryByText("Buyer 20")).not.toBeInTheDocument();
+    // Pagination controls present
+    expect(screen.getByRole("navigation", { name: /pagination/i })).toBeInTheDocument();
   });
 });
 
