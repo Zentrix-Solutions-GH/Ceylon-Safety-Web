@@ -81,15 +81,48 @@ Visitors can browse information cards for courses that are "coming soon", open a
 
 ## Test plan
 
+### Backend tests (`app/api/__tests__/courses.test.ts`):
+| Test | Coverage |
+|---|---|
+| `GET /api/courses` returns published, non-deleted, locale='en' courses, ordered by created_at DESC | AC1 |
+| `GET /api/courses` with pagination (if implemented): respects limit/offset, returns cursor | AC1 |
+| `GET /api/courses` empty result when no courses published | AC4 |
+| `GET /api/courses/[slug]` returns single published course with category_name joined | AC2 |
+| `GET /api/courses/[slug]` returns is_coming_soon field | AC1 |
+| `GET /api/courses/[slug]` returns pricing_type (free/paid/enquire) and price_cents (if paid) | AC1, EC2 |
+| `GET /api/courses/[slug]` 404 when course is draft, deleted, or not found | AC3 |
+| `GET /api/courses/[slug]` 308 or 301 redirect when slug_redirects entry exists for old slug | AC3, EC3 |
+| `GET /api/courses/[slug]` rejects invalid slug (length > 120, non-alphanumeric) with validation error | AC3 |
+| Response includes Cache-Control header (max-age=60, stale-while-revalidate=300) | AC6 |
+
+### Frontend component tests:
 | Test | Type | File |
 |---|---|---|
-| AC1 card fields, omitted optional fields, price variants | component | `__tests__/courses/course-card.test.tsx` |
-| AC2 course page content, no buy button, no promo video | component | `__tests__/courses/course-page.test.tsx` |
-| AC3 404 and permanent redirect | unit | `__tests__/courses/not-found.test.ts` |
-| AC4 empty state | component | `__tests__/courses/courses-page.test.tsx` |
-| AC5 Jobs text, three "Sample" cards, not clickable, `noindex` | component | `__tests__/jobs/jobs-page.test.tsx` |
-| AC6 no script tag, no session read | component | `__tests__/courses/courses-page.test.tsx` |
-| AC8 messages map and axe | component | `__tests__/courses/a11y.test.tsx` |
+| CourseCard renders all fields: thumbnail, title, level (if set), lessons (if set), duration (if set) | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard with pricing_type='paid': renders "LKR X,XXX" format | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard with pricing_type='free': renders "Free" label | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard with pricing_type='enquire': renders "Price on request" label | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard always renders "Coming soon" label (regardless of pricing_type) | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard omits optional fields when null: level, lessons, duration | component | `__tests__/courses/course-card.test.tsx` |
+| CourseCard renders link to `/courses/[slug]` | component | `__tests__/courses/course-card.test.tsx` |
+| `/courses` page renders grid layout (3 columns desktop, 1 mobile) with CourseCard list | component | `__tests__/courses/courses-page.test.tsx` |
+| `/courses` empty state: renders "Courses are coming soon." + link to /articles when no courses | component | `__tests__/courses/courses-page.test.tsx` |
+| `/courses` has metadata with title, description, robots.index = true | component | `__tests__/courses/courses-page.test.tsx` |
+| `/courses/[slug]` renders course detail: thumbnail, title, category, description (plain text), level, lessons, duration, price (EC2 logic), is_coming_soon label | component | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` renders "This course is not open yet..." message (AC2) | component | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` renders link "Ask a coach about training" to /contact-coach | component | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` does NOT render buy button, "notify me", promo video | component | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` with invalid slug: validation error or 400 (not 500) | component | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` with old slug (redirect in slug_redirects): Next.js follows 301/308 redirect to new slug | component/e2e | `__tests__/courses/course-page.test.tsx` |
+| `/courses/[slug]` with draft/deleted/non-existent course: renders 404 page | component | `__tests__/courses/course-page.test.tsx` |
+| `/jobs` renders fixed title "Coming soon" and subtitle | component | `__tests__/jobs/jobs-page.test.tsx` |
+| `/jobs` renders 3 non-clickable sample cards, each labeled "Sample" | component | `__tests__/jobs/jobs-page.test.tsx` |
+| `/jobs` has metadata with robots.index = false (noindex) | component | `__tests__/jobs/jobs-page.test.tsx` |
+| `/jobs` has NO form, Apply button, search | component | `__tests__/jobs/jobs-page.test.tsx` |
+| All routes: app/(public) means scripts/check-public-pages.ts verifies no session reads (AC6) | check.sh | (covered by CI) |
+| All routes: axe-core finds zero critical/serious a11y issues | component | `__tests__/courses/a11y.test.tsx` |
+| All routes: responsive at 360px, no overflow-x | component | `__tests__/courses/responsive.test.tsx` |
+| All UI strings come from messages/en.ts via t("key") | coverage check | (verify in code review) |
 
 ## Plan
 
@@ -98,21 +131,109 @@ Visitors can browse information cards for courses that are "coming soon", open a
 Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages design sections 3.2, 3.3, 7 and 22 and requirements sections 3 and 6; `grep -ril "courses" docs/` matches 14 spec files and `grep -ril "jobs page" docs/` matches 5. This story implements the Release 1 part and does not supersede anything. `/story-run` must repeat the grep and update this line.
 
 ### Backend work (new):
-- Define `types/course.ts` with `Course` type (id, slug, title, description, level, lesson_count, duration_minutes, price, thumbnail_url, is_published, deleted_at, created_at)
-- Implement `GET /api/courses` server action: list published, non-deleted courses, ordered by created_at DESC
-- Implement `GET /api/courses/[slug]` server action: get single course + redirect lookup (if slug changed, return redirect)
-- Handle 404 for draft/deleted/non-existent courses
-- RLS: courses visible to all (no auth required)
+
+**Types (types/course.ts):**
+- `Course` type must include:
+  - `id` (uuid)
+  - `locale` (string, 'en')
+  - `translation_group_id` (uuid)
+  - `slug` (string, max 120 chars, alphanumeric + hyphens)
+  - `title`, `description` (string)
+  - `level` (enum: 'Beginner' | 'Intermediate' | 'Advanced', nullable)
+  - `lesson_count` (int, nullable, never 0)
+  - `duration_minutes` (int, nullable)
+  - `pricing_type` (enum: 'free' | 'paid' | 'enquire')
+  - `price_cents` (int, only set when pricing_type = 'paid')
+  - `category_name` (string, from categories.name join)
+  - `thumbnail_key` (string, R2 key; frontend resolves via `/api/signed-url?key=...` or uses known bucket pattern)
+  - `is_coming_soon` (boolean, from schema `is_coming_soon` column)
+  - `is_published` (boolean)
+  - `created_at`, `updated_at` (timestamp)
+  - `deleted_at` (timestamp, nullable)
+
+**GET /api/courses (list):**
+- Filter: `status = 'published'` AND `deleted_at IS NULL` AND `locale = 'en'`
+- Order: `created_at DESC`
+- **Pagination**: cursor-based or limit/offset (e.g., default limit 50, max 100) — required for 10k-row scale
+- **Index needed**: verify `(status, deleted_at, locale, created_at DESC)` exists or add it
+- Response: array of Course objects
+- Caching: `Cache-Control: public, max-age=60, stale-while-revalidate=300`
+- RLS: visible to all (public, no auth)
+
+**GET /api/courses/[slug] (detail + redirect):**
+- **Slug validation**: reject if length > 120 or contains non-alphanumeric/hyphen chars (use schema validation)
+- Look up course in `courses` table: `locale = 'en'` AND `slug = $1` AND `status = 'published'` AND `deleted_at IS NULL`
+- If found: return Course object with category_name joined from categories table
+- If not found: check `slug_redirects` table for `old_slug = $1` → redirect to new slug with **HTTP 308 (or 301)** status code
+- If redirect target also not found: return 404
+- **Never return draft or deleted courses** (return 404 instead)
+- Caching: `Cache-Control: public, max-age=60, stale-while-revalidate=300`
+- RLS: visible to all
 
 ### Frontend work:
-- `/courses` page: grid of published courses (3 columns on desktop, 1 on mobile), each with card showing thumbnail, title, level (if set), lessons (if set), duration (if set), price (if set), "Coming soon" label, links to `/courses/[slug]`
-- `/courses/[slug]` page: course detail + category + description + "not open yet" message + link to contact coach
-- `/jobs` page: "Coming soon" placeholder with 3 sample cards (not clickable)
-- Messages in `messages/en.ts` for all fixed text
-- No ads, no session reads, caching 60s
-- WhatsApp button allowed on `/courses`
 
-<!-- Rest filled in by /story-run at Step 3. Do not edit manually. -->
+**Environment variable (dev/prod visibility):**
+- Add `NEXT_PUBLIC_COURSES_VISIBLE` to `lib/config.ts` (required, default: false)
+- Production (default): pages render with all course cards but each card styled/disabled with "Coming soon" label (AC1, AC2, AC5 requirements still met, no purchase path)
+- Development (set env var true): full course cards render including all details, no visual "Coming soon" label
+- Usage: apply this check at page level, not card level (whole grid visibility toggle)
+
+**All routes in `(public)` route group** to inherit `no session read` enforcement:
+- Confirm `/courses` and `/courses/[slug]` are under `app/(public)/`
+- `/jobs` is under `app/(public)/`
+- Existing `scripts/check-public-pages.ts` will verify no session reads; no additional test needed for AC6
+
+**Component: CourseCard**
+- Input: `Course` object from backend
+- Render thumbnail (use `thumbnail_key` via signed URL or known R2 pattern), title, level (if set), lessons (if set), duration (if set)
+- Price display per EC2:
+  - If `pricing_type = 'paid'`: show `LKR ${(price_cents / 100).toLocaleString('en-LK')}`
+  - If `pricing_type = 'free'`: show `t('course.price.free')` from messages
+  - If `pricing_type = 'enquire'`: show `t('course.price.on_request')` from messages
+- Always render "Coming soon" label (from AC1; whether card is interactive depends on NEXT_PUBLIC_COURSES_VISIBLE)
+- Link to `/courses/[slug]` (whole card clickable or link only, depending on design)
+
+**Page: /courses**
+- Fetch: `GET /api/courses` (handle pagination if implemented; for V1 assume < 50 courses)
+- Render: grid 3 columns on desktop (>768px), 1 column on mobile, each item is CourseCard component
+- Empty state (AC4): If response is empty, show `t('courses.empty.message')` = "Courses are coming soon." + link to `/articles`
+- Messages from `messages/en.ts`: page title, grid header, empty state text, all card fields
+- Metadata: `generateMetadata()` with title/description, `robots: { index: true }` (default public)
+- Caching: via backend Cache-Control header (60s, stale-while-revalidate 300s)
+- WhatsApp button: included in layout, allowed by S-108 allowlist
+
+**Page: /courses/[slug]**
+- Fetch: `GET /api/courses/[slug]` via `useEffect` (or server-side if using App Router Server Components)
+- Handle redirect: if response is 301/308, Next.js router will follow automatically
+- Handle 404: render 404 page (not-found.tsx)
+- Render: course detail card with thumbnail, title, category_name, level, lessons, duration, price (same display logic as EC2), **description as plain text with paragraphs**, `is_coming_soon` boolean from backend
+- Text (from AC2): "This course is not open yet. It will be available in a later version of the website." (from `messages/en.ts`)
+- Links: "Ask a coach about training" → `/contact-coach`, "Back to courses" → `/courses`
+- NO: buy button, "notify me", promo video, preview content
+- Messages from `messages/en.ts`
+- Metadata: title = course title, description = first 160 chars of description, `robots: { index: true }` (default)
+
+**Page: /jobs**
+- Fixed-text page, no database access
+- Text (AC5): title "Coming soon", subtitle "A place for safety jobs and job seekers is planned. This page shows how it may look."
+- Render 3 sample cards (not clickable):
+  - Each card: thumbnail placeholder, title "Sample", no interactive elements
+  - Label "Sample" on each
+- Metadata: `robots: { index: false }` (use `generateMetadata()` with `robots: { index: false }`)
+- Messages from `messages/en.ts`: title, subtitle, card labels
+- NO: form, Apply button, search, clicks
+
+**All routes:**
+- Caching: explicit `headers()` or `Cache-Control` metadata set to 60s max, cleared on content changes
+- Accessibility: axe-core zero critical/serious issues (run axe in component tests)
+- Responsive: test at 360px, no sideways scroll (overflow-x hidden or flex-wrap)
+- UI strings: ALL hardcoded text must come from `t("key")` via `messages/en.ts`
+
+### Seed data:
+- S-020 provides migration seed for `courses` table with test data
+- **Action**: Verify S-020 seed data includes all required fields (locale, pricing_type, price_cents, category_id, is_coming_soon, thumbnail_key) and is compatible with Course type defined here
+- If S-020 is incomplete, add migration in this story to seed courses with realistic test data (e.g., 3–5 courses with different pricing_type/level/optional fields)
+- Seed must be in `supabase/migrations/` and run via `supabase migration up` during local dev setup
 
 ## Progress
 
