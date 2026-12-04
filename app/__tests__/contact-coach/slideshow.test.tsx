@@ -100,3 +100,12 @@ describe("ActivitySlideshow — AC2", () => {
     expect(screen.getByAltText("Image 0")).toBeInTheDocument();
   });
 });
+
+describe("ActivitySlideshow — AC2 aria-live (screen reader announcement)", () => {
+  it("slide counter element has aria-live=polite and aria-atomic=true", () => {
+    render(<ActivitySlideshow images={makeImages(3)} />);
+    const counter = screen.getByText(/slide 1 of 3/i);
+    expect(counter).toHaveAttribute("aria-live", "polite");
+    expect(counter).toHaveAttribute("aria-atomic", "true");
+  });
+});

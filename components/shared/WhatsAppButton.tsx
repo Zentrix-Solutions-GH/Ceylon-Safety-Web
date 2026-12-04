@@ -1,10 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { t } from "@/messages/en";
 import { buildWaLink } from "@/components/contact-coach/links";
-
-const ALLOWED_PATHS = ["/", "/contact-coach", "/courses"];
 
 interface WhatsAppButtonProps {
   whatsappNumber: string | null | undefined;
@@ -12,14 +9,12 @@ interface WhatsAppButtonProps {
 
 /**
  * Floating WhatsApp button — mounted once in the public layout (AC6).
- * Bottom right, round, ≥48px, reduced opacity at rest, full on hover/focus.
+ * Shown on all public pages. Bottom right, round, ≥48px, reduced opacity at rest, full on hover/focus.
  * Not rendered when whatsappNumber is empty.
  */
 export default function WhatsAppButton({ whatsappNumber }: WhatsAppButtonProps) {
-  const pathname = usePathname();
   const link = buildWaLink(whatsappNumber ?? null);
   if (!link) return null;
-  if (!ALLOWED_PATHS.includes(pathname)) return null;
 
   return (
     <a

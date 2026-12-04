@@ -1,6 +1,7 @@
 // S-108: Public data layer for the Contact Coach page.
 // Anon client only — no authentication required.
 import "server-only";
+import { cache } from "react";
 import { createSupabaseAnonClient } from "@/lib/supabase/server";
 import { getPublicSettings } from "@/lib/settings/public";
 import type { Trainer, ActivityImage } from "@/types/trainer";
@@ -23,7 +24,7 @@ export interface ContactCoachPageData {
  * Uses the anon client — public data, no session read.
  * On DB errors, logs and returns safe empty values (never throws).
  */
-export async function getContactCoachPage(): Promise<ContactCoachPageData> {
+export const getContactCoachPage = cache(async function getContactCoachPage(): Promise<ContactCoachPageData> {
   const supabase = createSupabaseAnonClient();
 
   const [imagesResult, trainersResult, pagesResult, settings] = await Promise.all([
@@ -75,4 +76,4 @@ export async function getContactCoachPage(): Promise<ContactCoachPageData> {
   };
 
   return { images, intro, trainers, services, companyContacts };
-}
+});

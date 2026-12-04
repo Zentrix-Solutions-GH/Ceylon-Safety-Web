@@ -171,3 +171,14 @@ describe("getInitials — AC3 grapheme-aware", () => {
     expect(getInitials("")).toBe("");
   });
 });
+
+describe("getInitials — EC2 Tamil name", () => {
+  it("handles Tamil name — first grapheme cluster of each word", () => {
+    // EC2: Sinhala or Tamil names do not break
+    const result = getInitials("ரவி குமார்");
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const firstGrapheme = [...segmenter.segment("ரவி")][0].segment;
+    expect(result).toContain(firstGrapheme);
+    expect(result.length).toBeGreaterThan(0);
+  });
+});
