@@ -32,3 +32,16 @@ export interface BankQueueResult {
   pending: BankQueueItem[];
   secondApproval: BankQueueItem[];
 }
+
+// S-097: Admin bank transfer detail (consumed by admin detail page).
+export interface BankTransferDetail {
+  orderId: string;
+  orderNumber: string;
+  amountCents: number;
+  buyerName: string;
+  orderUserId: string;
+  currentUserId: string;
+  latestSlipId: string;
+  latestSlipStatus: BankSlipStatus;
+  awaitingSecondApproval: boolean;
+}
