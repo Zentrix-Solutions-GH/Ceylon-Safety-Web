@@ -1170,6 +1170,20 @@ const en = {
   "checkout.bank_pending.error.rate_limited": "Too many uploads — please try again later",
   "checkout.bank_pending.error.slip_invalid": "Invalid file — please upload a valid JPEG, PNG, or PDF",
   "checkout.bank_pending.error.upload_failed": "Upload failed — please try again",
+
+  // S-095: Download page
+  "download.page_title": "Download",
+  "download.heading": "Download your file",
+  "download.one_time_warning": "This download link works once.",
+  "download.button": "Download now",
+  "download.button_loading": "Downloading…",
+  "download.limit_reached": "You have already downloaded this file. If you need it again, go to My Purchases and use the “Request download” button.",
+  "download.error_retry": "Something went wrong. Please try again.",
+  "download.error_expired": "Your download link expired. Please click Download again.",
+  "download.button_done": "Download again",
+  "download.error_file_unavailable": "The file is temporarily unavailable. Our team has been notified. Please check My Purchases to request a new download link.",
+  "download.error_not_allowed": "This download is no longer available. Please contact support.",
+  "download.purchases_link": "Go to My Purchases",
 } as const;
 
 export type MessageKey = keyof typeof en;
