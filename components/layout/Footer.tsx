@@ -39,7 +39,7 @@ const QUICK_LINKS: { label: string; href: string }[] = [
   { label: t("nav.contact_coach"), href: "/contact-coach" },
   { label: t("footer.terms"), href: "/terms" },
   { label: t("footer.privacy"), href: "/privacy" },
-  { label: t("footer.refund_policy"), href: "/refund" },
+  { label: t("footer.refund_policy"), href: "/refund-policy" },
   { label: t("footer.disclaimer"), href: "/disclaimer" },
 ];
 

@@ -87,9 +87,32 @@ The four legal pages exist at stable addresses, show the seeded text and the dat
 
 ## Plan
 
-Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages design sections 3.4, 8 and 13 and requirements section 14; `grep -ril "legal page" docs/` matches 15 spec files. This story implements the Release 1 read-only part and does not supersede anything. `/story-run` must repeat the grep and update this line.
+Prior art: `grep -ril "legal page" docs/` confirmed this story implements first occurrence; design sources are trainer-and-public-pages sections 3.4, 8, 13 and requirements section 14. No superseding.
 
-<!-- Rest filled in by /story-run at Step 3. Do not edit manually. -->
+**Re-baseline:** `getPage(slug)` does not exist in `lib/`. Adding it to scope as a vertical slice necessity (backend lib code). `types/page.ts` also extended.
+
+### Files to create/edit
+
+**Backend (re-baseline scope):**
+- `types/page.ts` — add `PageWithRevision` interface and `NotFound` sentinel; keep existing `PageRow`
+- `lib/pages/server.ts` (new) — `getPage(slug): Promise<PageWithRevision | NotFound>` using anon client; queries `page_revisions` ordered by version desc, limit 1; joins via `pages` slug
+- `supabase/migrations/20261204000001_legal-pages-seed.sql` — insert 4 `pages` rows + 4 `page_revisions` rows with dummy text
+
+**Frontend:**
+- `components/legal/LegalPageContent.tsx` (new) — shared component: renders title, renderArticleBody(body), "Last updated {date}"
+- `app/(public)/terms/page.tsx` — full implementation: generateMetadata, revalidate=60, getPage('terms'), notFound() if not found
+- `app/(public)/privacy/page.tsx` — same pattern
+- `app/(public)/refund-policy/page.tsx` — same pattern
+- `app/(public)/disclaimer/page.tsx` — same pattern
+- `messages/en.ts` — add keys: `legal.terms.title`, `legal.terms.description`, `legal.privacy.title`, `legal.privacy.description`, `legal.refund_policy.title`, `legal.refund_policy.description`, `legal.disclaimer.title`, `legal.disclaimer.description`, `legal.last_updated`
+- `components/layout/Footer.tsx` — fix QUICK_LINKS: `/refund` → `/refund-policy`
+
+**Tests:**
+- `app/(public)/__tests__/legal/legal-page.test.tsx` — AC1 (renders newest revision + date), AC4 (no session read, no ad script)
+- `app/(public)/__tests__/legal/not-found.test.ts` — AC2 (no revision → notFound called)
+- `app/(public)/__tests__/legal/links.test.ts` — AC3 (unsafe links not rendered)
+- `app/(public)/__tests__/legal/footer-links.test.tsx` — AC6 (all 4 footer links point to correct slugs)
+- `app/(public)/__tests__/legal/a11y.test.tsx` — AC8 (axe zero issues, messages map)
 
 ## Evidence
 

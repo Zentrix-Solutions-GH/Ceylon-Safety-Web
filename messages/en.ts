@@ -869,6 +869,17 @@ const en = {
   "footer.sectors.healthcare": "Healthcare & Hospitality",
   "footer.sectors.agriculture": "Agriculture & Tea Estates",
 
+  // S-110: Legal pages
+  "legal.terms.title": "Terms of Use",
+  "legal.terms.description": "Read the terms and conditions governing use of the CeylonSafety platform.",
+  "legal.privacy.title": "Privacy Policy",
+  "legal.privacy.description": "Learn how CeylonSafety collects, uses and protects your personal information.",
+  "legal.refund_policy.title": "Refund Policy",
+  "legal.refund_policy.description": "CeylonSafety refund policy for digital document purchases.",
+  "legal.disclaimer.title": "Disclaimer",
+  "legal.disclaimer.description": "Important disclaimer regarding the use of safety information on CeylonSafety.",
+  "legal.last_updated": "Last updated",
+
   // S-072: Admin documents list + form
   "admin.documents.page_title": "Documents",
   "admin.documents.new_button": "Add document",
