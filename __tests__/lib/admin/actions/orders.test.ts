@@ -15,6 +15,12 @@ vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
 }));
 
+// ── invoices mock (prevents lib/config.ts env-var validation at collect time) ──
+vi.mock("@/lib/invoices/create", () => ({
+  regenerateInvoice: vi.fn().mockResolvedValue({ ok: true }),
+  ensureInvoice: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 // ── resend mock ───────────────────────────────────────────────────────────────
 vi.mock("@/lib/orders/resend-receipt", () => ({
   resendReceiptForOrder: vi.fn().mockResolvedValue({ ok: true }),
