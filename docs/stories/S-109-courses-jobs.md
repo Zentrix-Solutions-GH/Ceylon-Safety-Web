@@ -145,9 +145,9 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
   - `pricing_type` (enum: 'free' | 'paid' | 'enquire')
   - `price_cents` (int, only set when pricing_type = 'paid')
   - `category_name` (string, from categories.name join)
-  - `thumbnail_key` (string, R2 key; frontend resolves via `/api/signed-url?key=...` or uses known bucket pattern)
+  - `thumbnail_key` (string, R2 key; frontend resolves as `${publicConfig.mediaCdnUrl}/${thumbnail_key}`)
   - `is_coming_soon` (boolean, from schema `is_coming_soon` column)
-  - `is_published` (boolean)
+  - `status` (enum: 'draft' | 'published' | 'hidden')
   - `created_at`, `updated_at` (timestamp)
   - `deleted_at` (timestamp, nullable)
 
@@ -172,11 +172,14 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 
 ### Frontend work:
 
-**Environment variable (dev/prod visibility):**
+**Environment variable (dev/prod page visibility):**
 - Add `NEXT_PUBLIC_COURSES_VISIBLE` to `lib/config.ts` (required, default: false)
-- Production (default): pages render with all course cards but each card styled/disabled with "Coming soon" label (AC1, AC2, AC5 requirements still met, no purchase path)
-- Development (set env var true): full course cards render including all details, no visual "Coming soon" label
-- Usage: apply this check at page level, not card level (whole grid visibility toggle)
+- Controls whether `/courses` and `/courses/[slug]` routes are accessible:
+  - Production (default, false): routes return 404 or redirect to home (page hidden)
+  - Development (set env var true): routes render normally
+- **Important**: This env variable controls ROUTE VISIBILITY ONLY, not the "Coming soon" label
+- **The "Coming soon" label is ALWAYS shown on course cards** (AC1 requirement: "visible text label 'Coming soon'" unconditional)
+- **No card-level visibility toggling** — all rendered cards show the label
 
 **All routes in `(public)` route group** to inherit `no session read` enforcement:
 - Confirm `/courses` and `/courses/[slug]` are under `app/(public)/`
@@ -185,13 +188,13 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 
 **Component: CourseCard**
 - Input: `Course` object from backend
-- Render thumbnail (use `thumbnail_key` via signed URL or known R2 pattern), title, level (if set), lessons (if set), duration (if set)
-- Price display per EC2:
+- Render thumbnail using pattern: `src={`${publicConfig.mediaCdnUrl}/${thumbnail_key}`}`, title, level (if set), lessons (if set), duration (if set)
+- Price display per EC2 (pricing_type from backend):
   - If `pricing_type = 'paid'`: show `LKR ${(price_cents / 100).toLocaleString('en-LK')}`
   - If `pricing_type = 'free'`: show `t('course.price.free')` from messages
   - If `pricing_type = 'enquire'`: show `t('course.price.on_request')` from messages
-- Always render "Coming soon" label (from AC1; whether card is interactive depends on NEXT_PUBLIC_COURSES_VISIBLE)
-- Link to `/courses/[slug]` (whole card clickable or link only, depending on design)
+- **Always render "Coming soon" label** (AC1 requirement; unconditional)
+- Link to `/courses/[slug]` (whole card is a navigation link)
 
 **Page: /courses**
 - Fetch: `GET /api/courses` (handle pagination if implemented; for V1 assume < 50 courses)
@@ -203,9 +206,9 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 - WhatsApp button: included in layout, allowed by S-108 allowlist
 
 **Page: /courses/[slug]**
-- Fetch: `GET /api/courses/[slug]` via `useEffect` (or server-side if using App Router Server Components)
-- Handle redirect: if response is 301/308, Next.js router will follow automatically
-- Handle 404: render 404 page (not-found.tsx)
+- **Server Component** (async function): fetch `GET /api/courses/[slug]` at render time (required for Cache-Control max-age=60 to work)
+- Handle redirect: if fetch follows 301/308, response is the redirect target course data
+- Handle 404: render `not-found.tsx` (using `notFound()` call)
 - Render: course detail card with thumbnail, title, category_name, level, lessons, duration, price (same display logic as EC2), **description as plain text with paragraphs**, `is_coming_soon` boolean from backend
 - Text (from AC2): "This course is not open yet. It will be available in a later version of the website." (from `messages/en.ts`)
 - Links: "Ask a coach about training" → `/contact-coach`, "Back to courses" → `/courses`
