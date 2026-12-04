@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { t } from "@/messages/en";
 import type { DownloadPageData } from "@/types/entitlement";
@@ -24,6 +24,11 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
   const [state, setState] = useState<DownloadState>(
     pageData.downloadsLeft === 0 ? "limit_reached" : "idle"
   );
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   async function handleDownload() {
     setState("loading");
@@ -35,6 +40,7 @@ export default function DownloadClient({ pageData, orderItemId }: Props) {
 
       if (res.status === 401) {
         window.location.href = `/sign-in?next=${encodeURIComponent(`/download/${orderItemId}`)}`;
+        if (mountedRef.current) setState("error_retry");
         return;
       }
 

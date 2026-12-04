@@ -5,6 +5,8 @@ import { getDownloadPageData } from "@/lib/downloads/claim";
 import { t } from "@/messages/en";
 import DownloadClient from "./DownloadClient";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: t("download.page_title"),
   robots: { index: false },
