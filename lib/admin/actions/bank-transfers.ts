@@ -11,7 +11,7 @@ import { publicConfig, serverConfig } from "@/lib/config";
 import { sendQueuedEmail } from "@/lib/resend/client";
 import { renderBankRejectedEmail } from "@/lib/resend/templates/bank-rejected";
 import type { ActionResult } from "@/types/api";
-import type { BankQueueItem, BankQueueResult } from "@/types/bank-slip";
+import type { BankQueueItem, BankQueueResult, BankTransferDetail, BankSlipStatus } from "@/types/bank-slip";
 
 const PERMISSION = "bank_transfers.review";
 const SECOND_APPROVAL_THRESHOLD_CENTS = 2_500_000; // LKR 25,000
@@ -432,4 +432,48 @@ export async function reopenBankOrder(
   });
 
   return { ok: true };
+}
+
+// ─── getBankTransferDetail (S-097) ────────────────────────────────────────────
+export async function getBankTransferDetail(orderId: string): Promise<ActionResult<BankTransferDetail>> {
+  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+
+  const auth = await requireStaff(PERMISSION);
+  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  const actor = auth.user;
+
+  const sbService = await createSupabaseServiceRoleClient();
+
+  // Use service role to query the queue view (same as getBankTransferQueue).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: row, error } = await (sbService as any)
+    .from("bank_transfer_queue")
+    .select("order_id, order_number, total_cents, buyer_name, latest_slip_id, awaiting_second_approval, user_id")
+    .eq("order_id", orderId)
+    .single();
+
+  if (error || !row) return { ok: false, code: "not_found" };
+
+  // Also get the slip status.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: slip } = await (sbService as any)
+    .from("bank_transfer_slips")
+    .select("id, status")
+    .eq("id", row.latest_slip_id)
+    .single();
+
+  return {
+    ok: true,
+    data: {
+      orderId: String(row.order_id),
+      orderNumber: String(row.order_number),
+      amountCents: Number(row.total_cents),
+      buyerName: String(row.buyer_name),
+      orderUserId: String(row.user_id),
+      currentUserId: actor.id,
+      latestSlipId: String(row.latest_slip_id),
+      latestSlipStatus: (slip?.status ?? "uploaded") as BankSlipStatus,
+      awaitingSecondApproval: Boolean(row.awaiting_second_approval),
+    },
+  };
 }
