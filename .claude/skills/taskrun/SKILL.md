@@ -740,3 +740,12 @@ propose a fix — then ASK before updating.
 - 2026-12-03 (CI ownership) — Step 4 now checks whether a story needs a new/
   changed CI workflow and treats it as a re-baseline; `.github/` (CI / infra) is
   declared backend-owned in CLAUDE.md so CI changes have a clear owner.
+- 2026-12-04 (review rigor + P2 non-deferral) — S-095 (independent review round)
+  found that prior reviews missed 3 P1 findings (dynamic export, 401 fallback,
+  DOM assertions) + 4 P2 findings (mounted ref, test isolation, idiomatic
+  assertions, jsdom warnings) despite concluding "0 findings ready to merge".
+  Root cause: different review rigor levels + prior reviews focused on P0/P1 only,
+  deferring P2s to follow-ups (which never happen). **FIX:** Step 13 independent
+  review must ALWAYS check P0/P1/P2 comprehensively, never defer. Loop until
+  ZERO findings across all severity levels. For perfect app quality, all
+  identified issues (P2 included) are fixed before merge in the same cycle.
