@@ -1,12 +1,12 @@
 -- S-110: Seed legal pages (terms, privacy, refund-policy, disclaimer)
 -- Safe to re-run: ON CONFLICT DO NOTHING
 
-INSERT INTO pages (slug, locale)
+INSERT INTO pages (slug, locale, title)
 VALUES
-  ('terms',         'en'),
-  ('privacy',       'en'),
-  ('refund-policy', 'en'),
-  ('disclaimer',    'en')
+  ('terms',         'en', 'Terms of Use'),
+  ('privacy',       'en', 'Privacy Policy'),
+  ('refund-policy', 'en', 'Refund Policy'),
+  ('disclaimer',    'en', 'Disclaimer')
 ON CONFLICT (slug, locale) DO NOTHING;
 
 INSERT INTO page_revisions (page_id, title, body, published_at, version)
