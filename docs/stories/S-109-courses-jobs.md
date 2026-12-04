@@ -2,7 +2,7 @@
 id: S-109
 title: Courses grid, course pages, Jobs placeholder
 status: ready
-owner: frontend
+owner: full-stack
 risk: normal
 branch: feature/S-109-courses-jobs
 pr: ~
@@ -93,13 +93,44 @@ Visitors can browse information cards for courses that are "coming soon", open a
 
 ## Plan
 
+**RE-BASELINE (scope expanded):** Story originally scoped as frontend-only. Backend APIs (`listCourses`, `getCourse`, redirect lookup) were missing. Scope now includes full-stack: backend APIs + frontend UI.
+
 Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages design sections 3.2, 3.3, 7 and 22 and requirements sections 3 and 6; `grep -ril "courses" docs/` matches 14 spec files and `grep -ril "jobs page" docs/` matches 5. This story implements the Release 1 part and does not supersede anything. `/story-run` must repeat the grep and update this line.
+
+### Backend work (new):
+- Define `types/course.ts` with `Course` type (id, slug, title, description, level, lesson_count, duration_minutes, price, thumbnail_url, is_published, deleted_at, created_at)
+- Implement `GET /api/courses` server action: list published, non-deleted courses, ordered by created_at DESC
+- Implement `GET /api/courses/[slug]` server action: get single course + redirect lookup (if slug changed, return redirect)
+- Handle 404 for draft/deleted/non-existent courses
+- RLS: courses visible to all (no auth required)
+
+### Frontend work:
+- `/courses` page: grid of published courses (3 columns on desktop, 1 on mobile), each with card showing thumbnail, title, level (if set), lessons (if set), duration (if set), price (if set), "Coming soon" label, links to `/courses/[slug]`
+- `/courses/[slug]` page: course detail + category + description + "not open yet" message + link to contact coach
+- `/jobs` page: "Coming soon" placeholder with 3 sample cards (not clickable)
+- Messages in `messages/en.ts` for all fixed text
+- No ads, no session reads, caching 60s
+- WhatsApp button allowed on `/courses`
 
 <!-- Rest filled in by /story-run at Step 3. Do not edit manually. -->
 
+## Progress
+
+- [x] 1 preflight
+- [x] 2 initial blocker check + re-baseline decision
+- [x] 3 branch/worktree setup
+- [ ] 4 architect review of full-stack plan
+- [ ] 5 TDD red (backend + frontend)
+- [ ] 6 implement backend + frontend
+- [ ] 7 tests green
+- [ ] 8 check gate
+- [ ] 9 review rounds
+- [ ] 10 commit + open PR
+- [ ] 11 CI watch + merge
+
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
+<!-- Paste scripts/check.sh output here after Step 8 -->
 
 ```
 $ bash scripts/check.sh
