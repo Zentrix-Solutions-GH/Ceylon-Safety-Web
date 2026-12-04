@@ -76,7 +76,12 @@ $ bash scripts/check.sh
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P1** `app/(customer)/download/[orderItemId]/page.tsx` — Missing `export const dynamic = "force-dynamic"`. Page relies implicitly on `cookies()` inside `requireActiveAccount()` to opt into dynamic rendering; if that helper is refactored the auth guard could be silently skipped. Add the export explicitly. (full-review 2026-12-04)
+- **P1** `app/(customer)/download/[orderItemId]/DownloadClient.tsx:40–42` — After 401 response, `window.location.href` is assigned with no `setState` call. If the redirect is blocked, the button stays permanently disabled with no visible error. Add `setState("error_retry")` after the href assignment. (full-review 2026-12-04)
+- **P1** `__tests__/app/(customer)/download/page.test.tsx:248–265` — AC7 button re-enable uses `expect(btn).not.toHaveProperty("disabled", true)`; this is a plain property check, not a DOM attribute query. Use `expect(btn).not.toBeDisabled()` instead. (full-review 2026-12-04)
+- **P1** AC7 backend invariant — "download count NOT incremented for expired link" is enforced by `release_download` in S-085; no pgTAP test cited in this story's evidence. Backend owner to confirm or add test. (full-review 2026-12-04)
+- **P2** `messages/en.ts` — `download.limit_reached` says "use the 'Request download' button" but AC5 specifies "request a new download link." Align before S-096 ships. (full-review 2026-12-04)
+- **APPROVE WITH FOLLOW-UPS** — Overall 86/100. No P0 blockers. Three P1 code fixes needed: `dynamic` export, 401 stale-state fallback, wrong DOM assertion. (full-review 2026-12-04)
 
 ## After this merges
 
