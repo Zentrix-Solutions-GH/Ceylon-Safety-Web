@@ -49,3 +49,12 @@ describe("WhatsAppButton — AC6 (shown on all pages)", () => {
     expect(screen.getByRole("link", { name: "Chat on WhatsApp" })).toBeInTheDocument();
   });
 });
+
+describe("WhatsAppButton — EC5 cookie-bar offset", () => {
+  it("inline style includes --cookie-bar-height variable for cookie bar offset", () => {
+    const { container } = render(<WhatsAppButton whatsappNumber="+94771234567" />);
+    const link = container.querySelector("a");
+    expect(link).not.toBeNull();
+    expect(link!.style.bottom).toBe("calc(1.5rem + var(--cookie-bar-height, 0px))");
+  });
+});
