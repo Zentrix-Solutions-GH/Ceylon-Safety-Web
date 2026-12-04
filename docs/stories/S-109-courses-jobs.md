@@ -133,7 +133,9 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 ### Backend work (new):
 
 **Types (types/course.ts):**
-- `Course` type must include:
+- `CourseRow` (internal, server-only; includes moderation state):
+  - All Course fields (below) plus `status` (enum: 'draft' | 'published' | 'hidden')
+- `PublicCourse` (public API response; no moderation state):
   - `id` (uuid)
   - `locale` (string, 'en')
   - `translation_group_id` (uuid)
@@ -147,26 +149,30 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
   - `category_name` (string, from categories.name join)
   - `thumbnail_key` (string, R2 key; frontend resolves as `${publicConfig.mediaCdnUrl}/${thumbnail_key}`)
   - `is_coming_soon` (boolean, from schema `is_coming_soon` column)
-  - `status` (enum: 'draft' | 'published' | 'hidden')
   - `created_at`, `updated_at` (timestamp)
   - `deleted_at` (timestamp, nullable)
+  - **Note:** `status` and `translation_group_id` are intentionally omitted from PublicCourse
 
 **GET /api/courses (list):**
 - Filter: `status = 'published'` AND `deleted_at IS NULL` AND `locale = 'en'`
 - Order: `created_at DESC`
 - **Pagination**: cursor-based or limit/offset (e.g., default limit 50, max 100) — required for 10k-row scale
 - **Index needed**: verify `(status, deleted_at, locale, created_at DESC)` exists or add it
-- Response: array of Course objects
+- Response: array of `PublicCourse` objects (omit status field; use only internally for filtering)
 - Caching: `Cache-Control: public, max-age=60, stale-while-revalidate=300`
 - RLS: visible to all (public, no auth)
 
 **GET /api/courses/[slug] (detail + redirect):**
 - **Slug validation**: reject if length > 120 or contains non-alphanumeric/hyphen chars (use schema validation)
 - Look up course in `courses` table: `locale = 'en'` AND `slug = $1` AND `status = 'published'` AND `deleted_at IS NULL`
-- If found: return Course object with category_name joined from categories table
-- If not found: check `slug_redirects` table for `old_slug = $1` → redirect to new slug with **HTTP 308 (or 301)** status code
-- If redirect target also not found: return 404
+- If found: return `PublicCourse` object (omit status field) with category_name joined from categories table
+- If not found: check `slug_redirects` table for `old_slug = $1`
+  - If redirect exists: return structured response `{ redirect: "/courses/new-slug" }` with HTTP 200 (NOT 308)
+  - Server Component receives this and calls `redirect("/courses/new-slug", "permanent")` to set HTTP 308 on the page response
+  - This ensures browser URL bar updates and search engines receive 308 for reindexing
+- If old slug also not found in redirects: return 404
 - **Never return draft or deleted courses** (return 404 instead)
+- **Never return `status` field in response** (use only internally for filtering)
 - Caching: `Cache-Control: public, max-age=60, stale-while-revalidate=300`
 - RLS: visible to all
 
@@ -207,8 +213,11 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 
 **Page: /courses/[slug]**
 - **Server Component** (async function): fetch `GET /api/courses/[slug]` at render time (required for Cache-Control max-age=60 to work)
-- Handle redirect: if fetch follows 301/308, response is the redirect target course data
-- Handle 404: render `not-found.tsx` (using `notFound()` call)
+- Handle response:
+  - If response is `{ redirect: "/courses/new-slug" }`: call `redirect("/courses/new-slug", "permanent")` (sets HTTP 308 on page response)
+  - If response is course data: render it
+  - If 404: render `not-found.tsx` (using `notFound()` call)
+- This ensures EC3 (old slug → new slug permanent redirect with URL bar update) works correctly
 - Render: course detail card with thumbnail, title, category_name, level, lessons, duration, price (same display logic as EC2), **description as plain text with paragraphs**, `is_coming_soon` boolean from backend
 - Text (from AC2): "This course is not open yet. It will be available in a later version of the website." (from `messages/en.ts`)
 - Links: "Ask a coach about training" → `/contact-coach`, "Back to courses" → `/courses`
