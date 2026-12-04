@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { t, errorMessage } from "@/messages/en";
-import { approveBankOrder, rejectBankOrder } from "@/lib/admin/actions";
+import { approveBankOrder, rejectBankOrder } from "@/lib/admin/actions/bank-transfers";
 import type { BankTransferDetail } from "@/types/bank-slip";
 
 // ─── SlipViewer ───────────────────────────────────────────────────────────────

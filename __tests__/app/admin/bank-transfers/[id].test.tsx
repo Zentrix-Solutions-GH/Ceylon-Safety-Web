@@ -5,7 +5,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: vi.fn(() => ({ push: vi.fn() })) }));
 vi.mock("@/messages/en", () => ({ t: (k: string) => k, errorMessage: (k: string) => k }));
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/bank-transfers", () => ({
   approveBankOrder: vi.fn(),
   rejectBankOrder: vi.fn(),
 }));
@@ -15,7 +15,7 @@ const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
 import BankTransferDetailClient from "@/app/admin/bank-transfers/[id]/BankTransferDetailClient";
-import { approveBankOrder, rejectBankOrder } from "@/lib/admin/actions";
+import { approveBankOrder, rejectBankOrder } from "@/lib/admin/actions/bank-transfers";
 import type { BankTransferDetail } from "@/types/bank-slip";
 
 const mockDetail: BankTransferDetail = {
