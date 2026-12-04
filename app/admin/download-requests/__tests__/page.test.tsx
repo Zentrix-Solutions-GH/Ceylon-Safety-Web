@@ -18,7 +18,6 @@ vi.mock("next/navigation", () => ({
 const mockApprove = vi.fn();
 const mockReject = vi.fn();
 const mockGetQueue = vi.fn();
-const mockGetCurrentUser = vi.fn().mockResolvedValue({ email: "staff@test.com" });
 
 vi.mock("@/lib/admin/actions/download-requests", () => ({
   approveDownloadRequest: (...args: unknown[]) => mockApprove(...args),
