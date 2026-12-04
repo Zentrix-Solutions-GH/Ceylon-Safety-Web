@@ -65,10 +65,40 @@ describe("Terms page — AC1: renders with revision title and body", () => {
     const ui = await Page();
     render(ui as React.ReactElement);
     // Asia/Colombo is UTC+5:30, so 2026-01-15T08:00:00Z → 2026-01-15T13:30:00+05:30
-    // Expect the page to show a last-updated string containing "2026"
     const lastUpdatedEl = screen.getByText(/last updated/i);
     expect(lastUpdatedEl).toBeTruthy();
     expect(lastUpdatedEl.textContent).toMatch(/2026/);
+  });
+
+  it("displays the Colombo-local date when timestamp spans midnight UTC→Colombo (AC1)", async () => {
+    // 2026-03-10T19:00:00Z is still 10 March UTC, but in Colombo (+5:30) it is 11 March 00:30
+    mockGetPage.mockResolvedValue({
+      ...sampleRevision,
+      publishedAt: "2026-03-10T19:00:00.000Z",
+    });
+    const { default: Page } = await import("@/app/(public)/terms/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    const lastUpdatedEl = screen.getByText(/last updated/i);
+    // Should show "11 March 2026" (Colombo date), not "10 March 2026" (UTC date)
+    expect(lastUpdatedEl.textContent).toMatch(/11/);
+    expect(lastUpdatedEl.textContent).not.toMatch(/^.*\b10\b.*$/);
+  });
+});
+
+describe("Terms page — EC1: large body (200 blocks) renders without error", () => {
+  it("renders 200-block body without throwing", async () => {
+    const largeBody = {
+      type: "doc",
+      content: Array.from({ length: 200 }, (_, i) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: `Paragraph ${i + 1}` }],
+      })),
+    };
+    mockGetPage.mockResolvedValue({ ...sampleRevision, body: largeBody });
+    const { default: Page } = await import("@/app/(public)/terms/page");
+    const ui = await Page();
+    expect(() => render(ui as React.ReactElement)).not.toThrow();
   });
 });
 

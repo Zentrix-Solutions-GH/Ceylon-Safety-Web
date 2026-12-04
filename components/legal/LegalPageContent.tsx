@@ -8,12 +8,14 @@ interface Props {
 }
 
 function formatDate(isoDate: string): string {
+  const d = new Date(isoDate);
+  if (isNaN(d.getTime())) return isoDate;
   return new Intl.DateTimeFormat("en-LK", {
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "Asia/Colombo",
-  }).format(new Date(isoDate));
+  }).format(d);
 }
 
 export default function LegalPageContent({ page }: Props) {

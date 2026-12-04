@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createSupabaseAnonClient } from "@/lib/supabase/server";
+import { DEFAULT_LOCALE } from "@/lib/config";
 import type { PageWithRevision, NotFound } from "@/types/page";
 
 export const getPage = cache(async function getPage(
@@ -11,7 +12,7 @@ export const getPage = cache(async function getPage(
     .from("pages")
     .select("id, slug, page_revisions(id, title, body, published_at, version)")
     .eq("slug", slug)
-    .eq("locale", "en")
+    .eq("locale", DEFAULT_LOCALE)
     .order("version", { ascending: false, referencedTable: "page_revisions" })
     .limit(1, { referencedTable: "page_revisions" })
     .maybeSingle();

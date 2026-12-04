@@ -53,7 +53,36 @@ describe("lib/content/links — AC3: javascript: href is rejected", () => {
 
   it("checkLink rejects relative path (no scheme)", async () => {
     const { checkLink } = await import("@/lib/content/links");
-    // Relative paths have no scheme — policy requires https or http
     expect(checkLink("/terms").ok).toBe(false);
+  });
+
+  it("checkLink rejects data: protocol", async () => {
+    const { checkLink } = await import("@/lib/content/links");
+    expect(checkLink("data:text/html,<h1>x</h1>").ok).toBe(false);
+  });
+});
+
+describe("LegalPageContent — AC3: javascript: href never rendered as anchor", () => {
+  it("does not render an <a> with javascript: href when renderArticleBody receives a bad-link body", async () => {
+    // renderArticleBody is responsible for link safety; here we verify LegalPageContent
+    // passes the body through without wrapping it in an unsafe anchor itself.
+    mockRenderArticleBody.mockReturnValueOnce(
+      React.createElement("div", { "data-testid": "body" }, "safe content")
+    );
+    mockGetPage.mockResolvedValue({
+      type: "page",
+      slug: "terms",
+      title: "Terms",
+      body: sampleBody,
+      publishedAt: "2026-01-01T00:00:00.000Z",
+      revisionId: "rev-001",
+    });
+    const { default: Page } = await import("@/app/(public)/terms/page");
+    const ui = await Page();
+    const { container } = render(ui as React.ReactElement);
+    const dangerousAnchors = Array.from(container.querySelectorAll("a[href]")).filter(
+      (a) => /^javascript:/i.test(a.getAttribute("href") ?? "")
+    );
+    expect(dangerousAnchors).toHaveLength(0);
   });
 });

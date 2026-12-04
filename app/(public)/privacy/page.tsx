@@ -7,8 +7,9 @@ import LegalPageContent from "@/components/legal/LegalPageContent";
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
+  const page = await getPage("privacy");
   return {
-    title: t("legal.privacy.title"),
+    title: page.type === "page" ? page.title : t("legal.privacy.title"),
     description: t("legal.privacy.description"),
     alternates: { canonical: "/privacy" },
   };
