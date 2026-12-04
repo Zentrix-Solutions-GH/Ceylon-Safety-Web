@@ -1,10 +1,10 @@
 ---
 id: S-097
 title: Admin bank transfers queue
-status: ready
+status: in-progress
 owner: frontend
 risk: normal
-branch: feature/S-097-admin-bank-transfers
+branch: feature/S-097-s-097
 pr: ~
 depends_on: [S-045, S-084]
 reqs: [REQ-154b]
@@ -38,12 +38,13 @@ Build the admin bank transfers queue at `/admin/bank-transfers` and the detail p
 ## Contract
 
 Types added or changed in `types/` by this story (for contract-checker agent):
-- Consumes `BankTransferQueueItem`, `BankTransferDetail` from `types/bank-slip.ts` (S-084)
+- Adds `BankTransferDetail` to `types/bank-slip.ts`
 
 ## Out of scope
 
 - Editing order amounts (admin cannot change amounts)
 - Refund recording
+- First-approver name display for second-approval flow (M6/M7 PROPOSED — TODO comment left in code)
 
 ## Assumptions accepted
 
@@ -63,6 +64,27 @@ Types added or changed in `types/` by this story (for contract-checker agent):
 ## Plan
 
 Prior art: S-084 (bank approval backend, `approveBankOrder`, `rejectBankOrder`); commerce design section 10 (bank transfer queue spec); S-045 (admin shell, DataTable). Detail page at `app/admin/bank-transfers/[id]/page.tsx`.
+
+Re-baseline: `getBankTransferDetail` server action added to `lib/admin/actions/bank-transfers.ts` (backend file) since `BankTransferDetail` type was not delivered by S-084 and the frontend detail page requires it. `BankTransferDetail` type also added to `types/bank-slip.ts`.
+
+AC6 (M6/M7 second approval): M6/M7 is still PROPOSED per design doc. Implemented as: `awaitingSecondApproval` badge only. First-approver display deferred per "Assumptions accepted" with TODO comment.
+
+## Progress
+
+- [x] 1 preflight
+- [x] 2 initial blocker check
+- [x] 3 branch/worktree setup
+- [x] 4 deep gap analysis
+- [x] 5 architect plan
+- [ ] 6 TDD red
+- [ ] 7 implement
+- [ ] 8 tests green
+- [ ] 9 check gate
+- [ ] 10 review rounds (0 findings)
+- [ ] 11 commit + open PR
+- [ ] 12 conflict + CI green
+- [ ] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close
 
 ## Evidence
 
