@@ -9,7 +9,7 @@ const isDev = process.env.NODE_ENV === "development";
 
 export async function SideAdColumn({ side }: SideAdColumnProps) {
   const ads = await getAdsSettings();
-  const slot = side === "left" ? ads.slotSidebarLeft : ads.slotSidebarRight;
+  const slot = side === "left" ? ads.slotLeft : ads.slotRight;
 
   if (isDev) {
     return (
@@ -22,7 +22,7 @@ export async function SideAdColumn({ side }: SideAdColumnProps) {
     );
   }
 
-  if (!ads.enabled || !ads.clientId || !slot) {
+  if (!ads.adsEnabled || !ads.clientId || !slot) {
     return null;
   }
 

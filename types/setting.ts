@@ -64,3 +64,20 @@ export interface SaveSettingsGroupParams {
 
 // Public settings — only is_public=true rows, returned as a flat key→value map.
 export type PublicSettings = Record<string, unknown>;
+
+// S-112: Ad settings types
+export interface AdSettings {
+  adsEnabled: boolean;
+  clientId: string | null;
+  slotLeft: string | null;
+  slotRight: string | null;
+  slotInArticle: string | null;
+}
+
+export interface SaveAdSettingsInput {
+  adsEnabled?: boolean;
+  clientId?: string | null;
+  slotLeft?: string | null;
+  slotRight?: string | null;
+  slotInArticle?: string | null;
+}
