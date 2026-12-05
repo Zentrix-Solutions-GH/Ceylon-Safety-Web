@@ -1,0 +1,49 @@
+import { describe, it, expect, vi } from "vitest";
+import { noindexMetadata } from "@/components/seo/metadata";
+
+describe("noindexMetadata", () => {
+  it("AC5: noindexMetadata.robots exists", () => {
+    expect(noindexMetadata.robots).toBeDefined();
+  });
+
+  it("AC5: noindexMetadata.robots.index === false", () => {
+    expect((noindexMetadata.robots as { index: boolean; follow: boolean }).index).toBe(false);
+  });
+
+  it("AC5: noindexMetadata.robots.follow === false", () => {
+    expect((noindexMetadata.robots as { index: boolean; follow: boolean }).follow).toBe(false);
+  });
+});
+
+describe("AC5: noindexMetadata is actually applied on the listed pages", () => {
+  it("app/not-found.tsx exports noindexMetadata as its metadata", async () => {
+    const mod = await import("@/app/not-found");
+    expect(mod.metadata).toBe(noindexMetadata);
+  });
+
+  it("Jobs page generateMetadata has robots.index === false", async () => {
+    vi.resetModules();
+    const mod = await import("@/app/(public)/jobs/page");
+    const metadata = await mod.generateMetadata();
+    const robots = metadata.robots as { index: boolean } | undefined;
+    expect(robots?.index).toBe(false);
+  });
+
+  it("Contact Coach generateMetadata returns noindex when no trainers are published", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/trainers/public", () => ({
+      getContactCoachPage: vi.fn().mockResolvedValue({
+        images: [],
+        intro: null,
+        trainers: [],
+        services: null,
+        companyContacts: { phone: null, email: null, whatsapp_number: null },
+      }),
+    }));
+    const mod = await import("@/app/(public)/contact-coach/page");
+    const metadata = await mod.generateMetadata();
+    const robots = metadata.robots as { index: boolean } | undefined;
+    expect(robots?.index).toBe(false);
+    vi.doUnmock("@/lib/trainers/public");
+  });
+});

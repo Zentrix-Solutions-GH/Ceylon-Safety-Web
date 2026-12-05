@@ -1,5 +1,6 @@
 ﻿import type { Metadata } from "next";
 import { t } from "@/messages/en";
+import { buildPageTitle, buildDescription, buildCanonical, noindexMetadata } from "@/components/seo/metadata";
 import { getContactCoachPage } from "@/lib/trainers/public";
 import { renderArticleBody } from "@/lib/content/render";
 import type { ArticleBody } from "@/types/article";
@@ -14,9 +15,13 @@ export const revalidate = 60;
 export async function generateMetadata(): Promise<Metadata> {
   const data = await getContactCoachPage();
   if (data.trainers.length === 0) {
-    return { robots: { index: false, follow: false } };
+    return { ...noindexMetadata };
   }
-  return {};
+  return {
+    title: buildPageTitle(t("nav.contact_coach")),
+    description: buildDescription(t("contact_coach.meta.description")),
+    alternates: { canonical: buildCanonical("/contact-coach") },
+  };
 }
 
 export default async function ContactCoachPage() {

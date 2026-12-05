@@ -1,10 +1,17 @@
 // Root layout: html, body, fonts (S-022), skip link, toast area, cookie banner mount.
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import { Inter, Noto_Sans_Sinhala, Noto_Sans_Tamil } from "next/font/google";
 import { Toaster } from "@/components/ui/toaster";
 import CookieConsentBanner from "@/components/layout/CookieConsentBanner";
 import { t } from "@/messages/en";
 import "./globals.css";
+
+export const metadata: Metadata = {
+  openGraph: {
+    images: [{ url: "/images/og-image.png", width: 1200, height: 630 }],
+  },
+};
 
 // Latin -- preloaded; variable font covers all weights
 const inter = Inter({

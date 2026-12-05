@@ -32,10 +32,10 @@ describe("Legal pages — AC5: generateMetadata returns title, description, cano
     mockGetPage.mockResolvedValue(makeRevision("terms", "Terms of Use"));
     const { generateMetadata } = await import("@/app/(public)/terms/page");
     const meta = await generateMetadata();
-    expect(meta.title).toBe("Terms of Use");
+    expect(meta.title).toBe("Terms of Use | CeylonSafety");
     expect(typeof meta.description).toBe("string");
     expect((meta.description as string).length).toBeGreaterThan(0);
-    expect(meta.alternates?.canonical).toBe("/terms");
+    expect(meta.alternates?.canonical).toBe("https://localhost:3000/terms");
   });
 
   it("terms: falls back to static title when no revision", async () => {
@@ -44,30 +44,30 @@ describe("Legal pages — AC5: generateMetadata returns title, description, cano
     const meta = await generateMetadata();
     expect(typeof meta.title).toBe("string");
     expect((meta.title as string).length).toBeGreaterThan(0);
-    expect(meta.alternates?.canonical).toBe("/terms");
+    expect(meta.alternates?.canonical).toBe("https://localhost:3000/terms");
   });
 
   it("privacy: title from DB revision, canonical /privacy", async () => {
     mockGetPage.mockResolvedValue(makeRevision("privacy", "Privacy Policy"));
     const { generateMetadata } = await import("@/app/(public)/privacy/page");
     const meta = await generateMetadata();
-    expect(meta.title).toBe("Privacy Policy");
-    expect(meta.alternates?.canonical).toBe("/privacy");
+    expect(meta.title).toBe("Privacy Policy | CeylonSafety");
+    expect(meta.alternates?.canonical).toBe("https://localhost:3000/privacy");
   });
 
   it("refund-policy: title from DB revision, canonical /refund-policy", async () => {
     mockGetPage.mockResolvedValue(makeRevision("refund-policy", "Refund Policy"));
     const { generateMetadata } = await import("@/app/(public)/refund-policy/page");
     const meta = await generateMetadata();
-    expect(meta.title).toBe("Refund Policy");
-    expect(meta.alternates?.canonical).toBe("/refund-policy");
+    expect(meta.title).toBe("Refund Policy | CeylonSafety");
+    expect(meta.alternates?.canonical).toBe("https://localhost:3000/refund-policy");
   });
 
   it("disclaimer: title from DB revision, canonical /disclaimer", async () => {
     mockGetPage.mockResolvedValue(makeRevision("disclaimer", "Disclaimer"));
     const { generateMetadata } = await import("@/app/(public)/disclaimer/page");
     const meta = await generateMetadata();
-    expect(meta.title).toBe("Disclaimer");
-    expect(meta.alternates?.canonical).toBe("/disclaimer");
+    expect(meta.title).toBe("Disclaimer | CeylonSafety");
+    expect(meta.alternates?.canonical).toBe("https://localhost:3000/disclaimer");
   });
 });

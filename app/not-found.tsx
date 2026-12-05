@@ -1,12 +1,10 @@
 ﻿// AC8: real 404 page — noindex, links to Home/Articles/Courses/Contact Coach.
 // Next.js App Router returns HTTP 404 automatically for not-found.tsx.
-import type { Metadata } from "next";
 import Link from "next/link";
 import { t } from "@/messages/en";
+import { noindexMetadata } from "@/components/seo/metadata";
 
-export const metadata: Metadata = {
-  robots: { index: false },
-};
+export const metadata = noindexMetadata;
 
 export default function NotFoundPage() {
   return (

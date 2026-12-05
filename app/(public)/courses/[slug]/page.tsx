@@ -7,6 +7,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getPublicCourse } from "@/lib/courses/public";
 import { t } from "@/messages/en";
 import { publicConfig } from "@/lib/config.public";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/components/seo/metadata";
 import type { PublicCourse } from "@/types/course";
 
 interface PageProps {
@@ -40,14 +41,16 @@ function formatDuration(minutes: number): string {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  if (!isValidSlug(slug)) return { title: t("courses.page.title") };
+  if (!isValidSlug(slug)) return { title: buildPageTitle(t("courses.page.title")) };
   const result = await getPublicCourse(slug);
   if (!result.ok || !("course" in result.data)) {
-    return { title: t("courses.page.title") };
+    return { title: buildPageTitle(t("courses.page.title")) };
   }
+  const { course } = result.data;
   return {
-    title: result.data.course.title,
-    description: result.data.course.description.slice(0, 160),
+    title: buildPageTitle(course.title),
+    description: buildDescription(course.description),
+    alternates: { canonical: buildCanonical(`/courses/${slug}`) },
     robots: { index: true, follow: true },
   };
 }

@@ -43,6 +43,7 @@ Search engines can find the public pages and are told to skip private ones. The 
 ## Out of scope
 
 - The `X-Robots-Tag: noindex` header on admin, customer and API routes, and the CSP: set in `next.config.ts` / `middleware.ts` by the backend (S-030, S-033).
+- `app/error.tsx` and `app/global-error.tsx` do not export `noindexMetadata`: Next.js requires `error.tsx` to be a client component (`"use client"`), and client components cannot export a `metadata` object — the App Router only reads `metadata`/`generateMetadata` from server components. AC5's "error pages" is met for the design-compliant 404 route (`app/not-found.tsx`, a server component). Noindexing the client error boundary itself needs the same `X-Robots-Tag` header mechanism as the line above (S-030/S-033, backend, out of scope here).
 - Structured data (the trainer design says none in v1; the frontend design says articles only, ASSUMPTION; left to the article page story).
 - Search Console ownership and sitemap submission (S-130), `ads.txt` (S-113).
 - Open Graph cover images per article (article stories).
@@ -78,10 +79,22 @@ Prior art: written at story creation on 2026-10-25 from trainer-and-public-pages
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
-
 ```
 $ bash scripts/check.sh
+...
+Test Files  336 passed | 15 skipped (351)
+     Tests  3582 passed | 60 skipped (3642)
+✓ Vitest (unit) passed
+✓ pgTAP RLS suite passed (120 tests)
+✓ pgTAP seed suite passed (68 tests)
+✓ pgTAP dev seed suite passed (38 tests)
+✓ EC3 dev seed guard (execution) passed
+✓ Types file freshness passed
+✓ Public pages session check (AC11) passed
+✓ Dev seed guard passed
+
+check.sh: 10 passed, 0 failed
+✅ All checks passed.
 ```
 
 ## Review notes
@@ -97,3 +110,22 @@ $ bash scripts/check.sh
 - Protecting admin and private routes with `X-Robots-Tag` (backend headers).
 - Structured data, Search Console submission, `ads.txt`.
 - Entries for pages whose read functions do not exist yet.
+
+## Review notes
+
+**Round 1** (reviewer agent): 4 P1 + 3 P2 findings.
+- P1: sitemap test mock field mismatch (updatedAt vs lastmod) — fixed
+- P1: articles lastmod used published_at not updated_at — fixed (updated_at confirmed in schema)
+- P1: 404 page used inline robots object instead of shared helper — fixed
+- P1: error.tsx/global-error.tsx cannot export metadata (Next.js requires "use client" for error boundaries) — documented as scope cut in Out of scope section; covered by backend X-Robots-Tag header (S-030/S-033) already out of scope
+- P2: getActiveTrainerCount fetched all rows instead of using count — fixed
+- P2: Contact Coach lastmod stamped current time every revalidation — fixed (omitted, no stable source)
+- P2: noindex test only checked helper shape, not actual page usage — fixed (added tests importing real pages)
+
+**Round 2** (reviewer agent): 4 P2 findings, verdict APPROVE.
+- P2: buildCanonical read process.env directly, violating CLAUDE.md's "env vars flow through lib/config.ts" — fixed (switched to lib/config.public.ts's publicConfig.appUrl; this surfaced a real test bug — importing full lib/config.ts eagerly validates all server secrets, breaking tests that don't mock it)
+- P2: documents sitemap query missing future-dated guard (lte published_at) that articles had — fixed; courses left as-is, consistent with existing codebase convention (no course query filters by published_at)
+- P2: potential test fragility with vi.resetModules() — verified stable (ran twice in isolation, 13/13 both times)
+- P2: missing EC3 test (no duplicate/stale-slug entries) — added
+
+**Round 3** (reviewer agent): 0 findings. **APPROVED**, score 95/100.
