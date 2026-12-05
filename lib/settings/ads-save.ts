@@ -130,6 +130,10 @@ export async function saveAdSettings(
   if (upsertError) throw new Error(`ads settings upsert failed: ${upsertError.message}`);
 
   // 6. Audit row (AC3)
+  // Calls writeAuditRow directly (not writeSettingsAuditRow) because 'ads' is intentionally
+  // absent from the SettingGroup union to avoid breaking the exhaustiveness check in
+  // lib/settings/save.ts. Slot IDs are public strings embedded in page HTML, so the
+  // masking applied by writeSettingsAuditRow is not needed here.
   await writeAuditRow({
     action: "ads.settings_change",
     actorId,

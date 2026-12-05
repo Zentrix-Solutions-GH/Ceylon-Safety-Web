@@ -199,7 +199,21 @@ check-public-pages: OK — checked 33 file(s), no violations.
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+### Round 1 (2026-12-05)
+
+Agents: reviewer, security-reviewer, contract-checker (parallel).
+
+**contract-checker**: PASS. AdSettings, SaveAdSettingsInput, and all function signatures match the story contract exactly.
+
+**security-reviewer**: PASS. No critical findings. Auth gates correctly, input validated with Zod, no secrets in logs, RLS confirmed by pgTAP, file path hard-coded (no traversal risk). One non-blocking note: EC4 read-then-check is not atomic but is acceptable (admin-only, low-write table, getAdSettings() re-validates independently).
+
+**reviewer**: APPROVED WITH FOLLOW-UPS.
+- P1 fixed: Added explanatory comment in `lib/settings/ads-save.ts` explaining why `writeAuditRow` is called directly instead of `writeSettingsAuditRow` (intentional — 'ads' not in SettingGroup to avoid breaking exhaustiveness check).
+- P2 fixed: Added 4th pgTAP assertion to `supabase/tests/site-settings-ads.test.sql` confirming anon cannot read non-public ads rows (AC5 coverage gap); also fixed fixture schema errors (profiles.role → user_roles, dollar-quoting, service_role context for fixture UPDATE).
+- P2 (deferred): Redundant role tests in save-ad-settings.test.ts — not fixed (cosmetic, not blocking).
+- P2 (deferred): EC3 concurrent saves test — not added (assumption 23 documented in code).
+
+Round 1 ends with zero real findings remaining.
 
 ## After this merges, a user can:
 
