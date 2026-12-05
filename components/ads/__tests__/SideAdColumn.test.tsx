@@ -15,8 +15,8 @@ import { getAdsSettings } from "@/lib/settings/ads";
 
 const mockGetAdsSettings = vi.mocked(getAdsSettings);
 
-const noAds = { enabled: false, clientId: "", slotSidebarLeft: "", slotSidebarRight: "" };
-const withAds = { enabled: true, clientId: "ca-pub-1", slotSidebarLeft: "s-left", slotSidebarRight: "s-right" };
+const noAds = { adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null };
+const withAds = { adsEnabled: true, clientId: "ca-pub-1", slotLeft: "s-left", slotRight: "s-right", slotInArticle: null };
 
 // NODE_ENV is "test" in vitest — isDev is false, so the production branches run.
 describe("SideAdColumn — production branches (NODE_ENV=test)", () => {
@@ -28,21 +28,21 @@ describe("SideAdColumn — production branches (NODE_ENV=test)", () => {
   });
 
   it("returns null when clientId is missing", async () => {
-    mockGetAdsSettings.mockResolvedValue({ ...withAds, clientId: "" });
+    mockGetAdsSettings.mockResolvedValue({ ...withAds, clientId: null });
     const ui = await SideAdColumn({ side: "left" });
     const { container } = render(ui as React.ReactElement);
     expect(container.firstChild).toBeNull();
   });
 
   it("returns null when left slot is empty", async () => {
-    mockGetAdsSettings.mockResolvedValue({ ...withAds, slotSidebarLeft: "" });
+    mockGetAdsSettings.mockResolvedValue({ ...withAds, slotLeft: null });
     const ui = await SideAdColumn({ side: "left" });
     const { container } = render(ui as React.ReactElement);
     expect(container.firstChild).toBeNull();
   });
 
   it("returns null when right slot is empty", async () => {
-    mockGetAdsSettings.mockResolvedValue({ ...withAds, slotSidebarRight: "" });
+    mockGetAdsSettings.mockResolvedValue({ ...withAds, slotRight: null });
     const ui = await SideAdColumn({ side: "right" });
     const { container } = render(ui as React.ReactElement);
     expect(container.firstChild).toBeNull();
