@@ -122,8 +122,8 @@ BEGIN
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO public.user_roles (user_id, role, granted_by)
-  VALUES (v_admin_id, 'super_admin', v_admin_id)
-  ON CONFLICT (user_id, role) DO NOTHING;
+  VALUES (v_admin_id, 'admin', v_admin_id)
+  ON CONFLICT (user_id) DO NOTHING;
 
   -- Regular customer user
   INSERT INTO auth.users (
