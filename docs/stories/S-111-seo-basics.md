@@ -146,6 +146,20 @@ check.sh: 10 passed, 0 failed
 
 **Round 3** (reviewer agent): 0 findings. **APPROVED**, score 95/100.
 
+**Independent review** (Step 13, 4-agent panel — Correctness, Security, Test Quality, Code Quality):
+- Round 1: 2 P1 (missing `.order()` on paginated documents/courses queries, risking skipped/duplicated sitemap entries at scale; `noindexMetadata` used an overly-restrictive `follow:false` instead of the standard `noindex, follow` pattern) + 5 P2 (file misplaced in `components/seo/` instead of `lib/seo/`; 3 queries had copy-pasted pagination scaffolding instead of a shared helper; 3 minor polish items). All fixed.
+- Round 2 (full re-review of all 4 angles after fixes, since the fixes touched correctness/security/quality-relevant code): 0 findings across all 4 agents. All APPROVE.
+- All 3 review channels checked before approving (formal GitHub reviews, issue comments, inline PR comments) — none existed, confirming round-2 approval is final.
+- Formal review comment posted on PR #137 at commit `497e401` per `docs/review-template.md`; Review Guard re-triggered and confirmed green.
+- All CI checks green: `audit`, `db-tests`, `lint-typecheck`, `secret-scan`, `Require review on HEAD`.
+- PR marked ready for review (undrafted).
+
+**Merge:** not performed by this agent. CLAUDE.md: "The other developer reviews and merges. You never merge your own pull request." PR #137 is ready to merge — all checks green, review approved, nothing further for this agent to do.
+
+**full-review (2026-12-05):** 0 P0 / 2 P1 / 3 P2. Recommendation: APPROVE WITH FOLLOW-UPS.
+- **P1** `lib/seo/sitemap-data.ts:21` — `paginateSlugRows` swallows first-page DB error silently (returns `[]` with no log/throw); on a cold ISR miss during a Supabase outage, sitemap served empty for 1 hour. Fix: throw or console.error on first-page error. (full-review 2026-12-05)
+- **P1** `lib/seo/sitemap-data.ts:7,19` — `while(true)` BATCH=1000 loop has zero test coverage; all mocks return single-entry arrays. Fix: add test with 1001 mocked entries across two calls. (full-review 2026-12-05)
+
 ## Progress
 - [x] 1 preflight
 - [x] 2 initial blocker check

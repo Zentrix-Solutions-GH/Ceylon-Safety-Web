@@ -13,12 +13,15 @@ type PageFetcher = (from: number, to: number) => PromiseLike<{ data: SlugRow[] |
 // Every caller must order the underlying query (e.g. by updated_at) — Supabase's
 // range() has no defined row order without one, which can skip or duplicate rows
 // across page boundaries once a table exceeds BATCH rows.
+// Throws on the first DB error so Next.js ISR can serve the previous cached sitemap
+// instead of silently emitting an empty one for the full revalidation window.
 async function paginateSlugRows(fetchPage: PageFetcher): Promise<{ slug: string; lastmod: string }[]> {
   const rows: { slug: string; lastmod: string }[] = [];
   let from = 0;
   while (true) {
     const { data, error } = await fetchPage(from, from + BATCH - 1);
-    if (error || !data || data.length === 0) break;
+    if (error) throw new Error(`sitemap data fetch failed: ${String(error)}`);
+    if (!data || data.length === 0) break;
     for (const r of data) rows.push({ slug: r.slug, lastmod: r.updated_at });
     if (data.length < BATCH) break;
     from += BATCH;
