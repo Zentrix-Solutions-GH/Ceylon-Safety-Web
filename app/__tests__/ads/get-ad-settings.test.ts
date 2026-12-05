@@ -4,9 +4,17 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock next/cache so unstable_cache just runs the wrapped function directly
+// Capture the options unstable_cache is called with (at module-eval time)
+let capturedCacheOpts: { tags?: string[] } | undefined;
 vi.mock("next/cache", () => ({
-  unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+  unstable_cache: (
+    fn: (...args: unknown[]) => unknown,
+    _key: unknown,
+    opts: { tags?: string[] }
+  ) => {
+    capturedCacheOpts = opts;
+    return fn;
+  },
   revalidateTag: vi.fn(),
 }));
 
@@ -40,6 +48,13 @@ beforeEach(() => {
 });
 
 describe("getAdSettings()", () => {
+  it("AC1: caches under ADS_SETTINGS_TAG so revalidateTag() in saveAdSettings clears it", async () => {
+    const { ADS_SETTINGS_TAG } = await import("@/lib/cache/tags");
+    // unstable_cache is called at module-eval time; capturedCacheOpts holds its options
+    await import("@/lib/settings/ads"); // ensure module is loaded
+    expect(capturedCacheOpts?.tags).toContain(ADS_SETTINGS_TAG);
+  });
+
   it("AC6: returns full off-state defaults when no rows in DB", async () => {
     makeRows([]);
     const { getAdSettings } = await import("@/lib/settings/ads");
