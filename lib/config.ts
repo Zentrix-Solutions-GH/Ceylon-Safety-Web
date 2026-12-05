@@ -179,6 +179,8 @@ export function r2Config(): {
 
 // Well-known public paths used in emails (S-086).
 export const REFUND_POLICY_PATH = "/refund-policy";
+// Hardcoded literal — no env read, so safe as a module-level constant (not a fn).
+export const DEFAULT_LOCALE = "en";
 
 // File size limits for document uploads (S-070).
 export const PPTX_MAX_BYTES = 100 * 1024 * 1024; // 100 MB
