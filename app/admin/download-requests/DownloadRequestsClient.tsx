@@ -73,7 +73,9 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     if (result.ok) {
       setRow(requestId, { status: "approved" });
       setToast(t("admin.download_requests.approve_success"));
-    } else if (
+      return;
+    }
+    if (
       result.code === "validation_failed" &&
       (result as { reason?: string }).reason === "already_done"
     ) {
@@ -84,6 +86,8 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     } else {
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_generic") });
     }
+    // Throw so ApprovalActions resets its local busy/mode state for retry.
+    throw new Error("action_failed");
   }
 
   async function handleReject(requestId: string, note: string) {
@@ -91,7 +95,9 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     if (result.ok) {
       setRow(requestId, { status: "rejected" });
       setToast(t("admin.download_requests.reject_success"));
-    } else if (
+      return;
+    }
+    if (
       result.code === "validation_failed" &&
       (result as { reason?: string }).reason === "already_done"
     ) {
@@ -102,6 +108,8 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     } else {
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_generic") });
     }
+    // Throw so ApprovalActions resets its local busy/mode state for retry.
+    throw new Error("action_failed");
   }
 
   function handleFilterChange(filter: "open" | "closed") {

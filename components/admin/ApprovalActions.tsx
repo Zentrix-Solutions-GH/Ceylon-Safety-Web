@@ -31,22 +31,38 @@ export default function ApprovalActions({
 
   async function handleApprove() {
     setBusy(true);
+    let succeeded = false;
     try {
       await onApprove(requestId, approveNote.trim() || undefined);
+      succeeded = true;
+    } catch {
+      // Parent (DownloadRequestsClient) already set the error message in rowState.
     } finally {
-      // Do not reset busy/mode — parent status prop change re-renders or replaces the row,
-      // preventing double-submit during the async window.
+      if (!succeeded) {
+        setBusy(false);
+        setMode("idle");
+        setApproveNote("");
+      }
+      // On success: parent status prop ("approved") re-renders the row; no reset needed.
     }
   }
 
   async function handleReject() {
     if (!rejectNote.trim()) return;
     setBusy(true);
+    let succeeded = false;
     try {
       await onReject(requestId, rejectNote.trim());
+      succeeded = true;
+    } catch {
+      // Parent (DownloadRequestsClient) already set the error message in rowState.
     } finally {
-      // Do not reset busy/mode — parent status prop change re-renders or replaces the row,
-      // preventing double-submit during the async window.
+      if (!succeeded) {
+        setBusy(false);
+        setMode("idle");
+        setRejectNote("");
+      }
+      // On success: parent status prop ("rejected") re-renders the row; no reset needed.
     }
   }
 

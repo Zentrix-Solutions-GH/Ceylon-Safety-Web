@@ -296,6 +296,39 @@ describe("DownloadRequestsClient", () => {
     });
   });
 
+  it("P1 regression: buttons re-enabled after action error (retry possible)", async () => {
+    // On error, busy must reset so the user can retry without reloading the page.
+    mockApprove.mockResolvedValueOnce({ ok: false, code: "server_error" });
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    // Open approving mode
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+    await screen.findByPlaceholderText(/optional note/i);
+
+    // Submit → should fail
+    const confirmBtns = screen.getAllByRole("button", { name: /^Approve$/i });
+    await user.click(confirmBtns[confirmBtns.length - 1]);
+
+    // Error message shown
+    await waitFor(() => {
+      expect(screen.getByText(/something went wrong/i)).toBeInTheDocument();
+    });
+
+    // After error the component resets to idle — the Approve button in idle mode
+    // is not disabled (busy=false, isSelf=false, status is not approved/rejected).
+    // Find it by its aria-label to avoid ambiguity with the approving-mode button.
+    await waitFor(() => {
+      const approveBtns = screen.getAllByRole("button", { name: /approve/i });
+      // In idle mode there is exactly one Approve button; in approving mode there would be 2.
+      expect(approveBtns).toHaveLength(1);
+      expect(approveBtns[0]).not.toBeDisabled();
+    });
+  });
+
   it("P1#4: EC3 clicking Next on pagination renders items 20-24 on page 2", async () => {
     const items = Array.from({ length: 25 }, (_, i) =>
       makeItem({ requestId: `req-${String(i).padStart(3, "0")}`, buyerName: `Buyer ${i}` })
