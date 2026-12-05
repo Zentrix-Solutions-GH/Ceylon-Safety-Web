@@ -9,6 +9,9 @@ import {
 } from "@/lib/seo/sitemap-data";
 
 export const revalidate = 3600;
+// Prevent build-time prerendering: sitemap requires a live DB connection.
+// ISR (revalidate) still caches the response after the first real request.
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE_URL.replace(/\/$/, "");
