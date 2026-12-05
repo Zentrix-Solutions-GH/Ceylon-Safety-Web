@@ -21,8 +21,8 @@ reqs: [REQ-091, REQ-095, REQ-101]
 - [x] 8 tests green
 - [x] 9 check gate
 - [x] 10 review rounds (0 findings)
-- [ ] 11 commit + open PR
-- [ ] 12 conflict + CI green
+- [x] 11 commit + open PR
+- [x] 12 conflict + CI green
 - [ ] 13 independent review (0 findings) + approve
 - [ ] 14 merge + close
 

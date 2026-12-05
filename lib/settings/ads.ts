@@ -4,7 +4,7 @@ import { createSupabaseAnonClient } from "@/lib/supabase/server";
 import { ADS_SETTINGS_TAG } from "@/lib/cache/tags";
 import type { AdSettings } from "@/types/setting";
 
-const AD_CLIENT_RE = /^ca-pub-\d+$/;
+export const AD_CLIENT_RE = /^ca-pub-\d+$/;
 
 const FALLBACK: AdSettings = {
   adsEnabled: false,

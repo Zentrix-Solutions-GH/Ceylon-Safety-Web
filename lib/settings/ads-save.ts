@@ -7,8 +7,7 @@ import { writeAuditRow } from "@/lib/audit";
 import { revalidateTag } from "next/cache";
 import { ADS_SETTINGS_TAG } from "@/lib/cache/tags";
 import type { SaveAdSettingsInput, SaveSettingsResult } from "@/types/setting";
-
-const AD_CLIENT_RE = /^ca-pub-\d+$/;
+import { AD_CLIENT_RE } from "@/lib/settings/ads";
 const SLOT_RE = /^\d+$/;
 
 const schema = z.object({

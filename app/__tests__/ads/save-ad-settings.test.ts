@@ -5,9 +5,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
+
+const mockRevalidateTag = vi.fn();
 vi.mock("next/cache", () => ({
   unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
-  revalidateTag: vi.fn(),
+  revalidateTag: mockRevalidateTag,
 }));
 
 // --- Mock auth ---
@@ -65,12 +67,14 @@ beforeEach(() => {
 });
 
 describe("saveAdSettings()", () => {
-  it("AC2: Super Admin with valid input returns { ok: true }", async () => {
+  it("AC2: Super Admin with valid input returns { ok: true } and clears cache tag (AC3)", async () => {
     setupSuperAdmin();
     setupDbUpsertOk();
     const { saveAdSettings } = await import("@/lib/settings/ads-save");
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result).toEqual({ ok: true });
+    // AC3: successful save must clear the settings cache tag
+    expect(mockRevalidateTag).toHaveBeenCalledWith("ads-settings");
   });
 
   it("AC2: Anonymous caller returns { ok: false, code: 'not_allowed' }", async () => {
