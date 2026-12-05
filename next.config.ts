@@ -36,6 +36,12 @@ const nextConfig: NextConfig = {
         : []),
     ],
   },
+  async redirects() {
+    return [
+      // S-110: footer previously linked /refund; canonical address is /refund-policy.
+      { source: "/refund", destination: "/refund-policy", permanent: true },
+    ];
+  },
   async headers() {
     const headerName = cspHeaderName();
     const privateStaticHeaders = buildStaticHeaders(PRIVATE_SENTINEL);

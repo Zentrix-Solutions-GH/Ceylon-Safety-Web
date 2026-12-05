@@ -26,7 +26,7 @@ export default function LegalPageContent({ page }: Props) {
         {t("legal.last_updated")} {formatDate(page.publishedAt)}
       </p>
       <div className="prose dark:prose-invert max-w-none">
-        {renderArticleBody(page.body as ArticleBody)}
+        {renderArticleBody(page.body as unknown as ArticleBody)}
       </div>
     </article>
   );

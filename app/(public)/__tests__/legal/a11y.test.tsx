@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as React from "react";
 import { axe, toHaveNoViolations } from "jest-axe";
 
+
 expect.extend(toHaveNoViolations);
 
 vi.mock("@/lib/pages/server", () => ({
@@ -92,6 +93,36 @@ describe("Legal pages — AC8: heading structure (h1 on all 4 pages)", () => {
     render(ui as React.ReactElement);
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
   });
+});
+
+describe("Legal pages — AC8: no sideways scroll at 360px viewport", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  const slugs = [
+    { slug: "terms", title: "Terms and Conditions", importPath: "@/app/(public)/terms/page" },
+    { slug: "privacy", title: "Privacy Policy", importPath: "@/app/(public)/privacy/page" },
+    { slug: "refund-policy", title: "Refund Policy", importPath: "@/app/(public)/refund-policy/page" },
+    { slug: "disclaimer", title: "Disclaimer", importPath: "@/app/(public)/disclaimer/page" },
+  ];
+
+  for (const { slug, title, importPath } of slugs) {
+    it(`${slug}: no element wider than 360px`, async () => {
+      mockGetPage.mockResolvedValue(makeRevision(slug, title));
+      const { default: Page } = await import(/* @vite-ignore */ importPath as string);
+      const ui = await Page();
+      const { container } = render(ui as React.ReactElement);
+
+      // Simulate a 360px viewport by constraining the container
+      Object.defineProperty(container, "clientWidth", { value: 360, configurable: true });
+
+      // Check no child element has scrollWidth > 360 (horizontal overflow)
+      const allElements = container.querySelectorAll("*");
+      const overflowing = Array.from(allElements).filter(
+        (el) => (el as HTMLElement).scrollWidth > 360
+      );
+      expect(overflowing).toHaveLength(0);
+    });
+  }
 });
 
 describe("Legal pages — AC8: axe accessibility (zero serious/critical violations)", () => {

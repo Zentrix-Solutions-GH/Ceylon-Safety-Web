@@ -78,6 +78,42 @@ describe("getPage — EC2: newer revision added by migration", () => {
   });
 });
 
+describe("getPage — EC4: empty body → not_found", () => {
+  beforeEach(() => { vi.clearAllMocks(); vi.resetModules(); });
+
+  it("returns not_found when revision body is null", async () => {
+    mockMaybeSingle.mockResolvedValue({
+      data: {
+        id: "page-1",
+        slug: "terms",
+        page_revisions: [
+          { id: "rev-001", title: "Terms", body: null, published_at: "2026-01-01T00:00:00.000Z", version: 1 },
+        ],
+      },
+      error: null,
+    });
+    const { getPage } = await import("@/lib/pages/server");
+    const result = await getPage("terms");
+    expect(result.type).toBe("not_found");
+  });
+
+  it("returns not_found when revision body is an empty doc {type:'doc',content:[]}", async () => {
+    mockMaybeSingle.mockResolvedValue({
+      data: {
+        id: "page-1",
+        slug: "terms",
+        page_revisions: [
+          { id: "rev-001", title: "Terms", body: { type: "doc", content: [] }, published_at: "2026-01-01T00:00:00.000Z", version: 1 },
+        ],
+      },
+      error: null,
+    });
+    const { getPage } = await import("@/lib/pages/server");
+    const result = await getPage("terms");
+    expect(result.type).toBe("not_found");
+  });
+});
+
 describe("getPage — EC3: same-timestamp revisions, higher version wins", () => {
   const SAME_TS = "2026-06-01T10:00:00.000Z";
 

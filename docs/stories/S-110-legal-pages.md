@@ -60,6 +60,8 @@ The four legal pages exist at stable addresses, show the seeded text and the dat
 - Writing the legal text, data protection compliance, ad policy (REQ-204b to REQ-204d: client responsibility, legal advice).
 - The Contact Coach introduction and services pages (S-108).
 - Forced re-accept of changed terms for existing accounts (not in v1).
+- On-demand cache revalidation for legal pages (`revalidatePath`/`revalidateTag` from an admin action); `revalidate = 60` is sufficient for placeholder content in Release 1.
+- A redirect from `/refund` → `/refund-policy` in `next.config.js`; the old broken link is now fixed in the footer; a redirect can be added before the site goes live if needed.
 
 ## Assumptions accepted
 
@@ -124,7 +126,10 @@ $ bash scripts/check.sh
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+- **P1** `app/(public)/terms/page.tsx:9-15` (and siblings) — `generateMetadata` has no test; AC5 requires `<title>`, description, canonical. Add unit test importing `generateMetadata` from each of the four routes and asserting the returned object. (full-review 2026-12-05)
+- **P1** `app/(public)/__tests__/legal/a11y.test.tsx` — No 360 px sideways-scroll check; AC8 explicitly requires "no sideways scroll at 360 px". Add Playwright viewport test or axe run at 360 px width. (full-review 2026-12-05)
+- **P1** `app/(public)/terms/page.tsx:9,18` (and siblings) — `generateMetadata` and page default export both call `getPage(slug)`. React.cache deduplicates today but is fragile if Next.js separates execution contexts. Consolidate or add an explanatory comment. (full-review 2026-12-05)
+- **P1** `supabase/migrations/20261204000001_legal-pages-seed.sql:4-10` — `ON CONFLICT DO NOTHING` on `page_revisions` has no explicit constraint target. Use `ON CONFLICT (page_id, version) DO NOTHING` and add a comment documenting re-seed behaviour. (full-review 2026-12-05)
 
 ## After this merges, a user can:
 

@@ -9,6 +9,8 @@ VALUES
   ('disclaimer',    'en', 'Disclaimer')
 ON CONFLICT (slug, locale) DO NOTHING;
 
+-- ON CONFLICT (page_id, version): if a revision already exists for this page at
+-- version 1 (e.g. a previous seed run), skip silently — do not overwrite content.
 INSERT INTO page_revisions (page_id, title, body, published_at, version)
 SELECT p.id,
        'Terms of Use',
@@ -16,7 +18,7 @@ SELECT p.id,
        now(),
        1
 FROM pages p WHERE p.slug = 'terms' AND p.locale = 'en'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (page_id, version) DO NOTHING;
 
 INSERT INTO page_revisions (page_id, title, body, published_at, version)
 SELECT p.id,
@@ -25,7 +27,7 @@ SELECT p.id,
        now(),
        1
 FROM pages p WHERE p.slug = 'privacy' AND p.locale = 'en'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (page_id, version) DO NOTHING;
 
 INSERT INTO page_revisions (page_id, title, body, published_at, version)
 SELECT p.id,
@@ -34,7 +36,7 @@ SELECT p.id,
        now(),
        1
 FROM pages p WHERE p.slug = 'refund-policy' AND p.locale = 'en'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (page_id, version) DO NOTHING;
 
 INSERT INTO page_revisions (page_id, title, body, published_at, version)
 SELECT p.id,
@@ -43,4 +45,4 @@ SELECT p.id,
        now(),
        1
 FROM pages p WHERE p.slug = 'disclaimer' AND p.locale = 'en'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (page_id, version) DO NOTHING;

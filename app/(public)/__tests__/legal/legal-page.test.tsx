@@ -86,6 +86,66 @@ describe("Terms page — AC1: renders with revision title and body", () => {
   });
 });
 
+describe("Privacy / refund-policy / disclaimer — AC1: Last updated date in Colombo TZ", () => {
+  beforeEach(() => {
+    mockGetPage.mockResolvedValue(sampleRevision);
+  });
+
+  it("privacy page shows Last updated with the year", async () => {
+    const { default: Page } = await import("@/app/(public)/privacy/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    const el = screen.getByText(/last updated/i);
+    expect(el.textContent).toMatch(/2026/);
+  });
+
+  it("refund-policy page shows Last updated with the year", async () => {
+    const { default: Page } = await import("@/app/(public)/refund-policy/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    const el = screen.getByText(/last updated/i);
+    expect(el.textContent).toMatch(/2026/);
+  });
+
+  it("disclaimer page shows Last updated with the year", async () => {
+    const { default: Page } = await import("@/app/(public)/disclaimer/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    const el = screen.getByText(/last updated/i);
+    expect(el.textContent).toMatch(/2026/);
+  });
+});
+
+describe("Privacy / refund-policy / disclaimer — AC4: no server session reads", () => {
+  beforeEach(() => {
+    mockGetPage.mockResolvedValue(sampleRevision);
+  });
+
+  it("privacy page does not call createSupabaseServerClient", async () => {
+    const { createSupabaseServerClient } = await import("@/lib/supabase/server");
+    const { default: Page } = await import("@/app/(public)/privacy/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    expect(createSupabaseServerClient).not.toHaveBeenCalled();
+  });
+
+  it("refund-policy page does not call createSupabaseServerClient", async () => {
+    const { createSupabaseServerClient } = await import("@/lib/supabase/server");
+    const { default: Page } = await import("@/app/(public)/refund-policy/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    expect(createSupabaseServerClient).not.toHaveBeenCalled();
+  });
+
+  it("disclaimer page does not call createSupabaseServerClient", async () => {
+    const { createSupabaseServerClient } = await import("@/lib/supabase/server");
+    const { default: Page } = await import("@/app/(public)/disclaimer/page");
+    const ui = await Page();
+    render(ui as React.ReactElement);
+    expect(createSupabaseServerClient).not.toHaveBeenCalled();
+  });
+});
+
 describe("Terms page — EC1: large body (200 blocks) renders without error", () => {
   it("renders 200-block body without throwing", async () => {
     const largeBody = {

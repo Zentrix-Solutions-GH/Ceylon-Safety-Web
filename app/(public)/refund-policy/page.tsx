@@ -7,6 +7,7 @@ import LegalPageContent from "@/components/legal/LegalPageContent";
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
+  // getPage is wrapped in React.cache — deduplicated within the same request.
   const page = await getPage("refund-policy");
   return {
     title: page.type === "page" ? page.title : t("legal.refund_policy.title"),

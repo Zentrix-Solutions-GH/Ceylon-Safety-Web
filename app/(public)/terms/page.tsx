@@ -7,6 +7,8 @@ import LegalPageContent from "@/components/legal/LegalPageContent";
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
+  // getPage is wrapped in React.cache — both this call and the page component's
+  // call below are deduplicated within the same App Router request context.
   const page = await getPage("terms");
   return {
     title: page.type === "page" ? page.title : t("legal.terms.title"),
