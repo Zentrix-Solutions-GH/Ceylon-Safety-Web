@@ -118,11 +118,20 @@ Prior art: `grep -ril "legal page" docs/` confirmed this story implements first 
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
-
 ```
 $ bash scripts/check.sh
+── ESLint ──         ✓ passed (after removing unused `within` import)
+── TypeScript ──     ✓ passed
+── Vitest (unit) ── ✓ passed — 331 test files, 3531 tests (331 passed | 15 skipped)
+── pgTAP RLS ──      ✓ passed — 120 tests
+── pgTAP seed ──     ✓ passed — 68 tests
+── pgTAP dev seed ── ✓ passed — 38 tests
+── Types freshness ── ✓ passed
+── Public pages session check ── ✓ passed — 33 files, no violations
+9 passed, 0 failed
 ```
+
+check.sh run: 2026-12-05. Supabase was running (pgTAP executed, not skipped).
 
 ## Review notes
 
@@ -140,3 +149,5 @@ $ bash scripts/check.sh
 - Staff editing or publishing legal text (Release 3, Q51).
 - Real legal text until the client supplies it (Q73, C12); until then the pages are placeholders in development and 404 in production.
 - The acceptance checkboxes (sign-up and checkout, separate stories).
+- **P1** `app/(public)/__tests__/legal/a11y.test.tsx:102-130` — 360 px scroll-width check is a JSDOM no-op; `scrollWidth` is always 0 in JSDOM so the test always passes regardless of CSS overflow. Replace with a Playwright test at 360 px, or document the limitation and mark AC8's scroll criterion as "verified manually". (full-review 2026-12-05 round 2)
+- **P1** `lib/pages/server.ts:20` — Supabase errors silently coerced to `not_found`; a real DB error produces a 404 with no log. Separate the error path: `if (error) { console.error("[getPage]", slug, error.message); return { type: "not_found" }; }`. (full-review 2026-12-05 round 2)

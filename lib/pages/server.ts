@@ -17,7 +17,11 @@ export const getPage = cache(async function getPage(
     .limit(1, { referencedTable: "page_revisions" })
     .maybeSingle();
 
-  if (error || !data) return { type: "not_found" };
+  if (error) {
+    console.error("[getPage]", slug, error.message);
+    return { type: "not_found" };
+  }
+  if (!data) return { type: "not_found" };
   const revisions = data.page_revisions as Array<{
     id: string;
     title: string | null;
