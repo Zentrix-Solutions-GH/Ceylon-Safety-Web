@@ -5,7 +5,7 @@ status: draft
 owner: frontend
 risk: normal
 branch: feature/S-111-seo-basics
-pr: ~
+pr: 137
 depends_on: [S-027]
 reqs: [REQ-191]
 ---
