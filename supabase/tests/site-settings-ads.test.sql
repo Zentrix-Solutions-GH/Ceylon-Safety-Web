@@ -71,9 +71,9 @@ $set_jwt$;
 
 SELECT throws_ok(
   $test1$UPDATE public.site_settings SET value = '"ca-pub-hacked"'::jsonb WHERE key = 'adsense_client_id'$test1$,
+  '23001',
   NULL,
-  NULL,
-  'AC5: Admin JWT UPDATE on adsense_client_id raises exception (settings group trigger blocks)'
+  'AC5: Admin JWT UPDATE on adsense_client_id raises restrict_violation (settings group trigger blocks)'
 );
 
 -- Reset JWT to service role (empty claims = service role in Supabase local)

@@ -35,9 +35,6 @@ const mockWriteAudit = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/audit", () => ({
   writeAuditRow: mockWriteAudit,
 }));
-vi.mock("@/lib/settings/audit", () => ({
-  writeSettingsAuditRow: mockWriteAudit,
-}));
 
 function setupSuperAdmin() {
   mockRequireStaff.mockResolvedValue({
@@ -71,10 +68,12 @@ describe("saveAdSettings()", () => {
     setupSuperAdmin();
     setupDbUpsertOk();
     const { saveAdSettings } = await import("@/lib/settings/ads-save");
+    const { ADS_SETTINGS_TAG } = await import("@/lib/cache/tags");
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result).toEqual({ ok: true });
+    expect(mockRequireStaff).toHaveBeenCalledWith("ads.settings");
     // AC3: successful save must clear the settings cache tag
-    expect(mockRevalidateTag).toHaveBeenCalledWith("ads-settings");
+    expect(mockRevalidateTag).toHaveBeenCalledWith(ADS_SETTINGS_TAG);
   });
 
   it("AC2: Anonymous caller returns { ok: false, code: 'not_allowed' }", async () => {
@@ -82,6 +81,7 @@ describe("saveAdSettings()", () => {
     const { saveAdSettings } = await import("@/lib/settings/ads-save");
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result).toEqual({ ok: false, code: "not_allowed" });
+    expect(mockRequireStaff).toHaveBeenCalledWith("ads.settings");
   });
 
   it("AC2: Admin role returns not_allowed", async () => {
@@ -90,6 +90,7 @@ describe("saveAdSettings()", () => {
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result.ok).toBe(false);
     expect((result as { ok: false; code: string }).code).toBe("not_allowed");
+    expect(mockRequireStaff).toHaveBeenCalledWith("ads.settings");
   });
 
   it("AC2: Maintainer role returns not_allowed", async () => {
@@ -97,6 +98,7 @@ describe("saveAdSettings()", () => {
     const { saveAdSettings } = await import("@/lib/settings/ads-save");
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result.ok).toBe(false);
+    expect(mockRequireStaff).toHaveBeenCalledWith("ads.settings");
   });
 
   it("AC2: Customer returns not_allowed", async () => {
@@ -104,6 +106,7 @@ describe("saveAdSettings()", () => {
     const { saveAdSettings } = await import("@/lib/settings/ads-save");
     const result = await saveAdSettings({ adsEnabled: false });
     expect(result.ok).toBe(false);
+    expect(mockRequireStaff).toHaveBeenCalledWith("ads.settings");
   });
 
   it("AC2: clientId with spaces ('ca-pub- 12345') returns validation_failed", async () => {

@@ -1,7 +1,7 @@
 ---
 id: S-112
 title: Ads backend: ads.txt, ad settings, master switch
-status: in-progress
+status: pr-open
 owner: backend
 risk: sensitive
 branch: feature/S-112-ads-backend
@@ -23,8 +23,8 @@ reqs: [REQ-091, REQ-095, REQ-101]
 - [x] 10 review rounds (0 findings)
 - [x] 11 commit + open PR
 - [x] 12 conflict + CI green
-- [ ] 13 independent review (0 findings) + approve
-- [ ] 14 merge + close
+- [x] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close (needs human formal GitHub Approve + merge)
 
 ## Goal
 

@@ -17,6 +17,10 @@ export function adsTxtMatchesClientId(
 
   if (!content.trim()) return "file-empty";
 
+  // null clientId means no ID has been configured yet; we still return
+  // "mismatch" because the file contains a pub-id that the system does not
+  // recognise. S-114 should check clientId separately and show a "not yet
+  // configured" state before calling this helper.
   if (!clientId) return "mismatch";
 
   // Extract pub-DIGITS from stored ca-pub-DIGITS clientId

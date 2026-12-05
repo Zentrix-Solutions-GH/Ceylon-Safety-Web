@@ -22,11 +22,6 @@ vi.mock("@/lib/audit", () => ({
   writeAuditRow: mockWriteAuditRow,
 }));
 
-// Also mock the settings audit helper
-vi.mock("@/lib/settings/audit", () => ({
-  writeSettingsAuditRow: mockWriteAuditRow,
-}));
-
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
 const mockEqChain = vi.fn().mockResolvedValue({ data: [], error: null });
 const mockSelectChain = vi.fn().mockReturnValue({ eq: mockEqChain });
