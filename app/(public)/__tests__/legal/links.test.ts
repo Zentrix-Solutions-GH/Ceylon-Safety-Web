@@ -46,6 +46,11 @@ describe("lib/content/links — AC3: javascript: href is rejected", () => {
     expect(checkLink("javascript:alert(1)").ok).toBe(false);
   });
 
+  it("checkLink accepts http: protocol", async () => {
+    const { checkLink } = await import("@/lib/content/links");
+    expect(checkLink("http://example.com").ok).toBe(true);
+  });
+
   it("checkLink accepts normal https link", async () => {
     const { checkLink } = await import("@/lib/content/links");
     expect(checkLink("https://example.com").ok).toBe(true);

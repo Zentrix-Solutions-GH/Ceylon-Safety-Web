@@ -186,3 +186,39 @@ describe("Terms page — AC4: no server session reads", () => {
     });
   });
 });
+
+describe("Legal pages — AC4: no ad scripts (privacy, refund-policy, disclaimer)", () => {
+  beforeEach(() => {
+    mockGetPage.mockResolvedValue(sampleRevision);
+  });
+
+  it("privacy page does not render a script tag with ad-related src", async () => {
+    const { default: Page } = await import("@/app/(public)/privacy/page");
+    const ui = await Page();
+    const { container } = render(ui as React.ReactElement);
+    const scripts = container.querySelectorAll("script[src]");
+    scripts.forEach((s) => {
+      expect(s.getAttribute("src") ?? "").not.toMatch(/ad|ads|doubleclick|pagead/i);
+    });
+  });
+
+  it("refund-policy page does not render a script tag with ad-related src", async () => {
+    const { default: Page } = await import("@/app/(public)/refund-policy/page");
+    const ui = await Page();
+    const { container } = render(ui as React.ReactElement);
+    const scripts = container.querySelectorAll("script[src]");
+    scripts.forEach((s) => {
+      expect(s.getAttribute("src") ?? "").not.toMatch(/ad|ads|doubleclick|pagead/i);
+    });
+  });
+
+  it("disclaimer page does not render a script tag with ad-related src", async () => {
+    const { default: Page } = await import("@/app/(public)/disclaimer/page");
+    const ui = await Page();
+    const { container } = render(ui as React.ReactElement);
+    const scripts = container.querySelectorAll("script[src]");
+    scripts.forEach((s) => {
+      expect(s.getAttribute("src") ?? "").not.toMatch(/ad|ads|doubleclick|pagead/i);
+    });
+  });
+});
