@@ -3,16 +3,18 @@ import { notFound } from "next/navigation";
 import { t } from "@/messages/en";
 import { getPage } from "@/lib/pages/server";
 import LegalPageContent from "@/components/legal/LegalPageContent";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   // getPage is wrapped in React.cache — deduplicated within the same request.
   const page = await getPage("refund-policy");
+  const rawTitle = page.type === "page" ? page.title : t("legal.refund_policy.title");
   return {
-    title: page.type === "page" ? page.title : t("legal.refund_policy.title"),
-    description: t("legal.refund_policy.description"),
-    alternates: { canonical: "/refund-policy" },
+    title: buildPageTitle(rawTitle),
+    description: buildDescription(t("legal.refund_policy.description")),
+    alternates: { canonical: buildCanonical("/refund-policy") },
   };
 }
 

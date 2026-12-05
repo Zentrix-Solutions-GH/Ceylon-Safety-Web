@@ -189,6 +189,14 @@ export const PREVIEW_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 // Bank slip upload size limit (S-083 / Q72): 6 MB, matching client validation in SlipUpload.tsx.
 export const SLIP_MAX_BYTES = 6 * 1024 * 1024; // 6 MB
 
+// Site environment — controls crawler access via robots.txt (S-111).
+// Set SITE_ENV=production in production; any other value disallows all crawlers.
+export const SITE_ENV = process.env.SITE_ENV ?? "development";
+export const IS_PRODUCTION = SITE_ENV === "production";
+
+// Canonical site URL — alias for publicConfig.appUrl for use in sitemap/robots (S-111).
+export const SITE_URL = publicConfig.appUrl;
+
 // Fail fast when R2 is not configured (CLAUDE.md: missing config → startup error).
 // Skip during `next build` — Next.js sets NODE_ENV=production at build time but
 // R2 vars are only available at runtime, so NEXT_PHASE guards the build phase.

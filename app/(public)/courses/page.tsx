@@ -5,13 +5,15 @@ import Link from "next/link";
 import { listPublicCourses } from "@/lib/courses/public";
 import CourseCard from "@/components/courses/CourseCard";
 import { t } from "@/messages/en";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: t("courses.page.title"),
-    description: t("courses.page.description"),
+    title: buildPageTitle(t("courses.page.title")),
+    description: buildDescription(t("courses.page.description")),
+    alternates: { canonical: buildCanonical("/courses") },
     robots: { index: true, follow: true },
   };
 }

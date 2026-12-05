@@ -1256,6 +1256,7 @@ const en = {
   // --- contact coach page (S-108) ---
   "contact_coach.heading": "Contact Coach",
   "contact_coach.subheading": "Talk to our safety trainers",
+  "contact_coach.meta.description": "Talk to our qualified safety trainers in Sri Lanka. Book training, ask questions, or enquire about workplace health and safety courses.",
   "contact_coach.closing": "To book training, call, email or WhatsApp a trainer.",
   "contact_coach.slide_label": "Slide {current} of {total}",
   "contact_coach.prev": "Previous slide",

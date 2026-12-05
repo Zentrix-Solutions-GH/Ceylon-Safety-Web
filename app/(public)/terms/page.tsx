@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { t } from "@/messages/en";
 import { getPage } from "@/lib/pages/server";
 import LegalPageContent from "@/components/legal/LegalPageContent";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 
@@ -10,10 +11,11 @@ export async function generateMetadata(): Promise<Metadata> {
   // getPage is wrapped in React.cache — both this call and the page component's
   // call below are deduplicated within the same App Router request context.
   const page = await getPage("terms");
+  const rawTitle = page.type === "page" ? page.title : t("legal.terms.title");
   return {
-    title: page.type === "page" ? page.title : t("legal.terms.title"),
-    description: t("legal.terms.description"),
-    alternates: { canonical: "/terms" },
+    title: buildPageTitle(rawTitle),
+    description: buildDescription(t("legal.terms.description")),
+    alternates: { canonical: buildCanonical("/terms") },
   };
 }
 

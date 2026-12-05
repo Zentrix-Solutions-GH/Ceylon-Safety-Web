@@ -3,16 +3,18 @@ import { notFound } from "next/navigation";
 import { t } from "@/messages/en";
 import { getPage } from "@/lib/pages/server";
 import LegalPageContent from "@/components/legal/LegalPageContent";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   // getPage is wrapped in React.cache — deduplicated within the same request.
   const page = await getPage("disclaimer");
+  const rawTitle = page.type === "page" ? page.title : t("legal.disclaimer.title");
   return {
-    title: page.type === "page" ? page.title : t("legal.disclaimer.title"),
-    description: t("legal.disclaimer.description"),
-    alternates: { canonical: "/disclaimer" },
+    title: buildPageTitle(rawTitle),
+    description: buildDescription(t("legal.disclaimer.description")),
+    alternates: { canonical: buildCanonical("/disclaimer") },
   };
 }
 

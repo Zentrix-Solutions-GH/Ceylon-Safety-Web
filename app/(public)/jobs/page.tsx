@@ -2,12 +2,13 @@
 
 import type { Metadata } from "next";
 import { t } from "@/messages/en";
+import { buildPageTitle, buildDescription, noindexMetadata } from "@/lib/seo/metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: t("jobs.page.title"),
-    description: t("jobs.page.description"),
-    robots: { index: false, follow: false },
+    ...noindexMetadata,
+    title: buildPageTitle(t("jobs.page.title")),
+    description: buildDescription(t("jobs.page.description")),
   };
 }
 
