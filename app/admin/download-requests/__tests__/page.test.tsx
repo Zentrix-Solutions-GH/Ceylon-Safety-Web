@@ -166,9 +166,10 @@ describe("DownloadRequestsClient", () => {
       expect(screen.getByText(/already been reviewed/i)).toBeInTheDocument();
     });
   });
-  it("EC1: not_allowed from server → self-review error message shown", async () => {
-    // `not_allowed` = self-review enforcement on the server side.
-    // Concurrent-race (another admin already acted) returns validation_failed/already_done (covered above).
+  it("EC1: not_allowed from server → already-reviewed error shown (concurrent race)", async () => {
+    // `not_allowed` from server = concurrent race (another admin acted first).
+    // Self-review is prevented client-side by AC5 (buttons disabled when isSelf=true),
+    // so the server returning not_allowed means someone else just acted on the same row.
     mockApprove.mockResolvedValue({ ok: false, code: "not_allowed" });
     const items = [makeItem()];
     render(
@@ -187,7 +188,26 @@ describe("DownloadRequestsClient", () => {
     await user.click(confirmBtns[confirmBtns.length - 1]);
 
     await waitFor(() => {
-      expect(screen.getByText(/cannot review your own request/i)).toBeInTheDocument();
+      expect(screen.getByText(/already been reviewed/i)).toBeInTheDocument();
+    });
+  });
+
+  it("EC1: unknown server error → generic error message shown", async () => {
+    mockApprove.mockResolvedValue({ ok: false, code: "server_error" });
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+    await screen.findByPlaceholderText(/optional note/i);
+
+    const confirmBtns = screen.getAllByRole("button", { name: /^Approve$/i });
+    await user.click(confirmBtns[confirmBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/something went wrong/i)).toBeInTheDocument();
     });
   });
 
@@ -217,6 +237,17 @@ describe("DownloadRequestsClient", () => {
     expect(mockRouterPush).toHaveBeenCalledWith(expect.stringContaining("status=closed"));
   });
 
+  it("P2#9: Open filter button calls router.push without status=closed param", async () => {
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="closed" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole("button", { name: /open/i }));
+    const calledWith: string = mockRouterPush.mock.calls[0][0];
+    expect(calledWith).not.toContain("status=closed");
+  });
+
   it("P2#3: approve with optional note passes note to onApprove", async () => {
     mockApprove.mockResolvedValue({ ok: true });
     const items = [makeItem()];
@@ -240,11 +271,76 @@ describe("DownloadRequestsClient", () => {
       expect(mockApprove).toHaveBeenCalledWith("req-001");
     });
   });
+
+  it("P1#5: rejectDownloadRequest called with exact note text the user typed", async () => {
+    mockReject.mockResolvedValue({ ok: true });
+    const items = [makeItem()];
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    // Open rejecting mode
+    await user.click(screen.getByRole("button", { name: /reject/i }));
+    const noteInput = await screen.findByPlaceholderText(/reason for rejection/i);
+
+    // Type a specific note
+    await user.type(noteInput, "Insufficient justification");
+
+    // Submit
+    const confirmBtn = screen.getByRole("button", { name: /confirm reject/i });
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(mockReject).toHaveBeenCalledWith("req-001", "Insufficient justification");
+    });
+  });
+
+  it("P1#4: EC3 clicking Next on pagination renders items 20-24 on page 2", async () => {
+    const items = Array.from({ length: 25 }, (_, i) =>
+      makeItem({ requestId: `req-${String(i).padStart(3, "0")}`, buyerName: `Buyer ${i}` })
+    );
+    render(
+      <DownloadRequestsClient items={items} statusFilter="open" staffEmail={STAFF_EMAIL} />
+    );
+    const user = userEvent.setup({ delay: null });
+
+    // Page 1: items 0-19 visible, items 20-24 not
+    expect(screen.getByText("Buyer 19")).toBeInTheDocument();
+    expect(screen.queryByText("Buyer 20")).not.toBeInTheDocument();
+
+    // Click Next
+    await user.click(screen.getByRole("button", { name: /next/i }));
+
+    // Page 2: items 20-24 visible, item 0 no longer visible
+    await waitFor(() => {
+      expect(screen.getByText("Buyer 20")).toBeInTheDocument();
+      expect(screen.getByText("Buyer 24")).toBeInTheDocument();
+      expect(screen.queryByText("Buyer 0")).not.toBeInTheDocument();
+    });
+  });
 });
 
 // ─── AC7: redirect test ───────────────────────────────────────────────────────
 
 describe("AdminDownloadRequestsPage — AC7: not_allowed redirects to /admin", () => {
+  it("P1#3: calls redirect('/admin') when getCurrentUser() returns null", async () => {
+    vi.clearAllMocks();
+    // Override the getCurrentUser mock to return null
+    const authMod = await import("@/lib/auth/server");
+    vi.mocked(authMod.getCurrentUser).mockResolvedValueOnce(null);
+
+    const { default: AdminPage } = await import("../page");
+
+    try {
+      await AdminPage({ searchParams: Promise.resolve({}) });
+    } catch {
+      // expected — redirect() throws
+    }
+
+    expect(mockRedirect).toHaveBeenCalledWith("/admin");
+  });
+
   it("calls redirect('/admin') when getDownloadRequestQueue returns not_allowed", async () => {
     vi.clearAllMocks();
     mockGetQueue.mockResolvedValue({ ok: false, code: "not_allowed" });

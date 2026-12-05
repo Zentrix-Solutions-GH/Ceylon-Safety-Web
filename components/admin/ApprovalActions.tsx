@@ -34,9 +34,8 @@ export default function ApprovalActions({
     try {
       await onApprove(requestId, approveNote.trim() || undefined);
     } finally {
-      setBusy(false);
-      setMode("idle");
-      setApproveNote("");
+      // Do not reset busy/mode — parent status prop change re-renders or replaces the row,
+      // preventing double-submit during the async window.
     }
   }
 
@@ -46,9 +45,8 @@ export default function ApprovalActions({
     try {
       await onReject(requestId, rejectNote.trim());
     } finally {
-      setBusy(false);
-      setMode("idle");
-      setRejectNote("");
+      // Do not reset busy/mode — parent status prop change re-renders or replaces the row,
+      // preventing double-submit during the async window.
     }
   }
 

@@ -22,6 +22,11 @@ export default async function AdminDownloadRequestsPage({
   const params = await searchParams;
   const statusFilter: "open" | "closed" = params.status === "closed" ? "closed" : "open";
 
+  // Auth check before any DB work (P2: getCurrentUser first)
+  const user = await getCurrentUser();
+  if (!user || !user.email) redirect("/admin");
+  const staffEmail = user.email;
+
   // AC7: not_allowed → redirect to /admin
   const result = await getDownloadRequestQueue();
   if (!result.ok) {
@@ -36,11 +41,6 @@ export default async function AdminDownloadRequestsPage({
 
   const data = result.data;
   if (!data) notFound();
-
-  // AC5: get staff email to grey out self-review rows
-  const user = await getCurrentUser();
-  if (!user) redirect("/admin");
-  const staffEmail = user.email ?? "";
 
   // AC6: for closed filter, we show all items but filter client-side
   // NOTE: getDownloadRequestQueue only returns open items (status=open in the view).

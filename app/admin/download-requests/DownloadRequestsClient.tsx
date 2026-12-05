@@ -79,9 +79,10 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     ) {
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_already_reviewed") });
     } else if (result.code === "not_allowed") {
-      setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_self_review") });
-    } else {
+      // not_allowed = concurrent race (another admin acted first); isSelf prevents the call per AC5
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_already_reviewed") });
+    } else {
+      setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_generic") });
     }
   }
 
@@ -96,9 +97,10 @@ export default function DownloadRequestsClient({ items, statusFilter, staffEmail
     ) {
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_already_reviewed") });
     } else if (result.code === "not_allowed") {
-      setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_self_review") });
-    } else {
+      // not_allowed = concurrent race (another admin acted first); isSelf prevents the call per AC5
       setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_already_reviewed") });
+    } else {
+      setRow(requestId, { status: "error", errorMessage: t("admin.download_requests.error_generic") });
     }
   }
 
