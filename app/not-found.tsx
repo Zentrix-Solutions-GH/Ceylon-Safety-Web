@@ -2,7 +2,7 @@
 // Next.js App Router returns HTTP 404 automatically for not-found.tsx.
 import Link from "next/link";
 import { t } from "@/messages/en";
-import { noindexMetadata } from "@/components/seo/metadata";
+import { noindexMetadata } from "@/lib/seo/metadata";
 
 export const metadata = noindexMetadata;
 

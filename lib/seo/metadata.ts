@@ -22,6 +22,9 @@ export function buildCanonical(path: string): string {
   return base + cleanPath;
 }
 
+// index: false keeps the page out of search results; follow: true still lets
+// crawlers pass link equity through its on-page links (nav, footer, etc.) —
+// the standard "noindex, follow" pattern, not a blanket nofollow.
 export const noindexMetadata: Metadata = {
-  robots: { index: false, follow: false },
+  robots: { index: false, follow: true },
 };

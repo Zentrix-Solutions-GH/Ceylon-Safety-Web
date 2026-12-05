@@ -1,6 +1,6 @@
 ﻿import type { Metadata } from "next";
 import { t } from "@/messages/en";
-import { buildPageTitle, buildDescription, buildCanonical, noindexMetadata } from "@/components/seo/metadata";
+import { buildPageTitle, buildDescription, buildCanonical, noindexMetadata } from "@/lib/seo/metadata";
 import { getContactCoachPage } from "@/lib/trainers/public";
 import { renderArticleBody } from "@/lib/content/render";
 import type { ArticleBody } from "@/types/article";

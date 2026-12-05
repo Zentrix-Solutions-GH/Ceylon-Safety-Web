@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { noindexMetadata } from "@/components/seo/metadata";
+import { noindexMetadata } from "@/lib/seo/metadata";
 
 describe("noindexMetadata", () => {
   it("AC5: noindexMetadata.robots exists", () => {
@@ -10,8 +10,8 @@ describe("noindexMetadata", () => {
     expect((noindexMetadata.robots as { index: boolean; follow: boolean }).index).toBe(false);
   });
 
-  it("AC5: noindexMetadata.robots.follow === false", () => {
-    expect((noindexMetadata.robots as { index: boolean; follow: boolean }).follow).toBe(false);
+  it("AC5: noindexMetadata.robots.follow === true (link equity still passes through)", () => {
+    expect((noindexMetadata.robots as { index: boolean; follow: boolean }).follow).toBe(true);
   });
 });
 

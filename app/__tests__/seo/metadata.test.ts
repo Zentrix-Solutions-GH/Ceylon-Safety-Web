@@ -3,7 +3,7 @@ import {
   buildPageTitle,
   buildCanonical,
   buildDescription,
-} from "@/components/seo/metadata";
+} from "@/lib/seo/metadata";
 
 const SITE_NAME = "CeylonSafety";
 

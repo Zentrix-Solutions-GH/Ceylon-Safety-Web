@@ -6,66 +6,67 @@ import { getPage } from "@/lib/pages/server";
 const LEGAL_SLUGS = ["terms", "privacy", "refund-policy", "disclaimer"] as const;
 const BATCH = 1000;
 
-export async function listAllArticlesForSitemap(): Promise<{ slug: string; lastmod: string }[]> {
-  const supabase = createSupabaseAnonClient();
+type SlugRow = { slug: string; updated_at: string };
+type PageFetcher = (from: number, to: number) => PromiseLike<{ data: SlugRow[] | null; error: unknown }>;
+
+// Range-loops through a slug+updated_at query in BATCH-row pages until exhausted.
+// Every caller must order the underlying query (e.g. by updated_at) — Supabase's
+// range() has no defined row order without one, which can skip or duplicate rows
+// across page boundaries once a table exceeds BATCH rows.
+async function paginateSlugRows(fetchPage: PageFetcher): Promise<{ slug: string; lastmod: string }[]> {
   const rows: { slug: string; lastmod: string }[] = [];
-  const now = new Date().toISOString();
   let from = 0;
   while (true) {
-    const { data, error } = await supabase
-      .from("articles")
-      .select("slug, updated_at, published_at")
-      .eq("status", "published")
-      .lte("published_at", now)
-      .is("deleted_at", null)
-      .order("published_at", { ascending: false })
-      .range(from, from + BATCH - 1);
+    const { data, error } = await fetchPage(from, from + BATCH - 1);
     if (error || !data || data.length === 0) break;
-    for (const r of data) rows.push({ slug: r.slug as string, lastmod: r.updated_at as string });
+    for (const r of data) rows.push({ slug: r.slug, lastmod: r.updated_at });
     if (data.length < BATCH) break;
     from += BATCH;
   }
   return rows;
+}
+
+export async function listAllArticlesForSitemap(): Promise<{ slug: string; lastmod: string }[]> {
+  const supabase = createSupabaseAnonClient();
+  const now = new Date().toISOString();
+  return paginateSlugRows((from, to) =>
+    supabase
+      .from("articles")
+      .select("slug, updated_at")
+      .eq("status", "published")
+      .lte("published_at", now)
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false })
+      .range(from, to)
+  );
 }
 
 export async function listAllDocumentsForSitemap(): Promise<{ slug: string; lastmod: string }[]> {
   const supabase = createSupabaseAnonClient();
-  const rows: { slug: string; lastmod: string }[] = [];
   const now = new Date().toISOString();
-  let from = 0;
-  while (true) {
-    const { data, error } = await supabase
+  return paginateSlugRows((from, to) =>
+    supabase
       .from("documents")
-      .select("slug, updated_at, published_at")
+      .select("slug, updated_at")
       .eq("status", "published")
       .lte("published_at", now)
       .is("deleted_at", null)
-      .range(from, from + BATCH - 1);
-    if (error || !data || data.length === 0) break;
-    for (const r of data) rows.push({ slug: r.slug as string, lastmod: r.updated_at as string });
-    if (data.length < BATCH) break;
-    from += BATCH;
-  }
-  return rows;
+      .order("updated_at", { ascending: false })
+      .range(from, to)
+  );
 }
 
 export async function listAllCoursesForSitemap(): Promise<{ slug: string; lastmod: string }[]> {
   const supabase = createSupabaseAnonClient();
-  const rows: { slug: string; lastmod: string }[] = [];
-  let from = 0;
-  while (true) {
-    const { data, error } = await supabase
+  return paginateSlugRows((from, to) =>
+    supabase
       .from("courses")
       .select("slug, updated_at")
       .eq("status", "published")
       .is("deleted_at", null)
-      .range(from, from + BATCH - 1);
-    if (error || !data || data.length === 0) break;
-    for (const r of data) rows.push({ slug: r.slug as string, lastmod: r.updated_at as string });
-    if (data.length < BATCH) break;
-    from += BATCH;
-  }
-  return rows;
+      .order("updated_at", { ascending: false })
+      .range(from, to)
+  );
 }
 
 export const getActiveTrainerCount = cache(async function getActiveTrainerCount(): Promise<number> {

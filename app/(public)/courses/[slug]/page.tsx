@@ -7,7 +7,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getPublicCourse } from "@/lib/courses/public";
 import { t } from "@/messages/en";
 import { publicConfig } from "@/lib/config.public";
-import { buildPageTitle, buildDescription, buildCanonical } from "@/components/seo/metadata";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 import type { PublicCourse } from "@/types/course";
 
 interface PageProps {

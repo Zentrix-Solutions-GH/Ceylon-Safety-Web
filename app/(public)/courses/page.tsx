@@ -5,7 +5,7 @@ import Link from "next/link";
 import { listPublicCourses } from "@/lib/courses/public";
 import CourseCard from "@/components/courses/CourseCard";
 import { t } from "@/messages/en";
-import { buildPageTitle, buildDescription, buildCanonical } from "@/components/seo/metadata";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 

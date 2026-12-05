@@ -2,7 +2,7 @@
 
 import type { Metadata } from "next";
 import { t } from "@/messages/en";
-import { buildPageTitle, buildDescription, noindexMetadata } from "@/components/seo/metadata";
+import { buildPageTitle, buildDescription, noindexMetadata } from "@/lib/seo/metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
   return {

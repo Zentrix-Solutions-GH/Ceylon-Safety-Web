@@ -84,6 +84,6 @@ describe("EmptyState — AC5", () => {
 describe("EmptyState — AC5 noindex", () => {
   it("generateMetadata returns noindex robots when no trainers", async () => {
     const metadata = await generateMetadata();
-    expect(metadata.robots).toEqual({ index: false, follow: false });
+    expect(metadata.robots).toEqual({ index: false, follow: true });
   });
 });

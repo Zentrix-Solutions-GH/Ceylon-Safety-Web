@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { t } from "@/messages/en";
 import { getPage } from "@/lib/pages/server";
 import LegalPageContent from "@/components/legal/LegalPageContent";
-import { buildPageTitle, buildDescription, buildCanonical } from "@/components/seo/metadata";
+import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
 
