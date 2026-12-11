@@ -134,11 +134,27 @@ check.sh: 5 passed, 0 failed
 
 Full `npx vitest run`: 3622 passed, 60 skipped, 0 failed (no regressions vs
 the dev baseline). New tests added: `__tests__/lib/admin/staff-roles.test.ts`
-AC1/EC1, EC2, EC3 (3 new tests), all passing.
+AC1/EC1, EC2, EC3, and the page-2+ error case from review round 2 (4 new
+tests), all passing. `check.sh` re-run after review round 2 fix: 5 passed,
+0 failed (same as above).
 
 ## Review notes
 
-(filled in by reviewer agent and /full-review)
+### Round 1 (reviewer agent)
+Found implementation had not been committed yet (docs-only diff on the
+branch at that point) — REQUEST_CHANGES. Fixed by committing
+`lib/admin/actions/staff-roles.ts` + the test file (commit f764058).
+
+### Round 2 (reviewer agent)
+Verdict: **APPROVE**, with 2 P2s:
+- P2 (real, fixed): no test covered `listUsers` erroring on page 2+ (only
+  page-1 error was tested). Added
+  "unknown when listUsers errors on page 2 (after a full page 1)".
+- P2 (acceptable, not fixed): loop issues one harmless extra `listUsers`
+  call when the total user count is an exact multiple of 1000 (last real
+  page has length 1000, triggering one final empty-page fetch before
+  stopping). Reviewer: "not a correctness bug... acceptable given
+  infrequent admin-only usage." No fix — documented here per the P2 rule.
 
 ## After this merges
 

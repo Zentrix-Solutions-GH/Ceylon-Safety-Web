@@ -322,6 +322,28 @@ describe("findUserByEmail", () => {
     expect((result as { ok: false; code: string }).code).toBe("unknown");
   });
 
+  it("unknown when listUsers errors on page 2 (after a full page 1)", async () => {
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
+    const fullPage = Array.from({ length: 1000 }, (_, i) => ({
+      id: `filler-${i}`,
+      email: `filler${i}@example.com`,
+    }));
+    const listUsers = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { users: fullPage }, error: null })
+      .mockResolvedValueOnce({ data: { users: [] }, error: { message: "db error" } });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({
+      auth: { admin: { listUsers, getUserById: vi.fn() } },
+      from: vi.fn(),
+    } as never);
+
+    const result = await findUserByEmail({ email: "target@example.com" });
+
+    expect(result.ok).toBe(false);
+    expect((result as { ok: false; code: string }).code).toBe("unknown");
+    expect(listUsers).toHaveBeenCalledTimes(2);
+  });
+
   it("AC1/EC1: resolves a user beyond the first 1000-user page", async () => {
     vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
     const fullPage = Array.from({ length: 1000 }, (_, i) => ({
