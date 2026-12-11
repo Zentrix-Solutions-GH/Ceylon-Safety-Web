@@ -81,9 +81,9 @@ Types added or changed in `types/` by this story:
 - [x] 9 check gate
 - [x] 10 review rounds (0 findings)
 - [x] 11 commit + open PR (#138)
-- [ ] 12 conflict + CI green
-- [ ] 13 independent review (0 findings) + approve
-- [ ] 14 merge + close
+- [x] 12 conflict + CI green
+- [x] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close (ready — waiting on human to click merge per CLAUDE.md: never merge own PR)
 
 ## Plan
 
