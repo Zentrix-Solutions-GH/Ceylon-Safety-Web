@@ -1,11 +1,11 @@
 ---
 id: S-136
 title: Staff lookup pagination (findUserByEmail beyond 1000 users)
-status: in-progress
+status: pr-open
 owner: backend
 risk: normal
 branch: feature/S-136-s-136
-pr: ~
+pr: 138
 depends_on: []
 reqs: [REQ-130, REQ-150]
 ---
@@ -80,7 +80,7 @@ Types added or changed in `types/` by this story:
 - [x] 8 tests green
 - [x] 9 check gate
 - [x] 10 review rounds (0 findings)
-- [ ] 11 commit + open PR
+- [x] 11 commit + open PR (#138)
 - [ ] 12 conflict + CI green
 - [ ] 13 independent review (0 findings) + approve
 - [ ] 14 merge + close
