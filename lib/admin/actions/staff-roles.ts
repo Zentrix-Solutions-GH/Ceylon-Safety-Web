@@ -215,6 +215,9 @@ const FIND_USER_PAGE_SIZE = 1000;
  * last page is reached. Runs once per interactive Super-Admin lookup
  * (infrequent), so up to 50 sequential calls at 50,000 users is an
  * acceptable trade for correctness.
+ * Known limitation: pages are fetched sequentially with no snapshot
+ * guarantee, so a user created/deleted mid-lookup could in theory be
+ * skipped. Acceptable given the low write rate and infrequent use.
  */
 export async function findUserByEmail(input: {
   email: string;

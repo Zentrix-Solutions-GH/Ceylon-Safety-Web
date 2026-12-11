@@ -392,6 +392,6 @@ describe("findUserByEmail", () => {
 
     expect(result.ok).toBe(false);
     expect((result as { ok: false; code: string }).code).toBe("not_found");
-    expect(listUsers.mock.calls.length).toBeLessThanOrEqual(50);
+    expect(listUsers.mock.calls.length).toBe(50);
   });
 });
