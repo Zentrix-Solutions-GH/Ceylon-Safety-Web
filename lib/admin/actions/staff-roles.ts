@@ -201,15 +201,20 @@ export async function listStaff(): Promise<ListStaffResult> {
 
 // ── findUserByEmail ───────────────────────────────────────────────────────────
 
+// Hard cap on pages walked per lookup (50 * 1000 = 50,000 users). Guards
+// against an unbounded loop if listUsers never returns a short page.
+const FIND_USER_MAX_PAGES = 50;
+const FIND_USER_PAGE_SIZE = 1000;
+
 /**
  * Resolve an email address to a Supabase userId.
  * Super Admin only. Read-only — not audit-logged and no step-up required
  * (step-up is enforced on the subsequent grantRole write, not on this lookup).
  *
- * Limitation: listUsers is capped at 1000 results. Sites with >1000 Auth
- * users should replace this with a paginated loop or the getUserByEmail API
- * if Supabase exposes it. At current scale (<<1000 users) this is acceptable.
- * TODO: replace with paginated loop before 1000-user threshold is reached.
+ * Pages through listUsers (1000 users/page) until a match is found or the
+ * last page is reached. Runs once per interactive Super-Admin lookup
+ * (infrequent), so up to 50 sequential calls at 50,000 users is an
+ * acceptable trade for correctness.
  */
 export async function findUserByEmail(input: {
   email: string;
@@ -218,14 +223,20 @@ export async function findUserByEmail(input: {
   if (!auth.ok) return auth;
 
   const serviceClient = createSupabaseServiceRoleClient();
+  const targetEmail = input.email.toLowerCase();
 
-  const { data, error } = await serviceClient.auth.admin.listUsers({ perPage: 1000 });
-  if (error) return { ok: false, code: "unknown" };
+  for (let page = 1; page <= FIND_USER_MAX_PAGES; page++) {
+    const { data, error } = await serviceClient.auth.admin.listUsers({
+      page,
+      perPage: FIND_USER_PAGE_SIZE,
+    });
+    if (error) return { ok: false, code: "unknown" };
 
-  const user = data.users.find(
-    (u) => u.email?.toLowerCase() === input.email.toLowerCase()
-  );
-  if (!user) return { ok: false, code: "not_found" };
+    const user = data.users.find((u) => u.email?.toLowerCase() === targetEmail);
+    if (user) return { ok: true, userId: user.id };
 
-  return { ok: true, userId: user.id };
+    if (data.users.length < FIND_USER_PAGE_SIZE) break;
+  }
+
+  return { ok: false, code: "not_found" };
 }

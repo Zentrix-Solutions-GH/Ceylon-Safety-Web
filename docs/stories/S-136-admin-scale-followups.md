@@ -119,7 +119,22 @@ that implementation; it does not supersede it. Confirmed by story-analyst
 
 ## Evidence
 
-(filled in by /story-run at Step 7 — paste scripts/check.sh output here)
+```
+$ bash scripts/check.sh
+✓ Vitest (unit) passed — 3622 passed | 60 skipped (3682)
+⚠ pgTAP RLS/seed/dev-seed + types freshness — Supabase not running, skipped
+  (not required: this story adds no table/view/RLS policy)
+✓ Public pages session check (AC11) passed
+✓ Dev seed guard passed
+⚠ Google Fonts / PayHere bundle checks — skipped, no build output (not required for this story)
+
+check.sh: 5 passed, 0 failed
+✅ All checks passed.
+```
+
+Full `npx vitest run`: 3622 passed, 60 skipped, 0 failed (no regressions vs
+the dev baseline). New tests added: `__tests__/lib/admin/staff-roles.test.ts`
+AC1/EC1, EC2, EC3 (3 new tests), all passing.
 
 ## Review notes
 

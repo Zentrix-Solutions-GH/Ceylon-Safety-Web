@@ -267,6 +267,17 @@ function makeListUsersClient(opts: {
   };
 }
 
+function makePaginatedListUsersClient(pages: unknown[][]) {
+  const listUsers = vi.fn().mockImplementation(({ page }: { page: number }) => {
+    const users = pages[page - 1] ?? [];
+    return Promise.resolve({ data: { users }, error: null });
+  });
+  return {
+    auth: { admin: { listUsers, getUserById: vi.fn() } },
+    from: vi.fn(),
+  };
+}
+
 describe("findUserByEmail", () => {
   it("AC6: non-Super-Admin caller gets not_allowed", async () => {
     vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: false, code: "not_allowed" });
@@ -309,5 +320,56 @@ describe("findUserByEmail", () => {
 
     expect(result.ok).toBe(false);
     expect((result as { ok: false; code: string }).code).toBe("unknown");
+  });
+
+  it("AC1/EC1: resolves a user beyond the first 1000-user page", async () => {
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
+    const fullPage = Array.from({ length: 1000 }, (_, i) => ({
+      id: `filler-${i}`,
+      email: `filler${i}@example.com`,
+    }));
+    const client = makePaginatedListUsersClient([
+      fullPage,
+      [{ id: TARGET_UUID, email: "target@example.com" }],
+    ]);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(client as never);
+
+    const result = await findUserByEmail({ email: "target@example.com" });
+
+    expect(result.ok).toBe(true);
+    expect((result as { ok: true; userId: string }).userId).toBe(TARGET_UUID);
+    expect(client.auth.admin.listUsers).toHaveBeenCalledTimes(2);
+  });
+
+  it("EC2: a user on page 1 is found without requesting page 2", async () => {
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
+    const client = makePaginatedListUsersClient([
+      [{ id: TARGET_UUID, email: "target@example.com" }],
+    ]);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(client as never);
+
+    const result = await findUserByEmail({ email: "target@example.com" });
+
+    expect(result.ok).toBe(true);
+    expect(client.auth.admin.listUsers).toHaveBeenCalledTimes(1);
+  });
+
+  it("EC3: a response that never returns a short page stops at the page cap and returns not_found", async () => {
+    vi.mocked(requireSuperAdmin).mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
+    const fullPage = Array.from({ length: 1000 }, (_, i) => ({
+      id: `filler-${i}`,
+      email: `filler${i}@example.com`,
+    }));
+    const listUsers = vi.fn().mockResolvedValue({ data: { users: fullPage }, error: null });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({
+      auth: { admin: { listUsers, getUserById: vi.fn() } },
+      from: vi.fn(),
+    } as never);
+
+    const result = await findUserByEmail({ email: "never-matches@example.com" });
+
+    expect(result.ok).toBe(false);
+    expect((result as { ok: false; code: string }).code).toBe("not_found");
+    expect(listUsers.mock.calls.length).toBeLessThanOrEqual(50);
   });
 });
