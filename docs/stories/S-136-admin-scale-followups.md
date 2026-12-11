@@ -34,16 +34,16 @@ their dependencies clear) instead of staying here as untestable ACs.
 
 ## Acceptance criteria
 
-- [ ] AC1: `findUserByEmail` paginates through all Supabase Auth users (not
+- [x] AC1: `findUserByEmail` paginates through all Supabase Auth users (not
       just the first 1000) when searching by email.
 
 ## Edge cases
 
-- [ ] EC1: Staff search for a user whose account is beyond the 1000th
+- [x] EC1: Staff search for a user whose account is beyond the 1000th
       Supabase Auth user — must still resolve.
-- [ ] EC2: A user on page 1 (the common case) is still found immediately —
+- [x] EC2: A user on page 1 (the common case) is still found immediately —
       no regression to the existing fast path.
-- [ ] EC3: A corrupted/looping paginated response (e.g. `listUsers` never
+- [x] EC3: A corrupted/looping paginated response (e.g. `listUsers` never
       returns a short page) does not hang — the loop is capped at a maximum
       page count and returns a clear "not found" rather than looping forever.
 
@@ -75,11 +75,11 @@ Types added or changed in `types/` by this story:
 - [x] 3 branch/worktree setup
 - [x] 4 deep gap analysis (folded into Step 2)
 - [x] 5 architect plan (scope narrowed to AC1; AC2/AC3 split to S-137)
-- [ ] 6 TDD red
-- [ ] 7 implement
-- [ ] 8 tests green
-- [ ] 9 check gate
-- [ ] 10 review rounds (0 findings)
+- [x] 6 TDD red
+- [x] 7 implement
+- [x] 8 tests green
+- [x] 9 check gate
+- [x] 10 review rounds (0 findings)
 - [ ] 11 commit + open PR
 - [ ] 12 conflict + CI green
 - [ ] 13 independent review (0 findings) + approve
@@ -155,6 +155,11 @@ Verdict: **APPROVE**, with 2 P2s:
   page has length 1000, triggering one final empty-page fetch before
   stopping). Reviewer: "not a correctness bug... acceptable given
   infrequent admin-only usage." No fix — documented here per the P2 rule.
+
+### Round 3 (reviewer agent)
+Verdict: **APPROVE**, zero findings. Confirmed the round-2 fix is correct and
+matches the implementation; fresh full pass over AC1/EC1/EC2/EC3 found no
+new issues, no security regressions.
 
 ## After this merges
 
