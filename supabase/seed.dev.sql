@@ -493,6 +493,16 @@ BEGIN
     'authenticated', 'authenticated', '', '', '', ''
   ) ON CONFLICT (id) DO NOTHING;
 
+  -- GoTrue requires a matching identities row for email+password sign-in to
+  -- resolve — an auth.users row alone is not sufficient on recent versions.
+  INSERT INTO auth.identities (
+    id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), v_admin_id::text, v_admin_id,
+    jsonb_build_object('sub', v_admin_id::text, 'email', 'admin@ceylonsafety.lk'),
+    'email', now(), now(), now()
+  ) ON CONFLICT (provider_id, provider) DO NOTHING;
+
   INSERT INTO public.profiles (id, display_name, email, status)
   VALUES (v_admin_id, 'Dev Admin', 'admin@ceylonsafety.lk', 'active')
   ON CONFLICT (id) DO NOTHING;
@@ -514,6 +524,14 @@ BEGIN
     '{"display_name":"Dev Customer"}'::jsonb,
     'authenticated', 'authenticated', '', '', '', ''
   ) ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO auth.identities (
+    id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), v_customer_id::text, v_customer_id,
+    jsonb_build_object('sub', v_customer_id::text, 'email', 'customer@ceylonsafety.lk'),
+    'email', now(), now(), now()
+  ) ON CONFLICT (provider_id, provider) DO NOTHING;
 
   INSERT INTO public.profiles (id, display_name, email, status)
   VALUES (v_customer_id, 'Dev Customer', 'customer@ceylonsafety.lk', 'active')
