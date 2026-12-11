@@ -188,6 +188,24 @@ at page 51 (just past the 50-page cap) returns `not_found` with no
 "truncated" signal to the caller. Acceptable trade-off at current/expected
 scale (<<50,000 users); revisit if the site approaches that scale.
 
+### Post-full-review P2 fixes (2026-12-11)
+All 4 outstanding P2s addressed:
+- **Fixed:** "extra listUsers call on exact multiple of 1000" — the loop now
+  stops using `data.nextPage === null` (returned by the Supabase SDK's
+  `Pagination` type) instead of guessing from `users.length < perPage`. This
+  is strictly more correct, not just a workaround.
+- **Fixed:** cap-boundary (page 50) was untested — added
+  "P2: resolves a match sitting exactly on the last allowed page (cap
+  boundary)", confirming a real match at the last allowed page still
+  resolves correctly.
+- **Fixed:** test helper didn't assert `perPage: 1000` on every call — added
+  "P2: always requests perPage: 1000".
+- **Not code-fixable, left as documented limitation:** no snapshot guarantee
+  across pages under concurrent user creation/deletion — this is inherent to
+  paginating a live, mutating list via the Supabase Admin API, which has no
+  snapshot/cursor option. Already documented in the function's docstring;
+  no further code change possible without a different API.
+
 ### Full-review (/full-review pr-138, 2026-12-11)
 Mode B (2 parallel agents: Delivery + Risk). Overall score: 95/100.
 **APPROVE WITH FOLLOW-UPS.** Zero new P0/P1 findings — both agents confirmed

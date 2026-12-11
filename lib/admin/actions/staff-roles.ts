@@ -238,7 +238,10 @@ export async function findUserByEmail(input: {
     const user = data.users.find((u) => u.email?.toLowerCase() === targetEmail);
     if (user) return { ok: true, userId: user.id };
 
-    if (data.users.length < FIND_USER_PAGE_SIZE) break;
+    // nextPage is null on the last page — more reliable than checking page
+    // length, which would issue one wasted extra call when the user count
+    // is an exact multiple of FIND_USER_PAGE_SIZE.
+    if (data.nextPage === null) break;
   }
 
   return { ok: false, code: "not_found" };
