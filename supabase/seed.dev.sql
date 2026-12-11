@@ -468,4 +468,56 @@ INSERT INTO public.download_requests (
   'open'
 ) ON CONFLICT (id) DO NOTHING;
 
+-- ── Dev-only login users (with real auth.users rows + passwords) ─────────────
+-- The test profiles above have no auth.users row, so they cannot sign in.
+-- These two can: admin@ceylonsafety.lk / Admin@123, customer@ceylonsafety.lk /
+-- Customer@123. Safe here only because this whole file aborts above unless
+-- app.environment = 'development'.
+
+DO $$
+DECLARE
+  v_admin_id    uuid := 'aaaaaaaa-0000-0000-0000-000000000001';
+  v_customer_id uuid := 'cccccccc-0000-0000-0000-000000000001';
+BEGIN
+  INSERT INTO auth.users (
+    id, instance_id, email, encrypted_password,
+    email_confirmed_at, created_at, updated_at,
+    raw_app_meta_data, raw_user_meta_data, aud, role,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  ) VALUES (
+    v_admin_id, '00000000-0000-0000-0000-000000000000',
+    'admin@ceylonsafety.lk', crypt('Admin@123', gen_salt('bf')),
+    now(), now(), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"display_name":"Dev Admin"}'::jsonb,
+    'authenticated', 'authenticated', '', '', '', ''
+  ) ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.profiles (id, display_name, email, status)
+  VALUES (v_admin_id, 'Dev Admin', 'admin@ceylonsafety.lk', 'active')
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.user_roles (user_id, role, granted_by)
+  VALUES (v_admin_id, 'admin', v_admin_id)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  INSERT INTO auth.users (
+    id, instance_id, email, encrypted_password,
+    email_confirmed_at, created_at, updated_at,
+    raw_app_meta_data, raw_user_meta_data, aud, role,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  ) VALUES (
+    v_customer_id, '00000000-0000-0000-0000-000000000000',
+    'customer@ceylonsafety.lk', crypt('Customer@123', gen_salt('bf')),
+    now(), now(), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"display_name":"Dev Customer"}'::jsonb,
+    'authenticated', 'authenticated', '', '', '', ''
+  ) ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.profiles (id, display_name, email, status)
+  VALUES (v_customer_id, 'Dev Customer', 'customer@ceylonsafety.lk', 'active')
+  ON CONFLICT (id) DO NOTHING;
+END $$;
+
 COMMIT;
