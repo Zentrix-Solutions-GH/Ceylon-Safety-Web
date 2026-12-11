@@ -6,6 +6,7 @@ import { requireStaff } from "@/lib/auth/server";
 import { writeSessionStart, writeSupportRead, writeAuditRow } from "@/lib/audit/index";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { upstashConfig } from "@/lib/config.upstash";
+import { safeErrorMessage } from "@/lib/errors";
 import { Redis } from "@upstash/redis";
 import { USERS_PAGE_SIZE } from "@/types/user";
 import type { UserListItem, ListUsersResult } from "@/types/user";
@@ -43,7 +44,7 @@ async function getStaffIds(): Promise<string[]> {
     .from("user_roles")
     .select("user_id");
   if (error) {
-    console.error("[listUsers] getStaffIds failed:", error);
+    console.error("[listUsers] getStaffIds failed:", safeErrorMessage(error));
     return _staffIdCache?.ids ?? [];
   }
   const ids = (data ?? [])
@@ -111,7 +112,7 @@ async function writeBulkPagingOnce(actorId: string, sessionKey: string): Promise
     if (nx === null) return; // already written
     await writeAuditRow({ action: "users.bulk_paging" as AuditEventName, actorId, entityType: "session", entityId: sessionKey });
   } catch (err) {
-    console.error("[listUsers] writeBulkPagingOnce failed:", err);
+    console.error("[listUsers] writeBulkPagingOnce failed:", safeErrorMessage(err));
   }
 }
 
@@ -140,7 +141,7 @@ export async function listUsers({
   const sessionKey = user.lastFullSignIn ?? user.id;
 
   // Session-start audit (idempotent)
-  try { await writeSessionStart(actorId, sessionKey); } catch (e) { console.error("[listUsers] writeSessionStart failed:", e); }
+  try { await writeSessionStart(actorId, sessionKey); } catch (e) { console.error("[listUsers] writeSessionStart failed:", safeErrorMessage(e)); }
 
   // Search validation (before rate-limit check)
   if (search !== undefined) {
@@ -210,7 +211,7 @@ export async function listUsers({
     .range(offset, offset + PAGE_SIZE - 1);
 
   if (error) {
-    console.error("[listUsers] query failed:", error);
+    console.error("[listUsers] query failed:", safeErrorMessage(error));
     return { ok: false, code: "internal_error" };
   }
 
@@ -229,7 +230,7 @@ export async function listUsers({
         await writeSupportRead(actorId, sessionKey, "users_list", "all");
         _supportReadWritten.add(supportKey);
       } catch (e) {
-        console.error("[listUsers] writeSupportRead failed:", e);
+        console.error("[listUsers] writeSupportRead failed:", safeErrorMessage(e));
       }
     }
   }

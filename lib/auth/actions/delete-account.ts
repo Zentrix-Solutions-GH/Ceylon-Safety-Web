@@ -68,10 +68,10 @@ export async function deleteAccount(input: DeleteAccountInput): Promise<DeleteAc
   // private.anonymise_user is in the private schema (SECURITY DEFINER, not in typed RPC list)
   // so we use the service role client and cast the rpc name.
   const serviceClient = createSupabaseServiceRoleClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: anonymiseError } = await (serviceClient as any).rpc("private.anonymise_user", {
-    p_user_id: userId,
-  });
+  const { error: anonymiseError } = await serviceClient.rpc(
+    "private.anonymise_user" as Parameters<typeof serviceClient.rpc>[0],
+    { p_user_id: userId } as Parameters<typeof serviceClient.rpc>[1],
+  );
 
   if (anonymiseError) {
     // restrict_violation means the DB refused to anonymise a staff account
