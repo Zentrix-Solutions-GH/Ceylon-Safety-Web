@@ -188,6 +188,15 @@ at page 51 (just past the 50-page cap) returns `not_found` with no
 "truncated" signal to the caller. Acceptable trade-off at current/expected
 scale (<<50,000 users); revisit if the site approaches that scale.
 
+### Full-review (/full-review pr-138, 2026-12-11)
+Mode B (2 parallel agents: Delivery + Risk). Overall score: 95/100.
+**APPROVE WITH FOLLOW-UPS.** Zero new P0/P1 findings — both agents confirmed
+AC1/EC1/EC2/EC3 fully covered and tested, no security/architecture
+regressions. All P2s surfaced were already identified in rounds 1-3 and the
+Step 13 panel above (cap-boundary untested, no snapshot guarantee across
+pages, one harmless extra listUsers call, perPage not asserted in test
+helper) — nothing new. Follow-ups: S-137.
+
 ## After this merges
 
 - S-137 (draft) tracks the 2 deferred items (rate-limit blocking mode,
