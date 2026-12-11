@@ -1,7 +1,7 @@
 ---
 id: S-136
-title: Admin scale/robustness follow-ups (staff lookup pagination, rate-limit blocking mode, PayHere retrieval)
-status: ready
+title: Staff lookup pagination (findUserByEmail beyond 1000 users)
+status: in-progress
 owner: backend
 risk: normal
 branch: feature/S-136-s-136
@@ -12,32 +12,21 @@ reqs: [REQ-130, REQ-150]
 
 ## Goal
 
-Three known, already-documented gaps surfaced by a codebase scan on 2026-12-11.
-Each is a deliberate TODO left by its original story with an explicit reason —
-none is a silent bug — but each has a real-world trigger that will turn it
-into an incident if left unaddressed. Bundle them into one follow-up story
-since they are all small, independent, admin-panel robustness items.
+`findUserByEmail` is capped at the first 1000 Supabase Auth users
+(`lib/admin/actions/staff-roles.ts:212` calls
+`serviceClient.auth.admin.listUsers({ perPage: 1000 })` and searches only that
+page). Once the site has more than 1000 Auth users, staff lookups for users
+beyond that page silently fail to find a match. Found by a codebase scan on
+2026-12-11.
 
-1. **`findUserByEmail` is capped at 1000 users.**
-   `lib/admin/actions/staff-roles.ts:212` calls
-   `serviceClient.auth.admin.listUsers({ perPage: 1000 })` and searches the
-   first page only. Once the site has more than 1000 Supabase Auth users,
-   staff lookups for users beyond that page silently fail to find a match.
-
-2. **Admin write rate limit is in "open" (non-blocking) mode.**
-   `lib/ratelimit/index.ts:216-222` — `checkAdminWriteLimit` runs with
-   `mode: "open"`, meaning an Upstash outage (or the rate limit itself, per
-   the `onOutage` callback design) lets admin writes through rather than
-   blocking them. The TODO ties switching to blocking mode to S-008
-   (Sentry/outage monitoring) going live — confirm S-008's current status
-   before flipping this.
-
-3. **PayHere order-status retrieval is unimplemented.**
-   `lib/admin/actions/orders.ts:514` returns `not_implemented` for any call
-   to retrieve live order status from PayHere's API. Blocked on PayHere
-   retrieval API endpoint + credentials being confirmed (commerce design
-   section 19, fact 8). The admin UI is expected to hide the triggering
-   button until this ships (confirm that hiding is actually in place).
+**Scope note:** this story originally bundled 2 more items (admin rate-limit
+blocking mode, PayHere order retrieval). Both are hard-blocked on external
+dependencies that are not yet resolved (S-008 outage monitoring not live;
+REQ-157 PayHere approval still OPEN) — coding around them would mean either
+guessing at an unconfirmed API shape or writing a test for behavior that
+isn't changing. Per this story's own "Out of scope" rule and architect
+feedback at Step 5, they are split into S-137 (draft, to be picked up once
+their dependencies clear) instead of staying here as untestable ACs.
 
 ## Requirements covered
 
@@ -47,49 +36,86 @@ since they are all small, independent, admin-panel robustness items.
 
 - [ ] AC1: `findUserByEmail` paginates through all Supabase Auth users (not
       just the first 1000) when searching by email.
-- [ ] AC2: Confirm S-008 (or its successor) is live; if so, switch
-      `checkAdminWriteLimit` to `mode: "blocking"`. If not live yet, leave as
-      `open` and re-state the dependency explicitly rather than closing this AC.
-- [ ] AC3: Implement PayHere order-status retrieval once the API
-      endpoint/credentials are confirmed, OR confirm the admin UI correctly
-      hides the retrieval button while it remains unimplemented (whichever is
-      actually blocking; do not guess at PayHere's API shape).
 
 ## Edge cases
 
 - [ ] EC1: Staff search for a user whose account is beyond the 1000th
       Supabase Auth user — must still resolve.
-- [ ] EC2: Upstash outage under blocking mode — admin write must be refused,
-      not silently allowed (verify this doesn't lock out legitimate staff
-      during a transient blip; confirm the intended retry/backoff UX).
+- [ ] EC2: A user on page 1 (the common case) is still found immediately —
+      no regression to the existing fast path.
+- [ ] EC3: A corrupted/looping paginated response (e.g. `listUsers` never
+      returns a short page) does not hang — the loop is capped at a maximum
+      page count and returns a clear "not found" rather than looping forever.
 
 ## Contract
 
 Types added or changed in `types/` by this story:
-- (none expected; confirm during planning)
+- (none)
 
 ## Out of scope
 
-- AC2/AC3 are hard-blocked on external dependencies (S-008 status, PayHere
-  credentials) — if those are not resolved when this story is picked up, split
-  them into their own follow-up stories rather than guessing at the missing
-  piece.
+- Admin rate-limit blocking mode and PayHere order retrieval — split into
+  S-137 (draft), blocked on S-008 and REQ-157 respectively.
 
 ## Assumptions accepted
 
-- (none yet — fill in during /story-run if any ASSUMED design items are used)
+- (none — no ASSUMED design items used)
 
 ## Test plan
 
 | Test | Type | File |
 |---|---|---|
-| AC1: lookup finds a user past page 1 | unit | `__tests__/lib/admin/staff-roles.test.ts` |
-| AC2: blocking mode refuses writes on simulated outage | unit | `__tests__/lib/ratelimit/*.test.ts` |
-| AC3: retrieval happy path + not-implemented guard | unit | `__tests__/lib/admin/orders.test.ts` |
+| AC1/EC2: user on page 1 found immediately (existing fast path, regression) | unit | `__tests__/lib/admin/staff-roles.test.ts` |
+| AC1/EC1: user beyond page 1 is found | unit | `__tests__/lib/admin/staff-roles.test.ts` |
+| EC3: max-page cap returns not-found instead of looping | unit | `__tests__/lib/admin/staff-roles.test.ts` |
+
+## Progress
+- [x] 1 preflight
+- [x] 2 initial blocker check
+- [x] 3 branch/worktree setup
+- [x] 4 deep gap analysis (folded into Step 2)
+- [x] 5 architect plan (scope narrowed to AC1; AC2/AC3 split to S-137)
+- [ ] 6 TDD red
+- [ ] 7 implement
+- [ ] 8 tests green
+- [ ] 9 check gate
+- [ ] 10 review rounds (0 findings)
+- [ ] 11 commit + open PR
+- [ ] 12 conflict + CI green
+- [ ] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close
 
 ## Plan
 
-(filled in by /story-run at Step 3)
+Prior art: `grep -ril "staff.*lookup\|listUsers.*pagination" docs/` — the
+original lookup was implemented in `S-039-staff-role-actions.md` (merged),
+which documented the 1000-user cap as a known limitation ("replace with a
+paginated loop before 1000-user threshold is reached"). This story extends
+that implementation; it does not supersede it. Confirmed by story-analyst
+(Step 2) as SAFE TO PLAN, no OPEN requirement blocks this AC.
+
+### Files to change
+
+**lib/admin/actions/staff-roles.ts**
+- `findUserByEmail`: replace the single `listUsers({ perPage: 1000 })` call
+  with a loop that pages through `listUsers({ page, perPage: 1000 })`,
+  checking each page for a match before requesting the next. Stop when:
+  (a) a match is found, (b) a page returns fewer than `perPage` users (last
+  page), or (c) a hard cap of 50 pages (50,000 users) is reached — return
+  `{ ok: false, code: "not_found" }` in the cap case rather than looping
+  forever on a malformed response (per architect feedback).
+- Keep the existing Super Admin gate (`requireSuperAdmin()`) unchanged — no
+  new security surface; still read-only, still admin-gated.
+- Note on performance (10k-row check): this runs once per interactive staff
+  lookup (Super Admin only, infrequent), so sequential paging — up to 10
+  calls at 10,000 users — is an acceptable trade for correctness. State this
+  explicitly rather than leaving it implicit (per architect feedback).
+
+### Step order
+1. Write failing tests for AC1/EC1/EC2/EC3 in `__tests__/lib/admin/staff-roles.test.ts`
+2. Implement the pagination loop in `findUserByEmail`
+3. `npx vitest run`
+4. `bash scripts/check.sh`
 
 ## Evidence
 
@@ -101,5 +127,5 @@ Types added or changed in `types/` by this story:
 
 ## After this merges
 
-- Re-confirm REQ-157 (PayHere merchant/domain approval) status before AC3 can
-  fully close — it is OPEN per the requirements doc and can block launch.
+- S-137 (draft) tracks the 2 deferred items (rate-limit blocking mode,
+  PayHere retrieval) — pick it up once S-008 is live and/or REQ-157 resolves.
