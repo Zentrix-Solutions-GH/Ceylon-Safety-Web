@@ -468,4 +468,88 @@ INSERT INTO public.download_requests (
   'open'
 ) ON CONFLICT (id) DO NOTHING;
 
+-- ── Dev-only login users (with real auth.users rows + passwords) ─────────────
+-- The test profiles above have no auth.users row, so they cannot sign in.
+-- These two can: admin@ceylonsafety.lk / Admin@123 (display name "Dev Owner" —
+-- not "Dev Admin": profiles_sanitise bans the word "admin" in display_name),
+-- customer@ceylonsafety.lk / Customer@123. Safe here only because this whole
+-- file aborts above unless app.environment = 'development'.
+
+DO $$
+DECLARE
+  v_admin_id    uuid := 'aaaaaaaa-0000-0000-0000-000000000001';
+  v_customer_id uuid := 'cccccccc-0000-0000-0000-000000000001';
+BEGIN
+  INSERT INTO auth.users (
+    id, instance_id, email, encrypted_password,
+    email_confirmed_at, created_at, updated_at,
+    raw_app_meta_data, raw_user_meta_data, aud, role,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  ) VALUES (
+    v_admin_id, '00000000-0000-0000-0000-000000000000',
+    'admin@ceylonsafety.lk', crypt('Admin@123', gen_salt('bf')),
+    now(), now(), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"display_name":"Dev Admin"}'::jsonb,
+    'authenticated', 'authenticated', '', '', '', ''
+  ) ON CONFLICT (id) DO NOTHING;
+
+  -- GoTrue requires a matching identities row for email+password sign-in to
+  -- resolve — an auth.users row alone is not sufficient on recent versions.
+  INSERT INTO auth.identities (
+    id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), v_admin_id::text, v_admin_id,
+    jsonb_build_object('sub', v_admin_id::text, 'email', 'admin@ceylonsafety.lk'),
+    'email', now(), now(), now()
+  ) ON CONFLICT (provider_id, provider) DO NOTHING;
+
+  -- The auth.users insert above already fired handle_new_user, which created
+  -- a profiles row via create_profile_for — that function only reads
+  -- first_name/given_name/full_name/last_name/family_name from
+  -- raw_user_meta_data, not display_name, so it falls back to a random
+  -- "Member<hash>" name. UPDATE (not INSERT ON CONFLICT DO NOTHING) to
+  -- actually set it on the row that already exists.
+  -- Name deliberately avoids the word "admin": private.sanitise_profile
+  -- (BEFORE INSERT OR UPDATE on profiles) bans staff-like words
+  -- (admin/staff/support/...) in display_name on every write, by design,
+  -- to stop customers impersonating staff — it would silently override
+  -- "Dev Admin" back to a random "Member<hash>" name on this very UPDATE.
+  UPDATE public.profiles
+  SET display_name = 'Dev Owner', email = 'admin@ceylonsafety.lk', status = 'active'
+  WHERE id = v_admin_id;
+
+  INSERT INTO public.user_roles (user_id, role, granted_by)
+  VALUES (v_admin_id, 'admin', v_admin_id)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  INSERT INTO auth.users (
+    id, instance_id, email, encrypted_password,
+    email_confirmed_at, created_at, updated_at,
+    raw_app_meta_data, raw_user_meta_data, aud, role,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  ) VALUES (
+    v_customer_id, '00000000-0000-0000-0000-000000000000',
+    'customer@ceylonsafety.lk', crypt('Customer@123', gen_salt('bf')),
+    now(), now(), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"display_name":"Dev Customer"}'::jsonb,
+    'authenticated', 'authenticated', '', '', '', ''
+  ) ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO auth.identities (
+    id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), v_customer_id::text, v_customer_id,
+    jsonb_build_object('sub', v_customer_id::text, 'email', 'customer@ceylonsafety.lk'),
+    'email', now(), now(), now()
+  ) ON CONFLICT (provider_id, provider) DO NOTHING;
+
+  -- Same reason as the admin profile above — the trigger-created row
+  -- already exists by this point.
+  UPDATE public.profiles
+  SET display_name = 'Dev Customer', email = 'customer@ceylonsafety.lk', status = 'active'
+  WHERE id = v_customer_id;
+END $$;
+
 COMMIT;
