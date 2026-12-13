@@ -1,1 +1,3 @@
-﻿# ads.txt - always served whatever the consent or ads switch
+# PLACEHOLDER — replace pub-0000000000000000 with the real pub-id from the
+# client's Google AdSense account before go-live. Format: google.com, <pub-id>, DIRECT, <fingerprint>
+google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

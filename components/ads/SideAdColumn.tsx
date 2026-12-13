@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { getAdsSettings } from "@/lib/settings/ads";
 import { AdUnit } from "@/components/ads/AdUnit";
 
@@ -8,7 +9,12 @@ interface SideAdColumnProps {
 const isDev = process.env.NODE_ENV === "development";
 
 export async function SideAdColumn({ side }: SideAdColumnProps) {
-  const ads = await getAdsSettings();
+  let ads;
+  try {
+    ads = await getAdsSettings();
+  } catch {
+    return null;
+  }
   const slot = side === "left" ? ads.slotLeft : ads.slotRight;
 
   if (isDev) {
@@ -26,8 +32,14 @@ export async function SideAdColumn({ side }: SideAdColumnProps) {
     return null;
   }
 
+  // Server-side consent check: only reserve layout space when visitor has accepted
+  const cookieStore = await cookies();
+  if (cookieStore.get("hs_consent")?.value !== "accepted") {
+    return null;
+  }
+
   return (
-    <div className="sticky top-20 bottom-0">
+    <div style={{ width: "160px" }} className="sticky top-20">
       <AdUnit clientId={ads.clientId} slot={slot} />
     </div>
   );
