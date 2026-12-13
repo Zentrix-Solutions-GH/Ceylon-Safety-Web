@@ -1,7 +1,7 @@
 ---
 id: S-113
 title: Ad columns + AdSense tag with consent gate
-status: in-progress
+status: pr-open
 owner: frontend
 risk: sensitive
 branch: feature/S-113-ad-columns
