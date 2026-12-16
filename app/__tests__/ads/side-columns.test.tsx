@@ -5,7 +5,12 @@ import { render } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const mockCookiesGet = vi.fn();
+const nowS = Math.floor(Date.now() / 1000);
+const mockCookiesGet = vi.fn((name: string) => {
+  if (name === "hs_consent") return { value: "accepted" };
+  if (name === "hs_consent_ts") return { value: String(nowS) };
+  return undefined;
+});
 vi.mock("next/headers", () => ({
   cookies: vi.fn().mockResolvedValue({ get: mockCookiesGet }),
 }));
@@ -72,21 +77,25 @@ vi.mock("next/navigation", () => ({
 
 describe("SideAdColumn — sticky wrapper (AC4)", () => {
   beforeEach(() => {
-    // Default: consent accepted
-    mockCookiesGet.mockReturnValue({ value: "accepted" });
+    // Default: consent accepted with valid timestamp
+    mockCookiesGet.mockImplementation((name: string) => {
+      if (name === "hs_consent") return { value: "accepted" };
+      if (name === "hs_consent_ts") return { value: String(nowS) };
+      return undefined;
+    });
   });
 
-  it("production: sticky wrapper has 'sticky' class and no 'bottom-0'", async () => {
-    const { SideAdColumn } = await import("@/components/ads/SideAdColumn");
+  it("production: sticky wrapper has 'sticky' and 'bottom-0' classes (AC4 — stops at footer)", async () => {
+    const { SideAdColumn } = await vi.importActual<typeof import("@/components/ads/SideAdColumn")>("@/components/ads/SideAdColumn");
     const ui = await SideAdColumn({ side: "left" });
     const { container } = render(ui as React.ReactElement);
     const sticky = container.querySelector(".sticky");
     expect(sticky).not.toBeNull();
-    expect(sticky?.classList.contains("bottom-0")).toBe(false);
+    expect(sticky?.classList.contains("bottom-0")).toBe(true);
   });
 
   it("production: width is on the inner wrapper, not the aside", async () => {
-    const { SideAdColumn } = await import("@/components/ads/SideAdColumn");
+    const { SideAdColumn } = await vi.importActual<typeof import("@/components/ads/SideAdColumn")>("@/components/ads/SideAdColumn");
     const ui = await SideAdColumn({ side: "right" });
     const { container } = render(ui as React.ReactElement);
     const wrapper = container.firstElementChild as HTMLElement | null;
@@ -94,14 +103,14 @@ describe("SideAdColumn — sticky wrapper (AC4)", () => {
   });
 
   it("returns null when consent cookie is 'rejected' — no layout space reserved (AC5)", async () => {
-    mockCookiesGet.mockReturnValue({ value: "rejected" });
+    mockCookiesGet.mockImplementation(() => ({ value: "rejected" }));
     const { SideAdColumn } = await vi.importActual<typeof import("@/components/ads/SideAdColumn")>("@/components/ads/SideAdColumn");
     const ui = await SideAdColumn({ side: "left" });
     expect(ui).toBeNull();
   });
 
   it("returns null when consent cookie is absent — no layout space reserved (AC5)", async () => {
-    mockCookiesGet.mockReturnValue(undefined);
+    mockCookiesGet.mockImplementation(() => undefined);
     const { SideAdColumn } = await vi.importActual<typeof import("@/components/ads/SideAdColumn")>("@/components/ads/SideAdColumn");
     const ui = await SideAdColumn({ side: "left" });
     expect(ui).toBeNull();

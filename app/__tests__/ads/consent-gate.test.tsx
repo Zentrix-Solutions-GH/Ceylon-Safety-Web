@@ -116,12 +116,21 @@ describe("AdsScriptGate — fail-closed (EC5)", () => {
       slotRight: null,
       slotInArticle: null,
     });
+    // isAdAllowed must return true so ScriptGate loads
+    mockIsAdAllowed.mockReturnValue(true);
 
     const { AdsScriptGate } = await import(
       "@/components/layout/AdsScriptGate"
     );
+    const { render: rtlRender, act } = await import("@testing-library/react");
     const ui = await AdsScriptGate();
-    // Should render without throwing
     expect(ui).not.toBeNull();
+
+    // Render the returned element and confirm the clientId flows to ScriptGate (via script src)
+    const { container } = rtlRender(ui as React.ReactElement);
+    await act(async () => {});
+    const script = container.querySelector("[data-testid='adsense-script']");
+    expect(script).not.toBeNull();
+    expect(script?.getAttribute("data-src")).toContain("ca-pub-456");
   });
 });

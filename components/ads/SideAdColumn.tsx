@@ -7,6 +7,8 @@ interface SideAdColumnProps {
 }
 
 const isDev = process.env.NODE_ENV === "development";
+// Mirror the 180-day TTL from lib/consent/index.ts
+const CONSENT_LIFETIME_S = 180 * 24 * 60 * 60;
 
 export async function SideAdColumn({ side }: SideAdColumnProps) {
   let ads;
@@ -32,14 +34,19 @@ export async function SideAdColumn({ side }: SideAdColumnProps) {
     return null;
   }
 
-  // Server-side consent check: only reserve layout space when visitor has accepted
+  // Server-side consent check: mirrors client-side getConsent() TTL logic
   const cookieStore = await cookies();
   if (cookieStore.get("hs_consent")?.value !== "accepted") {
     return null;
   }
+  const tsRaw = cookieStore.get("hs_consent_ts")?.value;
+  if (!tsRaw) return null;
+  const ts = parseInt(tsRaw, 10);
+  if (!Number.isFinite(ts)) return null;
+  if (Math.floor(Date.now() / 1000) - ts > CONSENT_LIFETIME_S) return null;
 
   return (
-    <div style={{ width: "160px" }} className="sticky top-20">
+    <div style={{ width: "160px" }} className="sticky top-20 bottom-0">
       <AdUnit clientId={ads.clientId} slot={slot} />
     </div>
   );

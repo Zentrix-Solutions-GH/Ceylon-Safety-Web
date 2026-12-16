@@ -72,7 +72,7 @@ export default async function ArticleSlugPage({ params }: Props) {
   return (
     <div className="relative mx-auto flex max-w-7xl items-start gap-8 px-4">
       <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.left")}>
-        <Suspense>
+        <Suspense fallback={null}>
           <SideAdColumn side="left" />
         </Suspense>
       </aside>
@@ -182,7 +182,7 @@ export default async function ArticleSlugPage({ params }: Props) {
       </div>
       </article>
       <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.right")}>
-        <Suspense>
+        <Suspense fallback={null}>
           <SideAdColumn side="right" />
         </Suspense>
       </aside>
