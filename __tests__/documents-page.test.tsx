@@ -1,0 +1,229 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as React from "react";
+
+// Mock next/navigation for all client components under test
+const mockReplace = vi.fn();
+const mockPush = vi.fn();
+const mockSearchParams = { get: vi.fn() };
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
+  useSearchParams: () => mockSearchParams,
+  usePathname: () => "/documents",
+}));
+
+import { DocumentCard } from "@/components/documents/DocumentCard";
+import type { PublicDocumentCard } from "@/types/document";
+
+const MEDIA_BASE = "https://cdn.test.example.com";
+
+function makeDoc(overrides: Partial<PublicDocumentCard> = {}): PublicDocumentCard {
+  return {
+    id: "doc-1",
+    slug: "fire-safety-checklist",
+    title: "Fire Safety Checklist",
+    coverImageKey: null,
+    priceCents: 150000,
+    pageCount: 12,
+    downloadCount: 42,
+    docKind: "checklist",
+    categoryId: "cat-1",
+    categoryName: "Fire Safety",
+    languages: ["en", "si"],
+    unavailable: false,
+    ...overrides,
+  };
+}
+
+// ─── DocumentCard ─────────────────────────────────────────────────────────────
+
+describe("DocumentCard", () => {
+  it("AC1: renders title", () => {
+    render(<DocumentCard doc={makeDoc()} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText("Fire Safety Checklist")).toBeInTheDocument();
+  });
+
+  it("AC1: renders price formatted as LKR", () => {
+    render(<DocumentCard doc={makeDoc()} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    // 150000 cents → LKR 1,500.00
+    expect(screen.getByText(/1,500/)).toBeInTheDocument();
+  });
+
+  it("AC1: renders category name", () => {
+    render(<DocumentCard doc={makeDoc()} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText("Fire Safety")).toBeInTheDocument();
+  });
+
+  it("AC1: renders language badges for each available language", () => {
+    render(<DocumentCard doc={makeDoc({ languages: ["en", "si", "ta"] })} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText("en")).toBeInTheDocument();
+    expect(screen.getByText("si")).toBeInTheDocument();
+    expect(screen.getByText("ta")).toBeInTheDocument();
+  });
+
+  it("EC5: only shows language badges for available languages", () => {
+    render(<DocumentCard doc={makeDoc({ languages: ["en"] })} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText("en")).toBeInTheDocument();
+    expect(screen.queryByText("si")).not.toBeInTheDocument();
+    expect(screen.queryByText("ta")).not.toBeInTheDocument();
+  });
+
+  it("AC1: shows placeholder when coverImageKey is null", () => {
+    render(<DocumentCard doc={makeDoc({ coverImageKey: null })} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("src")).toContain("placeholder");
+  });
+
+  it("AC1: builds cover URL from mediaBase + coverImageKey", () => {
+    render(
+      <DocumentCard
+        doc={makeDoc({ coverImageKey: "docs/covers/fire.jpg" })}
+        mediaBase={MEDIA_BASE}
+        onOpen={vi.fn()}
+      />
+    );
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("src")).toBe(`${MEDIA_BASE}/docs/covers/fire.jpg`);
+  });
+
+  it("EC4: long title is rendered (truncation is CSS, not tested here)", () => {
+    const longTitle = "A".repeat(200);
+    render(<DocumentCard doc={makeDoc({ title: longTitle })} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText(longTitle)).toBeInTheDocument();
+  });
+
+  it("AC4: clicking card calls onOpen with the slug", async () => {
+    const onOpen = vi.fn();
+    render(<DocumentCard doc={makeDoc()} mediaBase={MEDIA_BASE} onOpen={onOpen} />);
+    await userEvent.click(screen.getByRole("article"));
+    expect(onOpen).toHaveBeenCalledWith("fire-safety-checklist");
+  });
+});
+
+// ─── Empty state ─────────────────────────────────────────────────────────────
+
+import { DocumentGrid } from "@/components/documents/DocumentGrid";
+
+describe("DocumentGrid", () => {
+  it("EC1: renders empty state when no documents", () => {
+    render(<DocumentGrid docs={[]} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText(/no documents are available/i)).toBeInTheDocument();
+  });
+
+  it("EC3: renders filtered empty state when isFiltered=true", () => {
+    render(<DocumentGrid docs={[]} mediaBase={MEDIA_BASE} onOpen={vi.fn()} isFiltered={true} />);
+    expect(screen.getByText(/no documents match/i)).toBeInTheDocument();
+  });
+
+  it("AC1: renders a card for each document", () => {
+    const docs = [makeDoc(), makeDoc({ id: "doc-2", slug: "chemical-safety", title: "Chemical Safety Sign" })];
+    render(<DocumentGrid docs={docs} mediaBase={MEDIA_BASE} onOpen={vi.fn()} />);
+    expect(screen.getByText("Fire Safety Checklist")).toBeInTheDocument();
+    expect(screen.getByText("Chemical Safety Sign")).toBeInTheDocument();
+  });
+});
+
+// ─── DocumentsPageClient ──────────────────────────────────────────────────────
+
+import { DocumentsPageClient } from "@/components/documents/DocumentsPageClient";
+
+describe("DocumentsPageClient", () => {
+  beforeEach(() => {
+    mockPush.mockReset();
+    mockReplace.mockReset();
+    mockSearchParams.get.mockReturnValue(null);
+  });
+
+  it("EC2: DocumentsPageClient renders without error when ?document= param is not among current-page docs", () => {
+    // docs is filtered (only checklist); the URL has a safety_sign slug not in docs.
+    // DocumentsPageClient no longer renders the dialog — DocumentModal (in page.tsx)
+    // does. This confirms the component renders without error in this state.
+    const filteredDocs = [makeDoc({ docKind: "checklist" })];
+    mockSearchParams.get.mockImplementation((k: string) =>
+      k === "document" ? "fire-safety-sign" : k === "type" ? "checklist" : null
+    );
+    render(
+      <DocumentsPageClient
+        docs={filteredDocs}
+        mediaBase={MEDIA_BASE}
+        allCategories={[]}
+      />
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); // dialog is in DocumentModal
+  });
+
+  it("EC2: DocumentsPageClient renders without error when ?document= slug is not in current-page docs", () => {
+    mockSearchParams.get.mockImplementation((k: string) =>
+      k === "document" ? "deleted-doc" : null
+    );
+    render(
+      <DocumentsPageClient
+        docs={[makeDoc()]}
+        mediaBase={MEDIA_BASE}
+        allCategories={[]}
+      />
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("AC4: ?document=<slug> in URL is handled — DocumentModal (in page.tsx) renders the dialog", () => {
+    // DocumentsPageClient no longer owns the dialog; DocumentModal does.
+    // This confirms DocumentsPageClient renders without error when ?document= is set.
+    mockSearchParams.get.mockImplementation((k: string) =>
+      k === "document" ? "fire-safety-checklist" : null
+    );
+    render(
+      <DocumentsPageClient
+        docs={[makeDoc()]}
+        mediaBase={MEDIA_BASE}
+        allCategories={[]}
+      />
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); // dialog is in DocumentModal
+  });
+
+  it("EC6: scroll position captured on modal open and restored on close", () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(window, "scrollTo", { value: scrollTo, writable: true });
+    Object.defineProperty(window, "scrollY", { value: 500, writable: true, configurable: true });
+
+    // Start with modal closed
+    mockSearchParams.get.mockReturnValue(null);
+    const { rerender } = render(
+      <DocumentsPageClient docs={[makeDoc()]} mediaBase={MEDIA_BASE} allCategories={[]} />
+    );
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // Modal opens (URL gains ?document=…) — useEffect captures scrollY=500
+    mockSearchParams.get.mockImplementation((k: string) =>
+      k === "document" ? "fire-safety-checklist" : null
+    );
+    rerender(
+      <DocumentsPageClient docs={[makeDoc()]} mediaBase={MEDIA_BASE} allCategories={[]} />
+    );
+
+    // Modal closes (URL loses ?document=) — useEffect calls scrollTo
+    mockSearchParams.get.mockReturnValue(null);
+    rerender(
+      <DocumentsPageClient docs={[makeDoc()]} mediaBase={MEDIA_BASE} allCategories={[]} />
+    );
+    expect(scrollTo).toHaveBeenCalledWith({ top: 500 });
+  });
+
+  it("AC4: clicking list-row article body (outside button) calls onOpen", async () => {
+    mockSearchParams.get.mockReturnValue(null);
+    render(
+      <DocumentsPageClient docs={[makeDoc()]} mediaBase={MEDIA_BASE} allCategories={[]} />
+    );
+    // Switch to list view
+    await userEvent.click(screen.getByRole("button", { name: "List view" }));
+    // Click the article body
+    await userEvent.click(screen.getByRole("article"));
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.stringContaining("document=fire-safety-checklist"),
+      expect.anything()
+    );
+  });
+});

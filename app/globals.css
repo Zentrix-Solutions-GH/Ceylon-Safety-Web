@@ -2,11 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
-/* TODO(S-022): add .dark { ... } token overrides once S-022 (design tokens) resolves */
+/* No dark mode in v1 — decision F4. Do not add dark: variants or prefers-color-scheme colour rules. */
+
+@keyframes heroFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
 
 @layer base {
   :root {
-    /* Ceylon Safety brand — #E30613 red, #3D3D3D charcoal */
+    /* ── Brand colours ── */
+    --primary: 0 100% 38%;              /* #C00000 brand red */
+    --primary-foreground: 0 0% 100%;
+    --primary-dark: 0 100% 31%;         /* #a00000 hover / pressed state */
+    --primary-darker: 0 100% 27%;       /* #8B0000 deep accent / left panel overlay */
+    --primary-deepest: 0 100% 15%;      /* #4a0000 gradient bottom / deepest overlay */
+
+    /* brand-red-text: text-only red, must be ≥4.5:1 on white. #C00000 = 5.9:1 ✓ */
+    --brand-red-text: 0 100% 38%;
+
+    /* logo-red: large-area and logo red only — separate semantic role from brand-red-text */
+    --logo-red: 0 100% 38%;
+
+    /* surface-dark: dark section backgrounds (hero, footer) */
+    --surface-dark: 0 0% 10%;           /* #1a1a1a */
+
+    /* ── Semantic status colours ── */
+    --success: 142 71% 45%;             /* #22c552 */
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 50%;              /* #f59e0b */
+    --warning-foreground: 0 0% 10%;
+
+    /* danger / destructive: ~3.78:1 on white — use for backgrounds, borders and icons ONLY.
+       For red error TEXT on a white surface use brand-red-text (4.83:1) instead. */
+    --danger: 0 84% 60%;
+    --danger-foreground: 0 0% 100%;
+
+    --destructive: var(--danger);
+    --destructive-foreground: 0 0% 100%;
+
+    /* ── Surface / layout ── */
     --background: 0 0% 100%;
     --foreground: 0 0% 10%;
 
@@ -15,9 +51,6 @@
 
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 10%;
-
-    --primary: 357 95% 46%;       /* #E30613 */
-    --primary-foreground: 0 0% 100%;
 
     --secondary: 240 5% 96%;
     --secondary-foreground: 0 0% 10%;
@@ -28,22 +61,39 @@
     --accent: 357 95% 95%;
     --accent-foreground: 357 95% 35%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 100%;
-
     --border: 240 6% 90%;
     --input: 240 6% 90%;
-    --ring: 357 95% 46%;          /* focus ring = brand red */
 
+    /* focus-ring: must be ≥3:1 on white. Brand red = 4.83:1 ✓ */
+    --focus-ring: 357 95% 46%;
+    --ring: var(--focus-ring);
+
+    /* ── Shape ── */
     --radius: 0.5rem;
+
+    /* ── Shadows ── */
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+
+    /* ── Typography ── */
+    /* Variables hold only the font name; generics belong at the tail of the cascade (body below). */
+    --font-sans: "Inter";
+    --font-sinhala: "Noto Sans Sinhala";
+    --font-tamil: "Noto Sans Tamil";
   }
 }
 
 @layer base {
+  /* WCAG 2.4.11: sticky header (h-16 = 4rem) must not hide anchor-linked headings. */
+  html {
+    scroll-padding-top: 4rem;
+  }
   * {
     @apply border-border;
   }
   body {
+    /* EC1: fallback stack keeps text readable if font files fail */
+    font-family: var(--font-sans), var(--font-sinhala), var(--font-tamil), system-ui, sans-serif;
     @apply bg-background text-foreground;
     font-synthesis: none;
     text-rendering: optimizeLegibility;

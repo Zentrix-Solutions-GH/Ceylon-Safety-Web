@@ -39,14 +39,14 @@ export type Database = {
                   ]
                 },"admin_audit_log": {
                   Row: {
-                    "action": string,"actor_id": string,"after": Json | null,"before": Json | null,"created_at": string,"entity_id": string | null,"entity_type": string | null,"id": number
+                    "action": string,"actor_id": string | null,"after": Json | null,"before": Json | null,"created_at": string,"entity_id": string | null,"entity_type": string | null,"id": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "action": string,"actor_id": string,"after"?: Json | null,"before"?: Json | null,"created_at"?: string,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never
+                    "action": string,"actor_id"?: string | null,"after"?: Json | null,"before"?: Json | null,"created_at"?: string,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never
                   }
                   Update: {
-                    "action"?: string,"actor_id"?: string,"after"?: Json | null,"before"?: Json | null,"created_at"?: string,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never
+                    "action"?: string,"actor_id"?: string | null,"after"?: Json | null,"before"?: Json | null,"created_at"?: string,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: never
                   }
                   Relationships: [
                     {
@@ -161,14 +161,14 @@ isOneToOne: false
                   ]
                 },"articles": {
                   Row: {
-                    "author_id": string | null,"body": NonNullable<Json>,"body_text": string,"body_version": number,"category_id": string | null,"comment_count": number,"cover_image_alt": string | null,"cover_image_key": string | null,"created_at": string,"deleted_at": string | null,"excerpt": string | null,"id": string,"like_count": number,"locale": string,"published_at": string | null,"search_vector": unknown,"seo_description": string | null,"seo_title": string | null,"slug": string,"status": string,"title": string,"translation_group_id": string | null,"updated_at": string,"view_count": number
+                    "article_type": string,"author_id": string | null,"body": NonNullable<Json>,"body_text": string,"body_version": number,"category_id": string | null,"comment_count": number,"cover_image_alt": string | null,"cover_image_key": string | null,"created_at": string,"deleted_at": string | null,"excerpt": string | null,"id": string,"like_count": number,"locale": string,"published_at": string | null,"search_vector": unknown,"seo_description": string | null,"seo_title": string | null,"slug": string,"status": string,"title": string,"translation_group_id": string | null,"updated_at": string,"view_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id"?: string | null,"body"?: NonNullable<Json>,"body_text"?: string,"body_version"?: number,"category_id"?: string | null,"comment_count"?: number,"cover_image_alt"?: string | null,"cover_image_key"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"excerpt"?: string | null,"id"?: string,"like_count"?: number,"locale"?: string,"published_at"?: string | null,"search_vector"?: unknown,"seo_description"?: string | null,"seo_title"?: string | null,"slug": string,"status"?: string,"title": string,"translation_group_id"?: string | null,"updated_at"?: string,"view_count"?: number
+                    "article_type"?: string,"author_id"?: string | null,"body"?: NonNullable<Json>,"body_text"?: string,"body_version"?: number,"category_id"?: string | null,"comment_count"?: number,"cover_image_alt"?: string | null,"cover_image_key"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"excerpt"?: string | null,"id"?: string,"like_count"?: number,"locale"?: string,"published_at"?: string | null,"search_vector"?: unknown,"seo_description"?: string | null,"seo_title"?: string | null,"slug": string,"status"?: string,"title": string,"translation_group_id"?: string | null,"updated_at"?: string,"view_count"?: number
                   }
                   Update: {
-                    "author_id"?: string | null,"body"?: NonNullable<Json>,"body_text"?: string,"body_version"?: number,"category_id"?: string | null,"comment_count"?: number,"cover_image_alt"?: string | null,"cover_image_key"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"excerpt"?: string | null,"id"?: string,"like_count"?: number,"locale"?: string,"published_at"?: string | null,"search_vector"?: unknown,"seo_description"?: string | null,"seo_title"?: string | null,"slug"?: string,"status"?: string,"title"?: string,"translation_group_id"?: string | null,"updated_at"?: string,"view_count"?: number
+                    "article_type"?: string,"author_id"?: string | null,"body"?: NonNullable<Json>,"body_text"?: string,"body_version"?: number,"category_id"?: string | null,"comment_count"?: number,"cover_image_alt"?: string | null,"cover_image_key"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"excerpt"?: string | null,"id"?: string,"like_count"?: number,"locale"?: string,"published_at"?: string | null,"search_vector"?: unknown,"seo_description"?: string | null,"seo_title"?: string | null,"slug"?: string,"status"?: string,"title"?: string,"translation_group_id"?: string | null,"updated_at"?: string,"view_count"?: number
                   }
                   Relationships: [
                     {
@@ -201,17 +201,35 @@ isOneToOne: false
                   ]
                 },"bank_transfer_slips": {
                   Row: {
-                    "file_key": string,"id": string,"mime_type": string | null,"order_id": string,"rejection_reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"size_bytes": number | null,"status": string,"uploaded_at": string,"uploaded_by": string
+                    "file_key": string,"first_reviewed_at": string | null,"first_reviewed_by": string | null,"id": string,"mime_type": string,"order_id": string,"rejection_reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"size_bytes": number,"status": string,"uploaded_at": string,"uploaded_by": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "file_key": string,"id"?: string,"mime_type"?: string | null,"order_id": string,"rejection_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_at"?: string,"uploaded_by": string
+                    "file_key": string,"first_reviewed_at"?: string | null,"first_reviewed_by"?: string | null,"id"?: string,"mime_type": string,"order_id": string,"rejection_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"size_bytes": number,"status"?: string,"uploaded_at"?: string,"uploaded_by": string
                   }
                   Update: {
-                    "file_key"?: string,"id"?: string,"mime_type"?: string | null,"order_id"?: string,"rejection_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_at"?: string,"uploaded_by"?: string
+                    "file_key"?: string,"first_reviewed_at"?: string | null,"first_reviewed_by"?: string | null,"id"?: string,"mime_type"?: string,"order_id"?: string,"rejection_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"size_bytes"?: number,"status"?: string,"uploaded_at"?: string,"uploaded_by"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "bank_transfer_slips_first_reviewed_by_fkey"
+      columns: ["first_reviewed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "bank_transfer_slips_first_reviewed_by_fkey"
+      columns: ["first_reviewed_by"]
+isOneToOne: false
+      referencedRelation: "public_profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "bank_transfer_slips_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
       foreignKeyName: "bank_transfer_slips_order_id_fkey"
       columns: ["order_id"]
 isOneToOne: false
@@ -351,6 +369,12 @@ isOneToOne: false
       foreignKeyName: "coupon_uses_order_id_fkey"
       columns: ["order_id"]
 isOneToOne: true
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "coupon_uses_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: true
       referencedRelation: "orders"
       referencedColumns: ["id"]
     },{
@@ -415,14 +439,14 @@ isOneToOne: false
                   ]
                 },"document_files": {
                   Row: {
-                    "checksum_sha256": string | null,"created_at": string,"document_id": string,"file_key": string,"format": string,"id": string,"is_current": boolean,"kind": string,"language": string,"size_bytes": number,"status": string,"updated_at": string,"uploaded_by": string | null,"version": number
+                    "checksum_sha256": string | null,"created_at": string,"document_id": string,"file_key": string,"format": string,"id": string,"is_current": boolean,"kind": string,"language": string,"size_bytes": number,"sort_order": number,"status": string,"updated_at": string,"uploaded_by": string | null,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "checksum_sha256"?: string | null,"created_at"?: string,"document_id": string,"file_key": string,"format": string,"id"?: string,"is_current"?: boolean,"kind": string,"language": string,"size_bytes": number,"status"?: string,"updated_at"?: string,"uploaded_by"?: string | null,"version"?: number
+                    "checksum_sha256"?: string | null,"created_at"?: string,"document_id": string,"file_key": string,"format": string,"id"?: string,"is_current"?: boolean,"kind": string,"language": string,"size_bytes": number,"sort_order"?: number,"status"?: string,"updated_at"?: string,"uploaded_by"?: string | null,"version"?: number
                   }
                   Update: {
-                    "checksum_sha256"?: string | null,"created_at"?: string,"document_id"?: string,"file_key"?: string,"format"?: string,"id"?: string,"is_current"?: boolean,"kind"?: string,"language"?: string,"size_bytes"?: number,"status"?: string,"updated_at"?: string,"uploaded_by"?: string | null,"version"?: number
+                    "checksum_sha256"?: string | null,"created_at"?: string,"document_id"?: string,"file_key"?: string,"format"?: string,"id"?: string,"is_current"?: boolean,"kind"?: string,"language"?: string,"size_bytes"?: number,"sort_order"?: number,"status"?: string,"updated_at"?: string,"uploaded_by"?: string | null,"version"?: number
                   }
                   Relationships: [
                     {
@@ -657,20 +681,26 @@ isOneToOne: false
       foreignKeyName: "invoices_order_id_fkey"
       columns: ["order_id"]
 isOneToOne: true
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "invoices_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: true
       referencedRelation: "orders"
       referencedColumns: ["id"]
     }
                   ]
                 },"media_assets": {
                   Row: {
-                    "alt_text": string | null,"bucket": string,"created_at": string,"file_key": string,"height": number | null,"id": string,"kind": string,"mime_type": string | null,"size_bytes": number | null,"status": string,"uploaded_by": string | null,"width": number | null
+                    "alt_text": string | null,"bucket": string,"created_at": string,"declared_widths": (number)[],"file_key": string,"height": number | null,"id": string,"kind": string,"mime_type": string | null,"size_bytes": number | null,"status": string,"uploaded_by": string | null,"width": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "alt_text"?: string | null,"bucket": string,"created_at"?: string,"file_key": string,"height"?: number | null,"id"?: string,"kind": string,"mime_type"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_by"?: string | null,"width"?: number | null
+                    "alt_text"?: string | null,"bucket": string,"created_at"?: string,"declared_widths"?: (number)[],"file_key": string,"height"?: number | null,"id"?: string,"kind": string,"mime_type"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_by"?: string | null,"width"?: number | null
                   }
                   Update: {
-                    "alt_text"?: string | null,"bucket"?: string,"created_at"?: string,"file_key"?: string,"height"?: number | null,"id"?: string,"kind"?: string,"mime_type"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_by"?: string | null,"width"?: number | null
+                    "alt_text"?: string | null,"bucket"?: string,"created_at"?: string,"declared_widths"?: (number)[],"file_key"?: string,"height"?: number | null,"id"?: string,"kind"?: string,"mime_type"?: string | null,"size_bytes"?: number | null,"status"?: string,"uploaded_by"?: string | null,"width"?: number | null
                   }
                   Relationships: [
                     {
@@ -721,20 +751,26 @@ isOneToOne: false
       foreignKeyName: "order_items_order_id_fkey"
       columns: ["order_id"]
 isOneToOne: false
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "order_items_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
       referencedRelation: "orders"
       referencedColumns: ["id"]
     }
                   ]
                 },"orders": {
                   Row: {
-                    "bank_expiry_warned_at": string | null,"billing_address": Json | null,"billing_company": string | null,"billing_email": string | null,"billing_name": string | null,"billing_phone": string | null,"billing_tax_id": string | null,"cancel_reason": string | null,"coupon_code_snapshot": string | null,"coupon_id": string | null,"coupon_type_snapshot": string | null,"coupon_value_snapshot": number | null,"created_at": string,"currency": string,"discount_cents": number,"expires_at": string | null,"finalized_at": string | null,"id": string,"needs_review": boolean,"order_number": string,"paid_at": string | null,"payment_method": string | null,"payment_provider": string,"refund_policy_revision_id": string,"review_reason": string | null,"status": string,"subtotal_cents": number,"tax_cents": number,"terms_accepted_at": string,"terms_revision_id": string,"total_cents": number,"updated_at": string,"user_id": string
+                    "bank_expiry_warned_at": string | null,"billing_address": Json | null,"billing_company": string | null,"billing_email": string | null,"billing_name": string | null,"billing_phone": string | null,"billing_tax_id": string | null,"cancel_reason": string | null,"claimed_at": string | null,"coupon_code_snapshot": string | null,"coupon_id": string | null,"coupon_type_snapshot": string | null,"coupon_value_snapshot": number | null,"created_at": string,"currency": string,"discount_cents": number,"expires_at": string | null,"finalized_at": string | null,"id": string,"needs_review": boolean,"order_number": string,"paid_at": string | null,"payment_method": string | null,"payment_provider": string,"refund_policy_revision_id": string,"review_reason": string | null,"status": string,"subtotal_cents": number,"tax_cents": number,"terms_accepted_at": string,"terms_revision_id": string,"total_cents": number,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bank_expiry_warned_at"?: string | null,"billing_address"?: Json | null,"billing_company"?: string | null,"billing_email"?: string | null,"billing_name"?: string | null,"billing_phone"?: string | null,"billing_tax_id"?: string | null,"cancel_reason"?: string | null,"coupon_code_snapshot"?: string | null,"coupon_id"?: string | null,"coupon_type_snapshot"?: string | null,"coupon_value_snapshot"?: number | null,"created_at"?: string,"currency"?: string,"discount_cents"?: number,"expires_at"?: string | null,"finalized_at"?: string | null,"id"?: string,"needs_review"?: boolean,"order_number": string,"paid_at"?: string | null,"payment_method"?: string | null,"payment_provider"?: string,"refund_policy_revision_id": string,"review_reason"?: string | null,"status"?: string,"subtotal_cents": number,"tax_cents"?: number,"terms_accepted_at": string,"terms_revision_id": string,"total_cents": number,"updated_at"?: string,"user_id": string
+                    "bank_expiry_warned_at"?: string | null,"billing_address"?: Json | null,"billing_company"?: string | null,"billing_email"?: string | null,"billing_name"?: string | null,"billing_phone"?: string | null,"billing_tax_id"?: string | null,"cancel_reason"?: string | null,"claimed_at"?: string | null,"coupon_code_snapshot"?: string | null,"coupon_id"?: string | null,"coupon_type_snapshot"?: string | null,"coupon_value_snapshot"?: number | null,"created_at"?: string,"currency"?: string,"discount_cents"?: number,"expires_at"?: string | null,"finalized_at"?: string | null,"id"?: string,"needs_review"?: boolean,"order_number": string,"paid_at"?: string | null,"payment_method"?: string | null,"payment_provider"?: string,"refund_policy_revision_id": string,"review_reason"?: string | null,"status"?: string,"subtotal_cents": number,"tax_cents"?: number,"terms_accepted_at": string,"terms_revision_id": string,"total_cents": number,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "bank_expiry_warned_at"?: string | null,"billing_address"?: Json | null,"billing_company"?: string | null,"billing_email"?: string | null,"billing_name"?: string | null,"billing_phone"?: string | null,"billing_tax_id"?: string | null,"cancel_reason"?: string | null,"coupon_code_snapshot"?: string | null,"coupon_id"?: string | null,"coupon_type_snapshot"?: string | null,"coupon_value_snapshot"?: number | null,"created_at"?: string,"currency"?: string,"discount_cents"?: number,"expires_at"?: string | null,"finalized_at"?: string | null,"id"?: string,"needs_review"?: boolean,"order_number"?: string,"paid_at"?: string | null,"payment_method"?: string | null,"payment_provider"?: string,"refund_policy_revision_id"?: string,"review_reason"?: string | null,"status"?: string,"subtotal_cents"?: number,"tax_cents"?: number,"terms_accepted_at"?: string,"terms_revision_id"?: string,"total_cents"?: number,"updated_at"?: string,"user_id"?: string
+                    "bank_expiry_warned_at"?: string | null,"billing_address"?: Json | null,"billing_company"?: string | null,"billing_email"?: string | null,"billing_name"?: string | null,"billing_phone"?: string | null,"billing_tax_id"?: string | null,"cancel_reason"?: string | null,"claimed_at"?: string | null,"coupon_code_snapshot"?: string | null,"coupon_id"?: string | null,"coupon_type_snapshot"?: string | null,"coupon_value_snapshot"?: number | null,"created_at"?: string,"currency"?: string,"discount_cents"?: number,"expires_at"?: string | null,"finalized_at"?: string | null,"id"?: string,"needs_review"?: boolean,"order_number"?: string,"paid_at"?: string | null,"payment_method"?: string | null,"payment_provider"?: string,"refund_policy_revision_id"?: string,"review_reason"?: string | null,"status"?: string,"subtotal_cents"?: number,"tax_cents"?: number,"terms_accepted_at"?: string,"terms_revision_id"?: string,"total_cents"?: number,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -768,6 +804,20 @@ isOneToOne: false
       referencedRelation: "public_profiles"
       referencedColumns: ["id"]
     }
+                  ]
+                },"owner_alert_held": {
+                  Row: {
+                    "audit_row_id": number | null,"created_at": string,"detail": NonNullable<Json>,"event": string,"id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "audit_row_id"?: number | null,"created_at"?: string,"detail": NonNullable<Json>,"event": string,"id"?: never
+                  }
+                  Update: {
+                    "audit_row_id"?: number | null,"created_at"?: string,"detail"?: NonNullable<Json>,"event"?: string,"id"?: never
+                  }
+                  Relationships: [
+                    
                   ]
                 },"page_revisions": {
                   Row: {
@@ -840,6 +890,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "payment_events_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
       foreignKeyName: "payment_events_order_id_fkey"
       columns: ["order_id"]
 isOneToOne: false
@@ -923,14 +979,14 @@ isOneToOne: false
                   ]
                 },"trainers": {
                   Row: {
-                    "bio": string | null,"created_at": string,"email": string | null,"experience": string | null,"id": string,"is_active": boolean,"name": string,"order_index": number | null,"phone": string | null,"photo_key": string | null,"position": string,"qualifications": string | null,"search_vector": unknown,"slug": string,"updated_at": string,"whatsapp_number": string | null
+                    "bio": string | null,"consent_confirmed": boolean,"created_at": string,"email": string | null,"experience": string | null,"id": string,"is_active": boolean,"name": string,"order_index": number | null,"phone": string | null,"photo_key": string | null,"position": string,"qualifications": string | null,"search_vector": unknown,"slug": string,"updated_at": string,"whatsapp_number": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bio"?: string | null,"created_at"?: string,"email"?: string | null,"experience"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"order_index"?: number | null,"phone"?: string | null,"photo_key"?: string | null,"position": string,"qualifications"?: string | null,"search_vector"?: unknown,"slug": string,"updated_at"?: string,"whatsapp_number"?: string | null
+                    "bio"?: string | null,"consent_confirmed"?: boolean,"created_at"?: string,"email"?: string | null,"experience"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"order_index"?: number | null,"phone"?: string | null,"photo_key"?: string | null,"position": string,"qualifications"?: string | null,"search_vector"?: unknown,"slug": string,"updated_at"?: string,"whatsapp_number"?: string | null
                   }
                   Update: {
-                    "bio"?: string | null,"created_at"?: string,"email"?: string | null,"experience"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"order_index"?: number | null,"phone"?: string | null,"photo_key"?: string | null,"position"?: string,"qualifications"?: string | null,"search_vector"?: unknown,"slug"?: string,"updated_at"?: string,"whatsapp_number"?: string | null
+                    "bio"?: string | null,"consent_confirmed"?: boolean,"created_at"?: string,"email"?: string | null,"experience"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"order_index"?: number | null,"phone"?: string | null,"photo_key"?: string | null,"position"?: string,"qualifications"?: string | null,"search_vector"?: unknown,"slug"?: string,"updated_at"?: string,"whatsapp_number"?: string | null
                   }
                   Relationships: [
                     
@@ -1072,7 +1128,55 @@ isOneToOne: false
                 }
           }
           Views: {
-            "feed_items": {
+            "bank_transfer_queue": {
+                  Row: {
+                    "awaiting_second_approval": boolean | null,"buyer_name": string | null,"created_at": string,"latest_slip_id": string,"latest_slip_uploaded_at": string,"order_id": string,"order_number": string,"total_cents": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"buyer_slip_summary": {
+                  Row: {
+                    "id": string,"order_id": string,"rejection_reason": string | null,"status": string,"uploaded_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                           "id"?: string | null,"order_id"?: string | null,"rejection_reason"?: string | null,"status"?: string | null,"uploaded_at"?: string | null
+                         }
+                        Update: {
+                           "id"?: string | null,"order_id"?: string | null,"rejection_reason"?: string | null,"status"?: string | null,"uploaded_at"?: string | null
+                         }
+                        Relationships: [
+                    {
+      foreignKeyName: "bank_transfer_slips_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "bank_transfer_queue"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "bank_transfer_slips_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"download_request_queue": {
+                  Row: {
+                    "buyer_email": string,"buyer_name": string,"document_title": string | null,"entitlement_id": string,"language": string | null,"last_download_at": string | null,"note": string | null,"request_id": string,"requested_at": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "download_requests_entitlement_id_fkey"
+      columns: ["entitlement_id"]
+isOneToOne: false
+      referencedRelation: "entitlements"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"feed_items": {
                   Row: {
                     "category_id": string | null,"comment_count": number | null,"deleted_at": string | null,"id": string | null,"image": string | null,"kind": string | null,"like_count": number | null,"locale": string | null,"published_at": string | null,"status": string | null,"summary": string | null,"title": string | null
                   }
@@ -1121,8 +1225,40 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "create_profile_for":
+            "admin_cancel_order":
+{ Args: { "p_order_id": string,"p_reason": string }; Returns: Json
+                           },
+"approve_bank_transfer_locked":
+{ Args: { "p_actor_id": string,"p_download_limit": number,"p_order_id": string,"p_slip_id": string,"p_threshold_cents": number }; Returns: Json
+                           },
+"cancel_order_locked":
+{ Args: { "p_order_id": string,"p_user_id": string }; Returns: Json
+                           },
+"claim_unfinalized_orders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "id": string
+            }[]
+                           },
+"complete_document_file":
+{ Args: { "p_checksum_sha256": string,"p_file_id": string,"p_size_bytes": number }; Returns: undefined
+                           },
+"create_order_locked":
+{ Args: { "p_items"?: Json,"p_method"?: string,"p_order_data"?: Json,"p_provider": string,"p_status": string,"p_user_id": string }; Returns: Json
+                           },
+"create_profile_for":
 { Args: { "p_user": unknown }; Returns: undefined
+                           },
+"ensure_profile_for_user":
+{ Args: { "p_app_meta"?: Json,"p_email": string,"p_user_id": string,"p_user_meta"?: Json }; Returns: undefined
+                           },
+"expire_pending_orders":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"flag_mismatch_event":
+{ Args: { "p_event_id": string,"p_order_id": string }; Returns: undefined
+                           },
+"fulfil_payhere_locked":
+{ Args: { "p_download_limit": number,"p_event_id": string,"p_order_id": string,"p_payment_desc": string,"p_status_code": number }; Returns: Json
                            },
 "has_permission":
 { Args: { "p_action": string }; Returns: boolean
@@ -1135,6 +1271,14 @@ isOneToOne: false
                            },
 "profile_is_super_admin":
 { Args: { "p_profile_id": string }; Returns: boolean
+                           },
+"release_coupon_use":
+{ Args: { "p_order_id": string }; Returns: undefined
+                           },
+"search_all":
+{ Args: { "lim"?: number,"query": string,"scope": string }; Returns: {
+              "category_name": string,"cover_image_key": string,"id": string,"kind": string,"short_text": string,"slug": string,"title": string
+            }[]
                            },
 "show_limit":
 { Args: Record<PropertyKey, never>; Returns: number

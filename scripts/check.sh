@@ -30,6 +30,108 @@ run "TypeScript" npx tsc --noEmit
 # 3. Unit tests
 run "Vitest (unit)" npx vitest run --passWithNoTests
 
+# Detect Supabase CLI (prefer global install, fall back to npx)
+SUPABASE_CMD="supabase"
+if ! command -v supabase &>/dev/null; then
+  SUPABASE_CMD="npx supabase"
+fi
+
+# 4. pgTAP RLS suite (skipped when Supabase is not running)
+if $SUPABASE_CMD status --output json 2>/dev/null | grep -q '"DB_URL"'; then
+  run "pgTAP RLS suite" $SUPABASE_CMD test db supabase/tests/zz-schema-verification.test.sql
+  run "pgTAP seed suite" $SUPABASE_CMD test db supabase/tests/seed.test.sql
+  # Apply dev seed (idempotent) then verify AC6 fixture counts
+  # Uses docker exec because psql may not be installed on the host
+  DB_CONTAINER=$(docker ps --filter name=supabase_db_ --format "{{.Names}}" 2>/dev/null | head -1)
+  if [ -n "$DB_CONTAINER" ]; then
+    # Apply dev seed (idempotent — file is wrapped in BEGIN/COMMIT)
+    { printf "SET app.environment = 'development';\n"; cat supabase/seed.dev.sql; } \
+      | docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -q \
+      2>&1 | grep -v "^$" || true
+    run "pgTAP dev seed suite" $SUPABASE_CMD test db supabase/tests/seed.dev.test.sql
+
+    # EC3: guard must raise and roll back when env != development
+    printf '\n── EC3 dev seed guard (execution) ──\n'
+    GUARD_ERR=$({ printf "SET app.environment = 'production';\n"; cat supabase/seed.dev.sql; } \
+      | docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres 2>&1 || true)
+    if echo "$GUARD_ERR" | grep -q "seed.dev.sql is for development only"; then
+      printf '✓ EC3 dev seed guard (execution) passed\n'
+      PASS=$((PASS + 1))
+    else
+      printf '✗ EC3 dev seed guard (execution) FAILED — guard did not raise on non-development env\n'
+      FAIL=$((FAIL + 1))
+    fi
+  fi
+else
+  printf '\n── pgTAP RLS suite ──\n'
+  printf '⚠ Supabase not running — skipping pgTAP tests (run supabase start first)\n'
+  printf '\n── pgTAP seed suite ──\n'
+  printf '⚠ Supabase not running — skipping seed tests (run supabase start first)\n'
+  printf '\n── pgTAP dev seed suite ──\n'
+  printf '⚠ Supabase not running — skipping dev seed tests (run supabase start first)\n'
+fi
+
+# 5. Types file freshness (skipped when Supabase is not running)
+if $SUPABASE_CMD status --output json 2>/dev/null | grep -q '"DB_URL"'; then
+  printf '\n── Types file freshness ──\n'
+  $SUPABASE_CMD gen types typescript --local > /tmp/database.ts.generated
+  if diff -q /tmp/database.ts.generated types/database.ts > /dev/null 2>&1; then
+    printf '✓ Types file freshness passed\n'
+    PASS=$((PASS + 1))
+  else
+    printf '✗ Types file freshness FAILED — run: npx supabase gen types typescript --local > types/database.ts\n'
+    FAIL=$((FAIL + 1))
+  fi
+else
+  printf '\n── Types file freshness ──\n'
+  printf '⚠ Supabase not running — skipping types check (run supabase start first)\n'
+fi
+
+# 6. AC11: no server session reads in public pages
+run "Public pages session check (AC11)" npx tsx scripts/check-public-pages.ts
+
+# 7. AC5 (S-022): no Google Fonts runtime requests in built output
+printf '\n── Google Fonts check (AC5) ──\n'
+if [ -d ".next/static" ]; then
+  if grep -r 'fonts\.googleapis\.com\|fonts\.gstatic\.com' .next/static/ 2>/dev/null | grep -qv '\.map$'; then
+    printf '✗ Google Fonts check (AC5) FAILED — Google Fonts host found in built output\n'
+    FAIL=$((FAIL + 1))
+  else
+    printf '✓ Google Fonts check (AC5) passed\n'
+    PASS=$((PASS + 1))
+  fi
+else
+  printf '⚠ No build output found — skipping Google Fonts check (run npm run build first)\n'
+fi
+
+# 8. Dev seed guard (EC3): verify the guard pattern exists in seed.dev.sql
+printf '\n── Dev seed guard ──\n'
+if grep -q "current_setting('app.environment', true)" supabase/seed.dev.sql; then
+  printf '✓ Dev seed guard passed\n'
+  PASS=$((PASS + 1))
+else
+  printf '✗ Dev seed guard FAILED — guard pattern missing from supabase/seed.dev.sql\n'
+  FAIL=$((FAIL + 1))
+fi
+
+# 9. AC8 (S-079): PayHere server-only module must not appear in client bundles.
+# Checks both the env var key names (catches the source code being bundled) and the
+# function names (catches minified builds where the source strings still appear).
+# Note: value-level detection (actual resolved secret) requires a CI build that injects
+# a known test secret and greps for it — that is a CI-environment concern, not checked here.
+printf '\n── PayHere secret bundle check (AC8/S-079) ──\n'
+if [ -d ".next/static" ]; then
+  if grep -r 'PAYHERE_SANDBOX_SECRET\|PAYHERE_SECRET\|buildPayHereRequest\|payhereConfig' .next/static/ 2>/dev/null | grep -qv '\.map$'; then
+    printf '✗ PayHere secret bundle check FAILED — PayHere server-only code found in client bundle\n'
+    FAIL=$((FAIL + 1))
+  else
+    printf '✓ PayHere secret bundle check passed\n'
+    PASS=$((PASS + 1))
+  fi
+else
+  printf '⚠ No build output found — skipping PayHere bundle check (run npm run build first)\n'
+fi
+
 # ── Summary ─────────────────────────────────────────────────────────────────
 printf '\n════════════════════════════════\n'
 printf '  check.sh: %d passed, %d failed\n' "$PASS" "$FAIL"
