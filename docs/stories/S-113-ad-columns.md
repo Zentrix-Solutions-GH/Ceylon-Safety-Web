@@ -4,8 +4,8 @@ title: Ad columns + AdSense tag with consent gate
 status: pr-open
 owner: frontend
 risk: sensitive
-branch: feature/S-113-ad-columns
-pr: ~
+branch: feature/S-113-s-113
+pr: 140
 depends_on: [S-029, S-066, S-112]
 reqs: [REQ-091, REQ-095, REQ-095c, REQ-101]
 ---
@@ -96,43 +96,9 @@ After the Super Admin enters the AdSense ids and the visitor accepts cookies, Ho
 
 ## Plan
 
-Prior art: `grep -ril "ads.txt adsense adsEnabled isAdAllowed SideAdColumn" docs/` → advertising design (sections 3, 5, 5.1, 5.2, 8, 9, 16), file-structure (`public/ads.txt`, public layout), frontend architecture 13.3. Prior stories S-028 (consent store), S-029 (consent gate UI), S-112 (ads backend settings) all merged. S-113 implements the Release 1 frontend layer on top of that merged backend. No gap vs prior art.
+Prior art: written at story creation on 2026-10-25 from advertising design sections 3, 5, 5.1, 5.2, 8, 9 and 16, file-structure (`public/ads.txt`, public layout) and frontend architecture 13.3; `grep -ril "ads.txt" docs/` matches 10 spec files. This story implements the Release 1 part of that design. `/story-run` must repeat the grep and update this line. Sensitive story: consent and script loading, so the plan needs the owner's approval.
 
-**Re-baseline (scope clarified during run):** `components/ads/SideAdColumn.tsx`, `components/ads/AdUnit.tsx`, and home page layout wrapper were already implemented in earlier work (pre-merge partial implementation). S-113 adds the missing pieces: `public/ads.txt` content, verification meta tag, ScriptGate consent loader, articles/article-slug page wrappers, and all test files. Noted in PR body.
-
-### Step order and file ownership (frontend only)
-
-**Step A — static file (AC1):**
-1. `public/ads.txt` — replace comment with the placeholder line AND a comment: `# PLACEHOLDER — replace pub-0000000000000000 with the real pub-id from the Google AdSense account before go-live` then `google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0`. Structural placeholder; one-token change when real id arrives.
-
-**Step B — layout generateMetadata for verification meta tag (AC2):**
-2. `app/(public)/layout.tsx` — keep layout component synchronous. Add `export async function generateMetadata(): Promise<Metadata>` that calls `getAdsSettings()` and returns `{ other: { 'google-adsense-account': clientId } }` when clientId is set, else `{}`. Private layouts ((auth), (customer), admin) have their own layout files and do NOT inherit this — no change needed there.
-
-**Step C — AdsScriptGate server wrapper + ScriptGate client (AC6):**
-3. `components/layout/AdsScriptGate.tsx` — NEW async server component (follows WhatsAppButtonServer pattern). Calls `getAdsSettings()` and passes `clientId` to `ScriptGate`. Wraps in try/catch, returns null on failure (EC5 fail-closed).
-4. `components/layout/ScriptGate.tsx` — update from stub. Accept `clientId: string | null` prop. Client component: use `usePathname()` from `next/navigation` and state. On mount and pathname change, call `isAdAllowed(pathname)` (which bundles consent + allow-list). If allowed and not yet loaded: set `shouldLoad = true` (one-way gate: once true stays true for the session). Render `<Script strategy="afterInteractive" src="...?client=${clientId}" crossOrigin="anonymous">` from `next/script` when `shouldLoad && clientId`. Never DOM-append manually — use Next.js Script component (idempotent by design, works with strict mode).
-5. `app/(public)/layout.tsx` — replace `<ScriptGate />` with `<AdsScriptGate />`.
-
-**Step D — article page flex wrappers (AC3, AC4):**
-6. `app/(public)/articles/page.tsx` — wrap the outer `<div>` return in flex container following the exact home page pattern: outer `relative mx-auto flex max-w-7xl items-start gap-8 px-4`, left/right `<aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.left")} style={{ width: "160px" }}>`. Use Suspense around SideAdColumn since it's an async server component.
-7. `app/(public)/articles/[slug]/page.tsx` — same flex wrapper.
-
-**Step E — messages/en.ts (accessibility):**
-8. Add `ads.sideColumn.left` and `ads.sideColumn.right` aria-label keys.
-
-**Step F — tests (TDD — red first):**
-9. `app/__tests__/ads/ads-txt.test.ts` — AC1: use `fs.readFileSync` to assert file contains the google.com line pattern. Note: HTTP 200 is verified by Next.js static serving; e2e verification deferred to S-120.
-10. `app/__tests__/ads/verification-tag.test.tsx` — AC2: test generateMetadata with clientId set → returns google-adsense-account meta; with no clientId → empty. Also mock-render each private layout and confirm meta is absent (layout isolation check).
-11. `app/__tests__/ads/allow-list.test.ts` — AC3: test `isAdAllowed` with every allow-listed path (/, /articles, /articles/fire-safety, /articles/fire-safety?ref=x) and every forbidden route (all types from story). Mocks getConsent to 'accepted'.
-12. `app/__tests__/ads/side-columns.test.tsx` — AC4: mock getAdsSettings with adsEnabled=true; render SideAdColumn; check sticky wrapper class. Aside wrapper on articles/home has `hidden xl:block` class — test via snapshot or class assertion.
-13. `app/__tests__/ads/consent-gate.test.tsx` — AC5/AC6: ScriptGate renders no Script when consent undecided; renders no Script when consent rejected; renders no Script when path not allowed; renders Script when isAdAllowed returns true; is a one-way gate (second pathname update on disallowed path doesn't remove script). EC5: AdsScriptGate returns null when getAdsSettings throws.
-14. `app/__tests__/ads/dev-box.test.tsx` — AC7: in test env (NODE_ENV=test, same as production path), dev box not shown; with NODE_ENV mocked to 'development', dev box shown.
-
-**CI check:** No new CI workflow needed — existing ci.yml Vitest job covers all new tests.
-
-**Performance:** getAdsSettings() reads from site_settings with a single indexed row read, no N+1. ScriptGate script load is deferred post-consent, no cold-start impact.
-
-**Security:** No RLS changes (this story reads public settings only). ScriptGate only loads third-party script after explicit Accept — no consent bypass possible. clientId validated as `ca-pub-\d+` by getAdsSettings before it reaches ScriptGate.
+<!-- Rest filled in by /story-run at Step 3. Do not edit manually. -->
 
 ## Progress
 - [x] 1 preflight
@@ -144,36 +110,19 @@ Prior art: `grep -ril "ads.txt adsense adsEnabled isAdAllowed SideAdColumn" docs
 - [x] 7 implement
 - [x] 8 tests green
 - [x] 9 check gate
-- [ ] 10 review rounds (0 findings)
-- [ ] 11 commit + open PR
-- [ ] 12 conflict + CI green
-- [ ] 13 independent review (0 findings) + approve
-- [ ] 14 merge + close
+- [x] 10 review rounds (0 findings)
+- [x] 11 commit + open PR
+- [x] 12 conflict + CI green
+- [x] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close (waiting for human reviewer approval on GitHub)
 
 ## Evidence
 
+<!-- Paste scripts/check.sh output here after Step 7 -->
+
 ```
 $ bash scripts/check.sh
-── ESLint ──
-✓ ESLint passed
-── TypeScript ──
-✓ TypeScript passed
-── Vitest (unit) ──
-Test Files  347 passed | 15 skipped (362)
-Tests       3645 passed | 60 skipped (3705)
-── pgTAP RLS suite ──
-⚠ Supabase not running — skipping pgTAP tests
-── Types file freshness ──
-⚠ Supabase not running — skipping types check
-── Public pages session check (AC11) ──
-check-public-pages: OK — checked 33 file(s), no violations.
-✓ Public pages session check (AC11) passed
-════════════════════════════════
-  check.sh: 5 passed, 0 failed
-════════════════════════════════
-✅ All checks passed.
 ```
-pgTAP skipped (Supabase not running) — no backend DB changes in this story, so no pgTAP needed.
 
 ## Review notes
 
