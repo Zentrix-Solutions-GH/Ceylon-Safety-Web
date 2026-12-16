@@ -31,7 +31,7 @@
     "@tiptap/extension-underline": "^3.33.0",
     "@tiptap/react": "^3.33.0",
     "@tiptap/starter-kit": "^3.33.0",
-    "@upstash/redis": "^1.40.0",
+    "@upstash/redis": "^1.41.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "2.1.1",
     "image-size": "^2.0.4",
