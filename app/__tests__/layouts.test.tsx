@@ -70,6 +70,14 @@ vi.mock("@/components/ui/toaster", () => ({ Toaster: () => null }));
 vi.mock("@/components/layout/CookieConsentBanner", () => ({ default: () => null }));
 // S-108: WhatsAppButtonServer is a server component that reads Supabase — stub in jsdom
 vi.mock("@/components/shared/WhatsAppButtonServer", () => ({ default: () => null }));
+// S-113: AdsScriptGate is a server component that reads Supabase — stub in jsdom
+vi.mock("@/components/layout/AdsScriptGate", () => ({ AdsScriptGate: () => null }));
+// S-113: lib/settings/ads reads Supabase (server-only) — stub to avoid config errors
+vi.mock("@/lib/settings/ads", () => ({
+  getAdsSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+  getAdSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+}));
+vi.mock("server-only", () => ({}));
 vi.mock("@/components/layout/Header", () => ({
   default: () => <header role="banner" />,
 }));

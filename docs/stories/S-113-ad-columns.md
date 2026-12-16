@@ -1,22 +1,27 @@
 ---
 id: S-113
 title: Ad columns + AdSense tag with consent gate
-status: blocked
+status: pr-open
 owner: frontend
 risk: sensitive
-branch: feature/S-113-ad-columns
-pr: ~
+branch: feature/S-113-s-113
+pr: 140
 depends_on: [S-029, S-066, S-112]
 reqs: [REQ-091, REQ-095, REQ-095c, REQ-101]
 ---
 
-## Blocked
+## Owner decisions (unblocked 2026-12-13)
 
-- **REQ-095c is OPEN (Q55)**: which pages show side ads. Home and Articles are stated by the proposal and cart, checkout and My Purchases show none; Documents, Courses and Contact Coach are not stated. Only the answered part is coded here (see Assumptions).
-- **Q33**: whether the client has an AdSense account. The `ads.txt` line and the verification tag need the publisher id from that account.
-- **M23 (O1)**: before AdSense approval show nothing, or an "Advertise with us" box. Design default is "nothing".
-- Related, pending: M21 (EEA and UK visitors), Q48 (cookie and analytics wording).
-- Unblock: the owner accepts the defaults (no ads on Documents, Courses and Contact Coach; nothing before approval) in writing, and the client gives the AdSense publisher id (Q33).
+The owner (dev7@sunketa.com, acting as product owner) accepted the defaults in writing via `/taskrun`:
+
+- **REQ-095c (Q55)** — ACCEPTED default. Only Home `/`, Articles list `/articles`, and the standalone article page `/articles/[slug]` show side ad columns. Documents, Courses, Contact Coach and all other routes show none (allow-list, not deny-list).
+- **M23 (O1)** — ACCEPTED default. Show **nothing** before AdSense approval. No "Advertise with us" box.
+- **M21 / Q48 (EEA/UK + cookie wording)** — ACCEPTED: EEA/UK suppression stays out of scope; the existing consent accept/reject gate (S-028/S-029) governs ad loading. Region detection remains unspecified and is not built here.
+- **Q33 (AdSense publisher id)** — **No id yet.** The client has no AdSense account. Build everything parameterized by config (`adsense_client_id`, S-112). `public/ads.txt` ships with a documented placeholder id; the real `pub-XXXX` line must be filled before go-live.
+
+### AC adjustment (recorded, not silent)
+
+- **AC1** is implemented with a placeholder publisher id in `public/ads.txt`; the file is served (200) and excluded from the sitemap, but the AC is **not fully "passed"** until the real `pub-XXXX` id is supplied. This gap is surfaced in the PR body.
 
 ## Goal
 
@@ -68,7 +73,7 @@ After the Super Admin enters the AdSense ids and the visitor accepts cookies, Ho
 - Columns need 1280 px or wider (ASSUMPTION).
 - Nothing is shown before approval on the live site (O1 / M23 default).
 - Verification tag and `ads.txt` are always served (ASSUMPTION, to verify with Google).
-- These are design assumptions pending the owner's acceptance.
+- These assumptions were ACCEPTED by the owner on 2026-12-13 (see Owner decisions above).
 
 ## Spec gaps
 
@@ -94,6 +99,22 @@ After the Super Admin enters the AdSense ids and the visitor accepts cookies, Ho
 Prior art: written at story creation on 2026-10-25 from advertising design sections 3, 5, 5.1, 5.2, 8, 9 and 16, file-structure (`public/ads.txt`, public layout) and frontend architecture 13.3; `grep -ril "ads.txt" docs/` matches 10 spec files. This story implements the Release 1 part of that design. `/story-run` must repeat the grep and update this line. Sensitive story: consent and script loading, so the plan needs the owner's approval.
 
 <!-- Rest filled in by /story-run at Step 3. Do not edit manually. -->
+
+## Progress
+- [x] 1 preflight
+- [x] 2 initial blocker check
+- [x] 3 branch/worktree setup
+- [x] 4 deep gap analysis
+- [x] 5 architect plan
+- [x] 6 TDD red
+- [x] 7 implement
+- [x] 8 tests green
+- [x] 9 check gate
+- [x] 10 review rounds (0 findings)
+- [x] 11 commit + open PR
+- [x] 12 conflict + CI green
+- [x] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close (waiting for human reviewer approval on GitHub)
 
 ## Evidence
 
