@@ -806,6 +806,25 @@ const en = {
   "admin.settings.field.second_alert_email": "Second alert email",
   "admin.settings.field.analytics_measurement_id": "Analytics measurement ID",
 
+  // --- admin ads settings (S-114) ---
+  "admin.ads.heading": "Advertising",
+  "admin.ads.description": "Configure Google AdSense. Only Super Admins can change these settings.",
+  "admin.ads.field.client_id": "Client ID",
+  "admin.ads.field.client_id.placeholder": "ca-pub-XXXXXXXXXXXXXXXXX",
+  "admin.ads.field.client_id.help": "Your Google AdSense publisher ID. Format: ca-pub-XXXXXXXXXXXXXXXXX.",
+  "admin.ads.field.slot_left": "Left sidebar slot ID",
+  "admin.ads.field.slot_right": "Right sidebar slot ID",
+  "admin.ads.toggle.ads_enabled": "Google ads on",
+  "admin.ads.toggle.help": "Turning this off disables all Google ads sitewide. The verification tag and ads.txt are always served.",
+  "admin.ads.warning.client_id_missing": "Enter a valid client ID (ca-pub-\u2026) before enabling ads.",
+  "admin.ads.warning.client_id_format": "Client ID must start with ca-pub- followed by digits.",
+  "admin.ads.warning.ads_txt_mismatch": "ads.txt does not contain your client ID. Ads may not serve.",
+  "admin.ads.warning.ads_txt_empty": "ads.txt is empty. Ads may not serve.",
+  "admin.ads.help.no_self_click": "Never click our own ads on the live site. Use Google's test mode or demo units.",
+  "admin.ads.error.reauth_required": "Your session has expired. Please sign in again.",
+  "admin.ads.error.network": "Network error. Please try again.",
+  "admin.ads.save": "Save advertising settings",
+
   // --- home page hero (UI redesign) ---
   "home.hero.badge": "Safety First, Every Day",
   "home.hero.heading_line1": "Learn. Stay Safe.",
