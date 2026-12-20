@@ -24,6 +24,24 @@ vi.mock("@/lib/admin/actions/settings", () => ({
 vi.mock("@/app/admin/settings/actions", () => ({
   saveSettingsGroup: vi.fn(),
 }));
+vi.mock("@/lib/auth/server", () => ({
+  requireStaff: vi.fn().mockResolvedValue({ ok: false, code: "not_allowed" }),
+}));
+vi.mock("@/lib/settings/ads", () => ({
+  getAdSettings: vi.fn().mockResolvedValue({
+    adsEnabled: false,
+    clientId: null,
+    slotLeft: null,
+    slotRight: null,
+    slotInArticle: null,
+  }),
+}));
+vi.mock("@/lib/settings/ads-txt", () => ({
+  adsTxtMatchesClientId: vi.fn().mockReturnValue("match"),
+}));
+vi.mock("@/components/admin/settings/AdsSettingsCard", () => ({
+  AdsSettingsCard: () => <h2>Advertising</h2>,
+}));
 
 // Stub child card components for page-level tests
 vi.mock("@/components/admin/settings/SiteSettingsCard", () => ({

@@ -6,6 +6,10 @@ import { SiteSettingsCard } from "@/components/admin/settings/SiteSettingsCard";
 import { ContactSettingsCard } from "@/components/admin/settings/ContactSettingsCard";
 import { BusinessSettingsCard } from "@/components/admin/settings/BusinessSettingsCard";
 import { AnalyticsSettingsCard } from "@/components/admin/settings/AnalyticsSettingsCard";
+import { AdsSettingsCard } from "@/components/admin/settings/AdsSettingsCard";
+import { requireStaff } from "@/lib/auth/server";
+import { getAdSettings } from "@/lib/settings/ads";
+import { adsTxtMatchesClientId } from "@/lib/settings/ads-txt";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +18,10 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminSettingsPage() {
-  const result = await loadSettingsGroups();
+  const [result, adsPermResult] = await Promise.all([
+    loadSettingsGroups(),
+    requireStaff("ads.settings"),
+  ]);
 
   if (!result.ok) {
     if (result.code === "not_allowed") notFound();
@@ -30,6 +37,15 @@ export default async function AdminSettingsPage() {
   }
 
   const { groups } = result;
+
+  let adsSection = null;
+  if (adsPermResult.ok) {
+    const adSettings = await getAdSettings();
+    const adsTxtStatus = adSettings.clientId !== null
+      ? adsTxtMatchesClientId(adSettings.clientId)
+      : ("match" as const);
+    adsSection = <AdsSettingsCard settings={adSettings} adsTxtStatus={adsTxtStatus} />;
+  }
 
   return (
     <div>
@@ -77,6 +93,7 @@ export default async function AdminSettingsPage() {
         }
         return null;
       })}
+      {adsSection}
       <p>{t("admin.settings.shop_rules")}</p>
       <p>{t("admin.settings.account_rules")}</p>
     </div>
