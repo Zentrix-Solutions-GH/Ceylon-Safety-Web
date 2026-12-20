@@ -60,5 +60,10 @@ export async function submitMFAChallenge(input: {
     return { ok: false, code: "code_invalid" };
   }
 
+  // Force the SSR client to write the new aal2 JWT into response cookies.
+  // mfa.verify() elevates the session but @supabase/ssr only persists the
+  // new tokens when the session object is explicitly re-read via refreshSession.
+  await supabase.auth.refreshSession();
+
   return { ok: true };
 }
