@@ -29,8 +29,8 @@ export default function VideoBlock({ title, thumbnailKey, status, onRemove }: Vi
       {status === "hidden" && (
         <p role="alert" className="mb-2 text-xs text-amber-600">{t("editor.video.hidden_warning")}</p>
       )}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       {thumbSrc && (
+        // eslint-disable-next-line @next/next/no-img-element
         <img src={thumbSrc} alt={title} className="h-14 w-20 shrink-0 rounded object-cover" />
       )}
       <figcaption className="flex-1 text-sm font-medium">{title}</figcaption>

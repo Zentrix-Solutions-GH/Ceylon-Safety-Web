@@ -48,14 +48,16 @@ function makeSupabaseMock({
   challengeError = null as unknown,
   verifyData = null as unknown,
   verifyError = null as unknown,
+  refreshError = null as unknown,
 } = {}) {
   const list = vi.fn().mockResolvedValue({ data: listData, error: listError });
   const challenge = vi.fn().mockResolvedValue({ data: challengeData, error: challengeError });
   const verify = vi.fn().mockResolvedValue({ data: verifyData, error: verifyError });
+  const refreshSession = vi.fn().mockResolvedValue({ data: {}, error: refreshError });
   const mfa = { listFactors: list, challenge, verify };
-  const client = { auth: { mfa } };
+  const client = { auth: { mfa, refreshSession } };
   vi.mocked(createSupabaseServerClient).mockResolvedValue(client as never);
-  return { list, challenge, verify };
+  return { list, challenge, verify, refreshSession };
 }
 
 beforeEach(() => {
@@ -164,6 +166,37 @@ describe("submitMFAChallenge", () => {
     makeSupabaseMock({
       listData: { totp: [{ id: "factor-id-1", status: "verified" }] },
       challengeError: { message: "supabase error" },
+    });
+
+    const result = await submitMFAChallenge({ code: "123456" });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("unknown");
+    }
+  });
+
+  it("calls refreshSession after a successful verify", async () => {
+    mockAuth(true, true);
+    const { refreshSession } = makeSupabaseMock({
+      listData: { totp: [{ id: "factor-id-1", status: "verified" }] },
+      challengeData: { id: "challenge-id-1" },
+      verifyData: { user: { id: STAFF_USER.id } },
+    });
+
+    const result = await submitMFAChallenge({ code: "123456" });
+
+    expect(result.ok).toBe(true);
+    expect(refreshSession).toHaveBeenCalledOnce();
+  });
+
+  it("returns unknown when refreshSession fails after verify", async () => {
+    mockAuth(true, true);
+    makeSupabaseMock({
+      listData: { totp: [{ id: "factor-id-1", status: "verified" }] },
+      challengeData: { id: "challenge-id-1" },
+      verifyData: { user: { id: STAFF_USER.id } },
+      refreshError: { message: "network error" },
     });
 
     const result = await submitMFAChallenge({ code: "123456" });

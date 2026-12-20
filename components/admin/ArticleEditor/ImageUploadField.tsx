@@ -110,15 +110,19 @@ export default function ImageUploadField({ onInsert, onCancel }: ImageUploadFiel
   const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="image-dialog-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+    >
       <form
         onSubmit={handleInsert}
         className="flex w-full max-w-md flex-col rounded-lg bg-background shadow-xl"
-        aria-label={t("editor.toolbar.insert_image")}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="font-semibold">{t("editor.toolbar.insert_image")}</h2>
+          <h2 id="image-dialog-title" className="font-semibold">{t("editor.toolbar.insert_image")}</h2>
           <button
             type="button"
             onClick={onCancel}

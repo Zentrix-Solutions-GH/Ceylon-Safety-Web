@@ -111,6 +111,14 @@ export async function requireActiveAccount(): Promise<AuthResult> {
   }
 }
 
+// ─── Internal: check AAL2 for the current session ────────────────────────────
+
+async function checkAAL2(): Promise<boolean> {
+  const supabase = await createSupabaseServerClient();
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  return aal?.currentLevel === "aal2";
+}
+
 // ─── Internal: load caller's staff role from DB ───────────────────────────────
 
 async function getStaffRole(
@@ -153,12 +161,8 @@ export async function requireStaff(
   // Authenticator level in this session (AC5).
   // user.hasAuthenticatorLevel reads user.amr which auth.getUser() on the SSR
   // client does not populate — use getAuthenticatorAssuranceLevel() instead.
-  {
-    const supabase = await createSupabaseServerClient();
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel !== "aal2") {
-      return { ok: false, code: "mfa_required" };
-    }
+  if (!(await checkAAL2())) {
+    return { ok: false, code: "mfa_required" };
   }
 
   // DB role (EC1: database is truth, not token)
@@ -199,12 +203,8 @@ export async function requireSuperAdmin(): Promise<AuthResult> {
   if (!user.hasTotpEnrolled) {
     return { ok: false, code: "mfa_required" };
   }
-  {
-    const supabase = await createSupabaseServerClient();
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel !== "aal2") {
-      return { ok: false, code: "mfa_required" };
-    }
+  if (!(await checkAAL2())) {
+    return { ok: false, code: "mfa_required" };
   }
 
   const role = await getStaffRole(user.id);
@@ -266,12 +266,8 @@ export async function assertNotSuperAdminTarget(
   if (!user.hasTotpEnrolled) {
     return { ok: false, code: "mfa_required" };
   }
-  {
-    const supabase = await createSupabaseServerClient();
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel !== "aal2") {
-      return { ok: false, code: "mfa_required" };
-    }
+  if (!(await checkAAL2())) {
+    return { ok: false, code: "mfa_required" };
   }
 
   const supabase = await createSupabaseServerClient();

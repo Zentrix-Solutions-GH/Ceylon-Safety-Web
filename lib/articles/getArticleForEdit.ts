@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
@@ -13,6 +14,10 @@ import type {
 
 export async function getArticleForEdit(id: string): Promise<GetArticleForEditResponse> {
   unstable_noStore();
+
+  if (!z.string().uuid().safeParse(id).success) {
+    return { ok: false, code: "not_found" };
+  }
 
   const auth = await requireStaff("articles.*");
   if (!auth.ok) return { ok: false, code: "not_allowed" };
