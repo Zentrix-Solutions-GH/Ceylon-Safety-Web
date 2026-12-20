@@ -416,12 +416,10 @@ export default function ArticleEditor({ initialData, authors, categories }: Arti
         </div>
 
         {showImageDialog && (
-          <div role="dialog" aria-modal="true" aria-label={t("editor.toolbar.insert_image")}>
-            <ImageUploadField
-              onInsert={handleInsertImage}
-              onCancel={() => setShowImageDialog(false)}
-            />
-          </div>
+          <ImageUploadField
+            onInsert={handleInsertImage}
+            onCancel={() => setShowImageDialog(false)}
+          />
         )}
 
         {showVideoDialog && (
