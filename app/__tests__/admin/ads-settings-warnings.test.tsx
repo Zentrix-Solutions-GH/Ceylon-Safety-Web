@@ -16,6 +16,10 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 vi.mock("@/lib/settings/ads-save", () => ({
   saveAdSettings: vi.fn(),
 }));
@@ -60,5 +64,19 @@ describe("AC4: Warnings", () => {
     render(<AdsSettingsCard settings={settings} adsTxtStatus="match" />);
     expect(screen.queryByText(/ads.txt does not contain/)).toBeNull();
     expect(screen.queryByText(/ads.txt is empty/)).toBeNull();
+  });
+});
+
+describe("AD_CLIENT_RE client/server parity", () => {
+  it("matches valid ca-pub- IDs", () => {
+    render(<AdsSettingsCard settings={{ ...defaultSettings, adsEnabled: true, clientId: "ca-pub-1234567890" }} adsTxtStatus="match" />);
+    // No malformed warning should show
+    expect(screen.queryByText(/must start with ca-pub-|must be a valid AdSense/i)).toBeNull();
+  });
+
+  it("rejects IDs without ca-pub- prefix", () => {
+    render(<AdsSettingsCard settings={{ ...defaultSettings, adsEnabled: true, clientId: "pub-1234" }} adsTxtStatus="match" />);
+    // Malformed warning should show
+    expect(screen.getByText(/must start with ca-pub-|must be a valid AdSense/i)).toBeDefined();
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { t } from "@/messages/en";
 import { saveAdSettings } from "@/lib/settings/ads-save";
 import type { AdSettings } from "@/types/setting";
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function AdsSettingsCard({ settings, adsTxtStatus }: Props) {
+  const router = useRouter();
   const [fields, setFields] = useState({
     adsEnabled: settings.adsEnabled,
     clientId: settings.clientId ?? "",
@@ -39,7 +41,7 @@ export function AdsSettingsCard({ settings, adsTxtStatus }: Props) {
       });
 
       if (result.ok) {
-        // success
+        router.refresh();
       } else if (result.code === "validation_failed") {
         if (result.field === "clientId") {
           setFields((f) => ({ ...f, adsEnabled: false }));

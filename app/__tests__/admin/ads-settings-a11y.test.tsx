@@ -19,6 +19,10 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 vi.mock("@/lib/settings/ads-save", () => ({
   saveAdSettings: vi.fn(),
 }));
@@ -42,5 +46,16 @@ describe("AC7: Accessibility", () => {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] },
     });
     expect(results).toHaveNoViolations();
+  });
+
+  it("has no serious axe violations in warning state", async () => {
+    const { container } = render(
+      <AdsSettingsCard
+        settings={{ adsEnabled: true, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }}
+        adsTxtStatus="mismatch"
+      />
+    );
+    const results = await axe(container);
+    expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toHaveLength(0);
   });
 });

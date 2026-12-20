@@ -1383,6 +1383,7 @@ const en = {
   "ads.sideColumn.right": "Advertisement column right",
 } as const;
 
+export { en };
 export type MessageKey = keyof typeof en;
 
 // AC1: typed key — unknown keys are compile errors.

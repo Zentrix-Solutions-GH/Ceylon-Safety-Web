@@ -24,12 +24,17 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 vi.mock("@/lib/settings/ads-save", () => ({
   saveAdSettings: vi.fn(),
 }));
 
 import { AdsSettingsCard } from "@/components/admin/settings/AdsSettingsCard";
 import { saveAdSettings } from "@/lib/settings/ads-save";
+import { en } from "@/messages/en";
 
 const defaultSettings = {
   adsEnabled: false,
@@ -79,10 +84,20 @@ describe("AC6: No in-article slot field", () => {
 
 describe("AC8: Pre-fills current values", () => {
   it("pre-fills client id", () => {
-    const settings = { ...defaultSettings, clientId: "ca-pub-1234567890" };
-    render(<AdsSettingsCard settings={settings} adsTxtStatus="match" />);
+    const prefilledSettings = {
+      adsEnabled: true,
+      clientId: "ca-pub-1234567890",
+      slotLeft: "slot-left-123",
+      slotRight: "slot-right-456",
+      slotInArticle: null,
+    };
+    render(<AdsSettingsCard settings={prefilledSettings} adsTxtStatus="match" />);
     const input = screen.getByLabelText("Client ID") as HTMLInputElement;
     expect(input.value).toBe("ca-pub-1234567890");
+    const slotLeftInput = screen.getByLabelText("Left sidebar slot ID") as HTMLInputElement;
+    expect(slotLeftInput.value).toBe("slot-left-123");
+    const slotRightInput = screen.getByLabelText("Right sidebar slot ID") as HTMLInputElement;
+    expect(slotRightInput.value).toBe("slot-right-456");
   });
 
   it("pre-fills toggle to true when adsEnabled is true", () => {
@@ -110,6 +125,12 @@ describe("AC3: Save calls saveAdSettings", () => {
     fireEvent.click(screen.getByText("Save advertising settings"));
     await waitFor(() => {
       expect(saveAdSettings).toHaveBeenCalledOnce();
+      expect(saveAdSettings).toHaveBeenCalledWith({
+        adsEnabled: false,
+        clientId: null,
+        slotLeft: null,
+        slotRight: null,
+      });
     });
   });
 
@@ -175,7 +196,7 @@ describe("EC3: reauth_required", () => {
     fireEvent.click(screen.getByText("Save advertising settings"));
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeDefined();
-      expect(screen.getByText(/session has expired|sign in again/i)).toBeDefined();
+      expect(screen.getByText(en["admin.ads.error.reauth_required"])).toBeDefined();
     });
   });
 });
@@ -192,7 +213,7 @@ describe("EC4: Network failure", () => {
     fireEvent.click(screen.getByText("Save advertising settings"));
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeDefined();
-      expect(screen.getByText(/Network error/)).toBeDefined();
+      expect(screen.getByText(en["admin.ads.error.network"])).toBeDefined();
     });
     // Typed value is kept
     const input = screen.getByLabelText("Client ID") as HTMLInputElement;
