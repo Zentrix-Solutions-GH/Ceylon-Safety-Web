@@ -71,22 +71,25 @@ export default function PublishTimePicker({ value, onChange }: PublishTimePicker
   }
 
   return (
-    <div>
-      <label htmlFor="publish-time-picker">{t("editor.publish_time.label")}</label>
-      <p className="publish-time-picker__timezone">{t("editor.publish_time.timezone")}</p>
+    <div className="space-y-1">
+      <label htmlFor="publish-time-picker" className="text-sm font-medium leading-none">
+        {t("editor.publish_time.label")}
+      </label>
+      <p className="text-xs text-muted-foreground">{t("editor.publish_time.timezone")}</p>
       <input
         id="publish-time-picker"
         type="datetime-local"
         value={localValue}
         onChange={handleChange}
+        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
       />
       {value && (
-        <p className="publish-time-picker__preview">
+        <p className="text-xs text-muted-foreground">
           {t("editor.publish_time.will_go_live", { date: formatColomboDT(value) })}
         </p>
       )}
       {isAlmostImmediate && (
-        <p role="alert" className="publish-time-picker__warning">
+        <p role="alert" className="text-xs text-amber-600">
           {t("editor.publish_time.almost_immediate")}
         </p>
       )}

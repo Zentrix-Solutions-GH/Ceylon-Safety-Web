@@ -7,6 +7,10 @@ import { generateSlug, isReservedSlug } from "@/lib/content/slug";
 import { saveArticle } from "@/lib/articles/actions/saveArticle";
 import PublishTimePicker from "./PublishTimePicker";
 import type { ImageAttrs, VideoAttrs, DocumentCardAttrs } from "./RichTextEditor";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
 import type { ArticleEditData, ArticleBody, ResolvedVideoNode } from "@/types/article";
 import type { Author } from "@/types/author";
 import type { Category } from "@/types/article";
@@ -125,7 +129,15 @@ function ToastMessage({ message, onDismiss }: { message: string; onDismiss: () =
     const timer = setTimeout(onDismiss, 4000);
     return () => clearTimeout(timer);
   }, [onDismiss]);
-  return <div role="status" aria-live="polite">{message}</div>;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-6 right-6 z-50 rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-lg"
+    >
+      {message}
+    </div>
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -365,166 +377,197 @@ export default function ArticleEditor({ initialData, authors, categories }: Arti
 
   // ─── Render ───────────────────────────────────────────────────────────────────
   return (
-    <div className="article-editor">
+    <div className="flex gap-6">
       {toast && <ToastMessage message={toast} onDismiss={dismissToast} />}
 
-      {pendingBackup && (
-        <div role="alert">
-          <span>
-            {t("editor.restore.banner").replace(
-              "{date}",
-              new Date(pendingBackup.savedAt).toLocaleString()
-            )}
-          </span>
-          <button type="button" onClick={handleRestore}>
-            {t("editor.restore.button")}
-          </button>
-          <button type="button" onClick={handleDiscard}>
-            {t("editor.restore.discard")}
-          </button>
-        </div>
-      )}
-
-      <div>
-        <label htmlFor="editor-title">{t("editor.metadata.title_label")}</label>
-        <input
-          id="editor-title"
-          type="text"
-          value={title}
-          onChange={(e) => handleTitleChange(e.target.value)}
-        />
-      </div>
-
-      {slugLocked ? (
-        <div>
-          <span>{slug}</span>
-          <span>{t("editor.metadata.slug_locked")}</span>
-        </div>
-      ) : (
-        <div>
-          <label htmlFor="editor-slug">{t("editor.metadata.slug_label")}</label>
-          <input
-            id="editor-slug"
-            type="text"
-            value={slug}
-            onChange={(e) => handleSlugChange(e.target.value)}
-          />
-          {slugError && <span role="alert">{slugError}</span>}
-        </div>
-      )}
-
-      <div>
-        <label htmlFor="editor-category">{t("editor.metadata.category_label")}</label>
-        <select
-          id="editor-category"
-          value={categoryId}
-          onChange={(e) => { setCategoryId(e.target.value); setIsDirty(true); }}
-        >
-          <option value="">— select —</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label htmlFor="editor-author">{t("editor.metadata.author_label")}</label>
-        <select
-          id="editor-author"
-          value={authorId}
-          onChange={(e) => { setAuthorId(e.target.value); setIsDirty(true); }}
-        >
-          <option value="">— select —</option>
-          {authors.map((a) => (
-            <option key={a.id} value={a.id} disabled={!a.isActive}>
-              {a.name}{!a.isActive ? " (inactive)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label htmlFor="editor-excerpt">{t("editor.metadata.excerpt_label")}</label>
-        <textarea
-          id="editor-excerpt"
-          value={excerpt}
-          onChange={(e) => { setExcerpt(e.target.value); setIsDirty(true); }}
-        />
-      </div>
-
-      <PublishTimePicker
-        value={scheduledAt}
-        onChange={(v) => { setScheduledAt(v); setIsDirty(true); }}
-      />
-
-      <div className="article-editor__toolbar">
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.insert_image")}
-          onClick={() => setShowImageDialog(true)}
-        >
-          {t("editor.toolbar.insert_image")}
-        </button>
-      </div>
-
-      {showImageDialog && (
-        <div role="dialog" aria-modal="true" aria-label={t("editor.toolbar.insert_image")}>
-          <ImageUploadField
-            onInsert={handleInsertImage}
-            onCancel={() => setShowImageDialog(false)}
-          />
-        </div>
-      )}
-
-      {showVideoDialog && (
-        <ItemPickerModal
-          onPick={handleInsertVideo}
-          onClose={() => setShowVideoDialog(false)}
-        />
-      )}
-
-      {showDocumentDialog && (
-        <DocumentPickerModal
-          onPick={handleInsertDocument}
-          onClose={() => setShowDocumentDialog(false)}
-        />
-      )}
-
-      <RichTextEditor
-        initialContent={patchedInitialBody}
-        onChange={(newBody) => { setBody(newBody); setIsDirty(true); }}
-        onEditorReady={handleEditorReady}
-        onInsertVideoClick={() => setShowVideoDialog(true)}
-        onInsertDocumentClick={() => setShowDocumentDialog(true)}
-      />
-
-      <div>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={isSaving}
-        >
-          {isSaving ? t("editor.save.saving") : t("editor.save.button")}
-        </button>
-
-        <div>
-          <button
-            type="button"
-            disabled={missingFields.length > 0}
+      {/* Left: editor area */}
+      <div className="min-w-0 flex-1 space-y-3">
+        {pendingBackup && (
+          <div
+            role="alert"
+            className="flex items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
           >
-            {t("editor.publish.button")}
-          </button>
-          {missingFields.length > 0 && (
-            <div>
-              <span>{t("editor.publish.missing_intro")}</span>
-              <ul>
-                {missingFields.map((f) => (
-                  <li key={f.key}>{f.label}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+            <span className="flex-1">
+              {t("editor.restore.banner").replace(
+                "{date}",
+                new Date(pendingBackup.savedAt).toLocaleString()
+              )}
+            </span>
+            <Button size="sm" variant="outline" type="button" onClick={handleRestore}>
+              {t("editor.restore.button")}
+            </Button>
+            <Button size="sm" variant="ghost" type="button" onClick={handleDiscard}>
+              {t("editor.restore.discard")}
+            </Button>
+          </div>
+        )}
+
+        {/* Toolbar */}
+        <div className="flex gap-2 rounded-md border bg-muted/40 px-3 py-2">
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            aria-label={t("editor.toolbar.insert_image")}
+            onClick={() => setShowImageDialog(true)}
+          >
+            {t("editor.toolbar.insert_image")}
+          </Button>
         </div>
+
+        {showImageDialog && (
+          <div role="dialog" aria-modal="true" aria-label={t("editor.toolbar.insert_image")}>
+            <ImageUploadField
+              onInsert={handleInsertImage}
+              onCancel={() => setShowImageDialog(false)}
+            />
+          </div>
+        )}
+
+        {showVideoDialog && (
+          <ItemPickerModal
+            onPick={handleInsertVideo}
+            onClose={() => setShowVideoDialog(false)}
+          />
+        )}
+
+        {showDocumentDialog && (
+          <DocumentPickerModal
+            onPick={handleInsertDocument}
+            onClose={() => setShowDocumentDialog(false)}
+          />
+        )}
+
+        <div className="rounded-md border bg-background">
+          <RichTextEditor
+            initialContent={patchedInitialBody}
+            onChange={(newBody) => { setBody(newBody); setIsDirty(true); }}
+            onEditorReady={handleEditorReady}
+            onInsertVideoClick={() => setShowVideoDialog(true)}
+            onInsertDocumentClick={() => setShowDocumentDialog(true)}
+          />
+        </div>
+      </div>
+
+      {/* Right: metadata sidebar */}
+      <div className="w-72 shrink-0 space-y-4">
+        <Card>
+          <CardContent className="space-y-4 pt-4">
+            <div className="space-y-1">
+              <Label htmlFor="editor-title">{t("editor.metadata.title_label")}</Label>
+              <Input
+                id="editor-title"
+                type="text"
+                value={title}
+                onChange={(e) => handleTitleChange(e.target.value)}
+              />
+            </div>
+
+            {slugLocked ? (
+              <div className="space-y-1">
+                <Label>{t("editor.metadata.slug_label")}</Label>
+                <div className="flex items-center gap-2 rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground">
+                  <span className="flex-1 truncate">{slug}</span>
+                  <span className="text-xs">{t("editor.metadata.slug_locked")}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="editor-slug">{t("editor.metadata.slug_label")}</Label>
+                <Input
+                  id="editor-slug"
+                  type="text"
+                  value={slug}
+                  onChange={(e) => handleSlugChange(e.target.value)}
+                />
+                {slugError && <span className="text-xs text-destructive" role="alert">{slugError}</span>}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label htmlFor="editor-category">{t("editor.metadata.category_label")}</Label>
+              <select
+                id="editor-category"
+                value={categoryId}
+                onChange={(e) => { setCategoryId(e.target.value); setIsDirty(true); }}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="">— select —</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="editor-author">{t("editor.metadata.author_label")}</Label>
+              <select
+                id="editor-author"
+                value={authorId}
+                onChange={(e) => { setAuthorId(e.target.value); setIsDirty(true); }}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="">— select —</option>
+                {authors.map((a) => (
+                  <option key={a.id} value={a.id} disabled={!a.isActive}>
+                    {a.name}{!a.isActive ? " (inactive)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="editor-excerpt">{t("editor.metadata.excerpt_label")}</Label>
+              <textarea
+                id="editor-excerpt"
+                value={excerpt}
+                onChange={(e) => { setExcerpt(e.target.value); setIsDirty(true); }}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                rows={3}
+              />
+            </div>
+
+            <PublishTimePicker
+              value={scheduledAt}
+              onChange={(v) => { setScheduledAt(v); setIsDirty(true); }}
+            />
+          </CardContent>
+        </Card>
+
+        {/* Actions */}
+        <Card>
+          <CardContent className="space-y-3 pt-4">
+            <Button
+              className="w-full"
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving}
+            >
+              {isSaving ? t("editor.save.saving") : t("editor.save.button")}
+            </Button>
+
+            <div className="space-y-2">
+              <Button
+                className="w-full"
+                variant="secondary"
+                type="button"
+                disabled={missingFields.length > 0}
+              >
+                {t("editor.publish.button")}
+              </Button>
+              {missingFields.length > 0 && (
+                <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                  <span className="font-medium">{t("editor.publish.missing_intro")}</span>
+                  <ul className="mt-1 list-inside list-disc space-y-0.5">
+                    {missingFields.map((f) => (
+                      <li key={f.key}>{f.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
