@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { t } from "@/messages/en";
 import { saveSettingsGroup } from "@/app/admin/settings/actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SiteGroupValues } from "@/types/setting";
 
 interface Props {
@@ -61,85 +65,89 @@ export function SiteSettingsCard({ values, updatedAt, lastChangedBy }: Props) {
   }
 
   return (
-    <section>
-      <h2>{t("admin.settings.site.heading")}</h2>
-
-      {lastChangedBy && (
-        <p>
-          {t("admin.settings.last_changed_by")} {lastChangedBy}
-          {updatedAt && <span> on {new Date(updatedAt).toLocaleDateString()}</span>}
-        </p>
-      )}
-
-      <div>
-        <label htmlFor="footer_business_name">{t("admin.settings.field.footer_business_name")}</label>
-        <input
-          id="footer_business_name"
-          value={fields.footer_business_name}
-          onChange={(e) => setFields((f) => ({ ...f, footer_business_name: e.target.value }))}
-        />
-      </div>
-
-      <div>
-        <label htmlFor="footer_registration_no">{t("admin.settings.field.footer_registration_no")}</label>
-        <input
-          id="footer_registration_no"
-          value={fields.footer_registration_no}
-          onChange={(e) => setFields((f) => ({ ...f, footer_registration_no: e.target.value }))}
-        />
-      </div>
-
-      <div>
-        <label htmlFor="counters_min_visible">{t("admin.settings.field.counters_min_visible")}</label>
-        <input
-          id="counters_min_visible"
-          type="number"
-          value={fields.counters_min_visible}
-          onChange={(e) => setFields((f) => ({ ...f, counters_min_visible: e.target.value }))}
-        />
-      </div>
-
-      <div>
-        <label htmlFor="counters_rounding">{t("admin.settings.field.counters_rounding")}</label>
-        <input
-          id="counters_rounding"
-          type="number"
-          value={fields.counters_rounding}
-          onChange={(e) => setFields((f) => ({ ...f, counters_rounding: e.target.value }))}
-        />
-      </div>
-
-      <div>
-        <label htmlFor="bulk_contact_note">{t("admin.settings.field.bulk_contact_note")}</label>
-        <textarea
-          id="bulk_contact_note"
-          value={fields.bulk_contact_note}
-          onChange={(e) => setFields((f) => ({ ...f, bulk_contact_note: e.target.value }))}
-        />
-      </div>
-
-      <div>
-        <label htmlFor="bulk_contact_phone">{t("admin.settings.field.bulk_contact_phone")}</label>
-        <input
-          id="bulk_contact_phone"
-          value={fields.bulk_contact_phone}
-          onChange={(e) => setFields((f) => ({ ...f, bulk_contact_phone: e.target.value }))}
-          aria-describedby={fieldError?.field === "bulk_contact_phone" ? "bulk_contact_phone_error" : undefined}
-        />
-        {fieldError?.field === "bulk_contact_phone" && (
-          <span id="bulk_contact_phone_error" role="alert">{fieldError.reason}</span>
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("admin.settings.site.heading")}</CardTitle>
+        {lastChangedBy && (
+          <p className="text-sm text-muted-foreground">
+            {t("admin.settings.last_changed_by")} {lastChangedBy}
+            {updatedAt && <span> on {new Date(updatedAt).toLocaleDateString()}</span>}
+          </p>
         )}
-      </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-1">
+          <Label htmlFor="footer_business_name">{t("admin.settings.field.footer_business_name")}</Label>
+          <Input
+            id="footer_business_name"
+            value={fields.footer_business_name}
+            onChange={(e) => setFields((f) => ({ ...f, footer_business_name: e.target.value }))}
+          />
+        </div>
 
-      <p>{t("admin.settings.shop_rules")}</p>
+        <div className="space-y-1">
+          <Label htmlFor="footer_registration_no">{t("admin.settings.field.footer_registration_no")}</Label>
+          <Input
+            id="footer_registration_no"
+            value={fields.footer_registration_no}
+            onChange={(e) => setFields((f) => ({ ...f, footer_registration_no: e.target.value }))}
+          />
+        </div>
 
-      {error && fieldError?.field !== "bulk_contact_phone" && (
-        <p role="alert">{error}</p>
-      )}
+        <div className="space-y-1">
+          <Label htmlFor="counters_min_visible">{t("admin.settings.field.counters_min_visible")}</Label>
+          <Input
+            id="counters_min_visible"
+            type="number"
+            value={fields.counters_min_visible}
+            onChange={(e) => setFields((f) => ({ ...f, counters_min_visible: e.target.value }))}
+          />
+        </div>
 
-      <button type="button" onClick={handleSave} disabled={saving}>
-        {t("admin.settings.save")}
-      </button>
-    </section>
+        <div className="space-y-1">
+          <Label htmlFor="counters_rounding">{t("admin.settings.field.counters_rounding")}</Label>
+          <Input
+            id="counters_rounding"
+            type="number"
+            value={fields.counters_rounding}
+            onChange={(e) => setFields((f) => ({ ...f, counters_rounding: e.target.value }))}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="bulk_contact_note">{t("admin.settings.field.bulk_contact_note")}</Label>
+          <textarea
+            id="bulk_contact_note"
+            value={fields.bulk_contact_note}
+            onChange={(e) => setFields((f) => ({ ...f, bulk_contact_note: e.target.value }))}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            rows={3}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="bulk_contact_phone">{t("admin.settings.field.bulk_contact_phone")}</Label>
+          <Input
+            id="bulk_contact_phone"
+            value={fields.bulk_contact_phone}
+            onChange={(e) => setFields((f) => ({ ...f, bulk_contact_phone: e.target.value }))}
+            aria-describedby={fieldError?.field === "bulk_contact_phone" ? "bulk_contact_phone_error" : undefined}
+          />
+          {fieldError?.field === "bulk_contact_phone" && (
+            <span id="bulk_contact_phone_error" className="text-sm text-destructive" role="alert">{fieldError.reason}</span>
+          )}
+        </div>
+
+        <p className="text-sm text-muted-foreground">{t("admin.settings.shop_rules")}</p>
+
+        {error && fieldError?.field !== "bulk_contact_phone" && (
+          <p className="text-sm text-destructive" role="alert">{error}</p>
+        )}
+
+        <Button type="button" onClick={handleSave} disabled={saving}>
+          {t("admin.settings.save")}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

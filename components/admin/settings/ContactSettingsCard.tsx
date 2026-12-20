@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { t } from "@/messages/en";
 import { saveSettingsGroup } from "@/app/admin/settings/actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ContactGroupValues } from "@/types/setting";
 
 interface Props {
@@ -58,29 +62,33 @@ export function ContactSettingsCard({ values, updatedAt, lastChangedBy }: Props)
   }
 
   return (
-    <section>
-      <h2>{t("admin.settings.contact.heading")}</h2>
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("admin.settings.contact.heading")}</CardTitle>
+        {lastChangedBy && updatedAt && (
+          <p className="text-sm text-muted-foreground">
+            {t("admin.settings.last_changed_by")} {lastChangedBy} on {new Date(updatedAt).toLocaleDateString()}
+          </p>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {(["contact_email", "contact_phone", "whatsapp_number", "footer_address", "social_facebook", "social_instagram", "social_linkedin", "social_youtube"] as const).map((key) => (
+          <div key={key} className="space-y-1">
+            <Label htmlFor={key}>{t(`admin.settings.field.${key}` as never)}</Label>
+            <Input
+              id={key}
+              value={fields[key]}
+              onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+            />
+          </div>
+        ))}
 
-      {lastChangedBy && updatedAt && (
-        <p>{t("admin.settings.last_changed_by")} {lastChangedBy} on {new Date(updatedAt).toLocaleDateString()}</p>
-      )}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
 
-      {(["contact_email", "contact_phone", "whatsapp_number", "footer_address", "social_facebook", "social_instagram", "social_linkedin", "social_youtube"] as const).map((key) => (
-        <div key={key}>
-          <label htmlFor={key}>{t(`admin.settings.field.${key}` as never)}</label>
-          <input
-            id={key}
-            value={fields[key]}
-            onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
-          />
-        </div>
-      ))}
-
-      {error && <p role="alert">{error}</p>}
-
-      <button type="button" onClick={handleSave} disabled={saving}>
-        {t("admin.settings.save")}
-      </button>
-    </section>
+        <Button type="button" onClick={handleSave} disabled={saving}>
+          {t("admin.settings.save")}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
