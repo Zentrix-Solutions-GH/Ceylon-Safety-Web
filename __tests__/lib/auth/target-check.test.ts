@@ -3,10 +3,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
+const mockGetAuthenticatorAssuranceLevel = vi.fn().mockResolvedValue({
+  data: { currentLevel: "aal2" },
+  error: null,
+});
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
-    auth: { getUser: mockGetUser },
+    auth: { getUser: mockGetUser, mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
     from: mockFrom,
     rpc: mockRpc,
   })),
@@ -39,6 +43,10 @@ function makeStaffUser(role: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+    data: { currentLevel: "aal2" },
+    error: null,
+  });
 });
 
 describe("assertNotSuperAdminTarget (AC7)", () => {
