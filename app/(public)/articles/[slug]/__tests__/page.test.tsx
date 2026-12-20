@@ -19,6 +19,13 @@ const mockGetArticle = vi.fn();
 vi.mock("@/lib/articles/getArticle", () => ({
   getArticle: (...args: unknown[]) => mockGetArticle(...args),
 }));
+// S-113: SideAdColumn is a server component that reads Supabase — stub in jsdom
+vi.mock("@/components/ads/SideAdColumn", () => ({ SideAdColumn: () => null }));
+vi.mock("@/lib/settings/ads", () => ({
+  getAdsSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+  getAdSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+}));
+vi.mock("server-only", () => ({}));
 
 const mockListComments = vi.fn();
 vi.mock("@/lib/engagement/listComments", () => ({

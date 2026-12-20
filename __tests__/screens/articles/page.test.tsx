@@ -4,6 +4,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // Mock the server functions (server-only is aliased in vitest.config.ts)
 vi.mock("@/lib/articles/listArticles", () => ({ listArticles: vi.fn() }));
 vi.mock("@/lib/articles/listCategories", () => ({ listCategories: vi.fn() }));
+// S-113: SideAdColumn is a server component that reads Supabase — stub in jsdom
+vi.mock("@/components/ads/SideAdColumn", () => ({ SideAdColumn: () => null }));
+vi.mock("@/lib/settings/ads", () => ({
+  getAdsSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+  getAdSettings: vi.fn().mockResolvedValue({ adsEnabled: false, clientId: null, slotLeft: null, slotRight: null, slotInArticle: null }),
+}));
+vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => ({ get: () => null }),

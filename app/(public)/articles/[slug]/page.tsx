@@ -1,11 +1,13 @@
 ﻿import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { getArticle } from "@/lib/articles/getArticle";
 import ArticleBody from "@/components/articles/ArticleBody";
 import { ArticleLikeButton } from "@/components/articles/ArticleLikeButton";
 import { CommentForm } from "@/components/articles/CommentForm";
 import { CommentThread } from "@/components/articles/CommentThread";
+import { SideAdColumn } from "@/components/ads/SideAdColumn";
 import { t } from "@/messages/en";
 import { publicConfig } from "@/lib/config.public";
 import { listComments } from "@/lib/engagement/listComments";
@@ -68,7 +70,13 @@ export default async function ArticleSlugPage({ params }: Props) {
   });
 
   return (
-    <article className="bg-white">
+    <div className="relative mx-auto flex max-w-7xl items-start gap-8 px-4">
+      <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.left")}>
+        <Suspense fallback={null}>
+          <SideAdColumn side="left" />
+        </Suspense>
+      </aside>
+      <article className="min-w-0 flex-1 bg-white">
       {/* Cover image hero */}
       {coverUrl && (
         <div className="relative h-72 w-full overflow-hidden bg-gray-900 sm:h-96 lg:h-[480px]">
@@ -172,7 +180,13 @@ export default async function ArticleSlugPage({ params }: Props) {
           </div>
         </div>
       </div>
-    </article>
+      </article>
+      <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.right")}>
+        <Suspense fallback={null}>
+          <SideAdColumn side="right" />
+        </Suspense>
+      </aside>
+    </div>
   );
 }
 

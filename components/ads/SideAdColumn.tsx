@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { getAdsSettings } from "@/lib/settings/ads";
 import { AdUnit } from "@/components/ads/AdUnit";
 
@@ -6,9 +7,16 @@ interface SideAdColumnProps {
 }
 
 const isDev = process.env.NODE_ENV === "development";
+// Mirror the 180-day TTL from lib/consent/index.ts
+const CONSENT_LIFETIME_S = 180 * 24 * 60 * 60;
 
 export async function SideAdColumn({ side }: SideAdColumnProps) {
-  const ads = await getAdsSettings();
+  let ads;
+  try {
+    ads = await getAdsSettings();
+  } catch {
+    return null;
+  }
   const slot = side === "left" ? ads.slotLeft : ads.slotRight;
 
   if (isDev) {
@@ -26,8 +34,19 @@ export async function SideAdColumn({ side }: SideAdColumnProps) {
     return null;
   }
 
+  // Server-side consent check: mirrors client-side getConsent() TTL logic
+  const cookieStore = await cookies();
+  if (cookieStore.get("hs_consent")?.value !== "accepted") {
+    return null;
+  }
+  const tsRaw = cookieStore.get("hs_consent_ts")?.value;
+  if (!tsRaw) return null;
+  const ts = parseInt(tsRaw, 10);
+  if (!Number.isFinite(ts)) return null;
+  if (Math.floor(Date.now() / 1000) - ts > CONSENT_LIFETIME_S) return null;
+
   return (
-    <div className="sticky top-20 bottom-0">
+    <div style={{ width: "160px" }} className="sticky top-20 bottom-0">
       <AdUnit clientId={ads.clientId} slot={slot} />
     </div>
   );

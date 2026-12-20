@@ -1,5 +1,6 @@
 ﻿import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { listArticles } from "@/lib/articles/listArticles";
 import { listCategories } from "@/lib/articles/listCategories";
 import { ArticleFilters } from "@/components/articles/ArticleFilters";
@@ -7,6 +8,7 @@ import { ArticleGrid } from "@/components/articles/ArticleGrid";
 import { ArticleCardUI } from "@/components/articles/ArticleCard";
 import { ArticlesHeroSlideshow } from "@/components/articles/ArticlesHeroSlideshow";
 import { HeroSearchForm } from "@/components/articles/HeroSearchForm";
+import { SideAdColumn } from "@/components/ads/SideAdColumn";
 import { t } from "@/messages/en";
 import { publicConfig } from "@/lib/config.public";
 import { ARTICLE_RANGES, ARTICLE_TYPES } from "@/types/article";
@@ -70,7 +72,13 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
     : t("articles.empty.all");
 
   return (
-    <div>
+    <div className="relative mx-auto flex max-w-7xl items-start gap-8 px-4">
+      <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.left")}>
+        <Suspense>
+          <SideAdColumn side="left" />
+        </Suspense>
+      </aside>
+      <div className="min-w-0 flex-1">
       {/* Knowledge Hub Hero Banner */}
       <div className="relative overflow-hidden bg-gray-900">
         <ArticlesHeroSlideshow />
@@ -166,6 +174,12 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
           </div>
         </div>
       )}
+      </div>
+      <aside className="hidden shrink-0 xl:block" aria-label={t("ads.sideColumn.right")}>
+        <Suspense>
+          <SideAdColumn side="right" />
+        </Suspense>
+      </aside>
     </div>
   );
 }

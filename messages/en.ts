@@ -1377,6 +1377,10 @@ const en = {
   "jobs.sample.card.title": "Safety Officer",
   "jobs.sample.card.company": "Example Company",
   "jobs.sample.card.location": "Colombo, Sri Lanka",
+
+  // --- ads (S-113) ---
+  "ads.sideColumn.left": "Advertisement column left",
+  "ads.sideColumn.right": "Advertisement column right",
 } as const;
 
 export type MessageKey = keyof typeof en;

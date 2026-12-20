@@ -51,7 +51,7 @@ export default async function HomePage() {
           <div className="flex items-start justify-center gap-6">
 
             {/* Left ad column — hidden below xl (1280px); advertising design section 5 */}
-            <aside className="hidden xl:block w-[160px] shrink-0" aria-label="Advertisement">
+            <aside className="hidden xl:block shrink-0" aria-label={t("ads.sideColumn.left")}>
               <SideAdColumn side="left" />
             </aside>
 
@@ -68,7 +68,7 @@ export default async function HomePage() {
             </div>
 
             {/* Right ad column — hidden below xl (1280px); advertising design section 5 */}
-            <aside className="hidden xl:block w-[160px] shrink-0" aria-label="Advertisement">
+            <aside className="hidden xl:block shrink-0" aria-label={t("ads.sideColumn.right")}>
               <SideAdColumn side="right" />
             </aside>
 
