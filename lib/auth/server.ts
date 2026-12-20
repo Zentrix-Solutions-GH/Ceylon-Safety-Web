@@ -111,6 +111,14 @@ export async function requireActiveAccount(): Promise<AuthResult> {
   }
 }
 
+// ─── Internal: check AAL2 for the current session ────────────────────────────
+
+async function checkAAL2(): Promise<boolean> {
+  const supabase = await createSupabaseServerClient();
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  return aal?.currentLevel === "aal2";
+}
+
 // ─── Internal: load caller's staff role from DB ───────────────────────────────
 
 async function getStaffRole(
@@ -150,8 +158,10 @@ export async function requireStaff(
     return { ok: false, code: "mfa_required" };
   }
 
-  // Authenticator level in this session (AC5)
-  if (!user.hasAuthenticatorLevel) {
+  // Authenticator level in this session (AC5).
+  // user.hasAuthenticatorLevel reads user.amr which auth.getUser() on the SSR
+  // client does not populate — use getAuthenticatorAssuranceLevel() instead.
+  if (!(await checkAAL2())) {
     return { ok: false, code: "mfa_required" };
   }
 
@@ -193,7 +203,7 @@ export async function requireSuperAdmin(): Promise<AuthResult> {
   if (!user.hasTotpEnrolled) {
     return { ok: false, code: "mfa_required" };
   }
-  if (!user.hasAuthenticatorLevel) {
+  if (!(await checkAAL2())) {
     return { ok: false, code: "mfa_required" };
   }
 
@@ -256,7 +266,7 @@ export async function assertNotSuperAdminTarget(
   if (!user.hasTotpEnrolled) {
     return { ok: false, code: "mfa_required" };
   }
-  if (!user.hasAuthenticatorLevel) {
+  if (!(await checkAAL2())) {
     return { ok: false, code: "mfa_required" };
   }
 

@@ -24,24 +24,52 @@ import { SCHEMA_VERSION } from "@/lib/content/schema";
 
 const STAFF_USER = { id: "staff-1", claimedRole: "admin" as const };
 
-function makeChain(row: unknown | null, assetStatus?: string) {
-  const articleChain: Record<string, unknown> = {};
+function makeArticleChain(row: unknown | null) {
+  const chain: Record<string, unknown> = {};
   for (const m of ["select", "eq", "maybeSingle"]) {
-    articleChain[m] = vi.fn().mockReturnThis();
+    chain[m] = vi.fn().mockReturnThis();
   }
-  articleChain.maybeSingle = vi.fn().mockResolvedValue({ data: row, error: null });
+  chain.maybeSingle = vi.fn().mockResolvedValue({ data: row, error: null });
+  return chain;
+}
 
-  const assetChain: Record<string, unknown> = {};
+function makeAssetChain(assetStatus?: string) {
+  const chain: Record<string, unknown> = {};
   for (const m of ["select", "eq", "maybeSingle"]) {
-    assetChain[m] = vi.fn().mockReturnThis();
+    chain[m] = vi.fn().mockReturnThis();
   }
-  assetChain.maybeSingle = vi
+  chain.maybeSingle = vi
     .fn()
     .mockResolvedValue({ data: assetStatus ? { status: assetStatus } : null, error: null });
+  return chain;
+}
+
+function makeInChain(rows: unknown[]) {
+  const chain: Record<string, unknown> = {};
+  for (const m of ["select", "in"]) {
+    chain[m] = vi.fn().mockReturnThis();
+  }
+  chain.in = vi.fn().mockResolvedValue({ data: rows, error: null });
+  return chain;
+}
+
+function makeSupabase(options: {
+  articleRow: unknown;
+  assetStatus?: string;
+  videoRows?: { id: string; status: string }[];
+  docRows?: { id: string; status: string }[];
+}) {
+  const articleChain = makeArticleChain(options.articleRow);
+  const assetChain = makeAssetChain(options.assetStatus);
+  const videoChain = makeInChain(options.videoRows ?? []);
+  const docChain = makeInChain(options.docRows ?? []);
 
   const supabase = {
     from: vi.fn().mockImplementation((table: string) => {
-      return table === "media_assets" ? assetChain : articleChain;
+      if (table === "media_assets") return assetChain;
+      if (table === "videos") return videoChain;
+      if (table === "documents") return docChain;
+      return articleChain;
     }),
   };
   (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(supabase);
@@ -49,7 +77,7 @@ function makeChain(row: unknown | null, assetStatus?: string) {
 }
 
 const BASE_ROW = {
-  id: "art-1",
+  id: "00000000-0000-4000-8000-000000000001",
   title: "Draft Article",
   excerpt: null,
   slug: "draft-article",
@@ -67,6 +95,8 @@ const BASE_ROW = {
   article_refs: [],
 };
 
+const VALID_ID = "00000000-0000-4000-8000-000000000001";
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -74,16 +104,27 @@ beforeEach(() => {
 describe("getArticleForEdit — AC7", () => {
   it("requires staff permission", async () => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false });
-    const result = await getArticleForEdit("art-1");
+    const result = await getArticleForEdit(VALID_ID);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe("not_allowed");
   });
 
+  it("returns not_found for a non-UUID id without hitting the DB", async () => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    const supabase = makeSupabase({ articleRow: null });
+    const result = await getArticleForEdit("not-a-uuid");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe("not_found");
+    // DB should not have been touched
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
   it("returns editor fields including body and body_version", async () => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-    makeChain(BASE_ROW);
-    const result = await getArticleForEdit("art-1");
+    makeSupabase({ articleRow: BASE_ROW });
+    const result = await getArticleForEdit(VALID_ID);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.bodyVersion).toBe(3);
@@ -92,8 +133,8 @@ describe("getArticleForEdit — AC7", () => {
 
   it("returns not_found for unknown id", async () => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-    makeChain(null);
-    const result = await getArticleForEdit("unknown");
+    makeSupabase({ articleRow: null });
+    const result = await getArticleForEdit(VALID_ID);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe("not_found");
@@ -101,27 +142,81 @@ describe("getArticleForEdit — AC7", () => {
 
   it("returns cover image status", async () => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-    makeChain({ ...BASE_ROW, cover_image_key: "k.jpg" }, "ready");
-    const result = await getArticleForEdit("art-1");
+    makeSupabase({ articleRow: { ...BASE_ROW, cover_image_key: "k.jpg" }, assetStatus: "ready" });
+    const result = await getArticleForEdit(VALID_ID);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.coverImageStatus).toBe("ready");
   });
 
-  it("includes target status for video refs (published/hidden/deleted)", async () => {
+  it("resolves video ref statuses via separate IN query", async () => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-    makeChain({
-      ...BASE_ROW,
-      article_refs: [
-        { ref_type: "video", ref_id: "vid-1", node_id: "n1", phrase: null, videos: { status: "published" } },
-        { ref_type: "video", ref_id: "vid-2", node_id: "n2", phrase: null, videos: { status: "hidden" } },
+    makeSupabase({
+      articleRow: {
+        ...BASE_ROW,
+        article_refs: [
+          { ref_type: "video", ref_id: "vid-1", node_id: "n1", phrase: null },
+          { ref_type: "video", ref_id: "vid-2", node_id: "n2", phrase: null },
+        ],
+      },
+      videoRows: [
+        { id: "vid-1", status: "published" },
+        { id: "vid-2", status: "hidden" },
       ],
     });
-    const result = await getArticleForEdit("art-1");
+    const result = await getArticleForEdit(VALID_ID);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const statuses = result.data.resolvedVideos.map((v) => v.status);
     expect(statuses).toContain("published");
     expect(statuses).toContain("hidden");
+  });
+
+  it("resolves document ref statuses via separate IN query", async () => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    makeSupabase({
+      articleRow: {
+        ...BASE_ROW,
+        article_refs: [
+          { ref_type: "document", ref_id: "doc-1", node_id: "d1", phrase: null },
+        ],
+      },
+      docRows: [{ id: "doc-1", status: "published" }],
+    });
+    const result = await getArticleForEdit(VALID_ID);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.resolvedDocuments).toHaveLength(1);
+    expect(result.data.resolvedDocuments[0].status).toBe("published");
+  });
+
+  it("resolves ref as not_found when ID is absent from the target table", async () => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    makeSupabase({
+      articleRow: {
+        ...BASE_ROW,
+        article_refs: [
+          { ref_type: "video", ref_id: "vid-missing", node_id: "n1", phrase: null },
+        ],
+      },
+      videoRows: [], // vid-missing not returned by DB
+    });
+    const result = await getArticleForEdit(VALID_ID);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.resolvedVideos[0].status).toBe("not_found");
+  });
+
+  it("does not query videos or documents tables when article has no refs", async () => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    const supabase = makeSupabase({ articleRow: BASE_ROW });
+    const result = await getArticleForEdit(VALID_ID);
+    expect(result.ok).toBe(true);
+    // videos and documents from() calls must not have happened
+    const fromCalls = (supabase.from as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c: unknown[]) => c[0]
+    );
+    expect(fromCalls).not.toContain("videos");
+    expect(fromCalls).not.toContain("documents");
   });
 });

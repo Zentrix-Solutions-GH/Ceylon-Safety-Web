@@ -3,9 +3,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockGetUser = vi.fn();
 const mockRpc = vi.fn();
 const mockFrom = vi.fn();
+// Default: session is at aal2 (TOTP verified). Override per-test for aal1 scenarios.
+const mockGetAuthenticatorAssuranceLevel = vi.fn().mockResolvedValue({
+  data: { currentLevel: "aal2" },
+  error: null,
+});
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
-    auth: { getUser: mockGetUser },
+    auth: { getUser: mockGetUser, mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
     rpc: mockRpc,
     from: mockFrom,
   })),
@@ -79,6 +84,11 @@ function makeFromMock(profileStatus: string, role: string | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Restore default aal2 response after any per-test override
+  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+    data: { currentLevel: "aal2" },
+    error: null,
+  });
 });
 
 describe("requireStaff", () => {
@@ -181,6 +191,11 @@ describe("requireStaff", () => {
       error: null,
     });
     mockFrom.mockImplementation(makeFromMock("active", "admin"));
+    // Session is aal1 — Supabase has not elevated to aal2 yet
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValueOnce({
+      data: { currentLevel: "aal1" },
+      error: null,
+    });
 
     const result = await requireStaff("articles.publish");
 
