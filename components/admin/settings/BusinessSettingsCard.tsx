@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { t } from "@/messages/en";
 import { saveSettingsGroup } from "@/app/admin/settings/actions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { BusinessGroupValues } from "@/types/setting";
 
 interface Props {
@@ -72,56 +76,62 @@ export function BusinessSettingsCard({ values, updatedAt, lastChangedBy }: Props
   }
 
   return (
-    <section>
-      <h2>{t("admin.settings.business.heading")}</h2>
-
-      {lastChangedBy && updatedAt && (
-        <p>{t("admin.settings.last_changed_by")} {lastChangedBy} on {new Date(updatedAt).toLocaleDateString()}</p>
-      )}
-
-      {(["business_legal_name", "business_registration_no", "tax_registration_no", "business_address", "owner_alert_email", "second_alert_email"] as const).map((key) => (
-        <div key={key}>
-          <label htmlFor={key}>{t(`admin.settings.field.${key}` as never)}</label>
-          <input
-            id={key}
-            value={fields[key]}
-            onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
-          />
-        </div>
-      ))}
-
-      <div>
-        <label htmlFor="bank_account_details">{t("admin.settings.field.bank_account_details")}</label>
-        <textarea
-          id="bank_account_details"
-          value={fields.bank_account_details}
-          onChange={(e) => setFields((f) => ({ ...f, bank_account_details: e.target.value }))}
-        />
-        {fieldError?.field === "bank_account_details" && (
-          <span role="alert">{fieldError.reason}</span>
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("admin.settings.business.heading")}</CardTitle>
+        {lastChangedBy && updatedAt && (
+          <p className="text-sm text-muted-foreground">
+            {t("admin.settings.last_changed_by")} {lastChangedBy} on {new Date(updatedAt).toLocaleDateString()}
+          </p>
         )}
-      </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {(["business_legal_name", "business_registration_no", "tax_registration_no", "business_address", "owner_alert_email", "second_alert_email"] as const).map((key) => (
+          <div key={key} className="space-y-1">
+            <Label htmlFor={key}>{t(`admin.settings.field.${key}` as never)}</Label>
+            <Input
+              id={key}
+              value={fields[key]}
+              onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+            />
+          </div>
+        ))}
 
-      {showTotp && (
-        <div>
-          <label htmlFor="totp_code">{t("admin.settings.totp_label")}</label>
-          <input
-            id="totp_code"
-            type="text"
-            value={totpCode}
-            onChange={(e) => setTotpCode(e.target.value)}
-            placeholder={t("admin.settings.totp_placeholder")}
+        <div className="space-y-1">
+          <Label htmlFor="bank_account_details">{t("admin.settings.field.bank_account_details")}</Label>
+          <textarea
+            id="bank_account_details"
+            value={fields.bank_account_details}
+            onChange={(e) => setFields((f) => ({ ...f, bank_account_details: e.target.value }))}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            rows={3}
           />
+          {fieldError?.field === "bank_account_details" && (
+            <span className="text-sm text-destructive" role="alert">{fieldError.reason}</span>
+          )}
         </div>
-      )}
 
-      {error && !fieldError && (
-        <p role="alert">{error}</p>
-      )}
+        {showTotp && (
+          <div className="space-y-1">
+            <Label htmlFor="totp_code">{t("admin.settings.totp_label")}</Label>
+            <Input
+              id="totp_code"
+              type="text"
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value)}
+              placeholder={t("admin.settings.totp_placeholder")}
+            />
+          </div>
+        )}
 
-      <button type="button" onClick={handleSave} disabled={saving}>
-        {t("admin.settings.save")}
-      </button>
-    </section>
+        {error && !fieldError && (
+          <p className="text-sm text-destructive" role="alert">{error}</p>
+        )}
+
+        <Button type="button" onClick={handleSave} disabled={saving}>
+          {t("admin.settings.save")}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

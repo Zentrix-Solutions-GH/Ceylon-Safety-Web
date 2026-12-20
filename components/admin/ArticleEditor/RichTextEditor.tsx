@@ -445,130 +445,96 @@ export function RichTextEditor({ initialContent, onChange, onEditorReady, onInse
     setLinkError(null);
   }
 
+  const tbSelect = "rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+  const tbBtn = "rounded px-2 py-1 text-sm font-medium hover:bg-muted disabled:opacity-40 aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-ring";
+  const tbBtnInsert = "rounded border border-input px-2 py-1 text-xs hover:bg-muted disabled:opacity-40";
+
   return (
     <div className="rich-text-editor" role="group" aria-label={t("editor.container_label")}>
-      <div className="editor-toolbar" role="toolbar" aria-label={t("editor.toolbar_label")}>
-        {/* Style dropdown (AC2) */}
-        <label htmlFor="style-select" className="sr-only">
-          {t("editor.style.select_label")}
-        </label>
+      <div
+        className="flex flex-wrap items-center gap-1 border-b bg-muted/30 px-3 py-2"
+        role="toolbar"
+        aria-label={t("editor.toolbar_label")}
+      >
+        {/* Style dropdown */}
+        <label htmlFor="style-select" className="sr-only">{t("editor.style.select_label")}</label>
         <select
           id="style-select"
           aria-label={t("editor.style.select_label")}
           value={getCurrentStyle()}
           onChange={(e) => applyStyle(e.target.value as StyleValue)}
+          className={tbSelect}
         >
           {STYLES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {t(s.labelKey)}
-            </option>
+            <option key={s.value} value={s.value}>{t(s.labelKey)}</option>
           ))}
         </select>
 
-        {/* Font dropdown (AC6) */}
-        <label htmlFor="font-select" className="sr-only">
-          {t("editor.font.select_label")}
-        </label>
+        {/* Font dropdown */}
+        <label htmlFor="font-select" className="sr-only">{t("editor.font.select_label")}</label>
         <select
           id="font-select"
           aria-label={t("editor.font.select_label")}
           value={getCurrentFont()}
           onChange={(e) => applyFont(e.target.value as AllowedFont | "")}
+          className={tbSelect}
         >
           <option value="">{t("editor.font.default")}</option>
           {ALLOWED_FONTS.map((font) => (
-            <option key={font} value={font}>
-              {t(FONT_LABEL_KEYS[font])}
-            </option>
+            <option key={font} value={font}>{t(FONT_LABEL_KEYS[font])}</option>
           ))}
         </select>
 
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.bold")}
-          aria-pressed={editor?.isActive("bold") ?? false}
-          onClick={() => editor?.chain().focus().toggleBold().run()}
-        >
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+
+        {/* Format buttons */}
+        <button type="button" aria-label={t("editor.toolbar.bold")} aria-pressed={editor?.isActive("bold") ?? false} onClick={() => editor?.chain().focus().toggleBold().run()} className={tbBtn}>
           {t("editor.toolbar.bold_symbol")}
         </button>
-
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.italic")}
-          aria-pressed={editor?.isActive("italic") ?? false}
-          onClick={() => editor?.chain().focus().toggleItalic().run()}
-        >
+        <button type="button" aria-label={t("editor.toolbar.italic")} aria-pressed={editor?.isActive("italic") ?? false} onClick={() => editor?.chain().focus().toggleItalic().run()} className={tbBtn}>
           {t("editor.toolbar.italic_symbol")}
         </button>
-
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.underline")}
-          aria-pressed={editor?.isActive("underline") ?? false}
-          onClick={() => editor?.chain().focus().toggleUnderline().run()}
-        >
+        <button type="button" aria-label={t("editor.toolbar.underline")} aria-pressed={editor?.isActive("underline") ?? false} onClick={() => editor?.chain().focus().toggleUnderline().run()} className={tbBtn}>
           {t("editor.toolbar.underline_symbol")}
         </button>
-
         <button
           type="button"
           aria-label={t("editor.toolbar.link")}
           aria-pressed={editor?.isActive("link") ?? false}
-          onClick={() => {
-            setLinkDraft(editor?.getAttributes("link").href ?? "");
-            setLinkError(null);
-            setLinkInputOpen((open) => !open);
-          }}
+          onClick={() => { setLinkDraft(editor?.getAttributes("link").href ?? ""); setLinkError(null); setLinkInputOpen((open) => !open); }}
+          className={tbBtn}
         >
           {t("editor.toolbar.link_text")}
         </button>
 
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.bullet_list")}
-          aria-pressed={editor?.isActive("bulletList") ?? false}
-          disabled={isAtBlockLimit && !editor?.isActive("bulletList")}
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
-        >
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+
+        <button type="button" aria-label={t("editor.toolbar.bullet_list")} aria-pressed={editor?.isActive("bulletList") ?? false} disabled={isAtBlockLimit && !editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()} className={tbBtn}>
           {t("editor.toolbar.bullet_symbol")}
         </button>
-
-        <button
-          type="button"
-          aria-label={t("editor.toolbar.numbered_list")}
-          aria-pressed={editor?.isActive("orderedList") ?? false}
-          disabled={isAtBlockLimit && !editor?.isActive("orderedList")}
-          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-        >
+        <button type="button" aria-label={t("editor.toolbar.numbered_list")} aria-pressed={editor?.isActive("orderedList") ?? false} disabled={isAtBlockLimit && !editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()} className={tbBtn}>
           {t("editor.toolbar.numbered_symbol")}
         </button>
 
+        {(onInsertVideoClick || onInsertDocumentClick) && (
+          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        )}
+
         {onInsertVideoClick && (
-          <button
-            type="button"
-            aria-label={t("editor.toolbar.insert_video")}
-            disabled={isAtBlockLimit}
-            onClick={onInsertVideoClick}
-          >
+          <button type="button" aria-label={t("editor.toolbar.insert_video")} disabled={isAtBlockLimit} onClick={onInsertVideoClick} className={tbBtnInsert}>
             {t("editor.toolbar.insert_video")}
           </button>
         )}
-
         {onInsertDocumentClick && (
-          <button
-            type="button"
-            aria-label={t("editor.toolbar.insert_document")}
-            disabled={isAtBlockLimit}
-            onClick={onInsertDocumentClick}
-          >
+          <button type="button" aria-label={t("editor.toolbar.insert_document")} disabled={isAtBlockLimit} onClick={onInsertDocumentClick} className={tbBtnInsert}>
             {t("editor.toolbar.insert_document")}
           </button>
         )}
       </div>
 
-      {/* Inline link input — replaces window.prompt */}
+      {/* Inline link input */}
       {linkInputOpen && (
-        <form onSubmit={handleLinkApply} className="editor-link-form">
+        <form onSubmit={handleLinkApply} className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2">
           <input
             type="url"
             value={linkDraft}
@@ -576,30 +542,31 @@ export function RichTextEditor({ initialContent, onChange, onEditorReady, onInse
             placeholder={t("editor.link.placeholder")}
             aria-label={t("editor.link.url_label")}
             autoFocus
+            className="flex-1 rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
           />
-          {linkError && <span role="alert" className="editor-link-error">{linkError}</span>}
-          <button type="submit">{t("editor.link.apply")}</button>
-          <button type="button" onClick={() => { setLinkInputOpen(false); setLinkError(null); }}>
+          {linkError && <span role="alert" className="text-xs text-destructive">{linkError}</span>}
+          <button type="submit" className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground hover:bg-primary/90">{t("editor.link.apply")}</button>
+          <button type="button" onClick={() => { setLinkInputOpen(false); setLinkError(null); }} className="rounded px-2 py-1 text-xs hover:bg-muted">
             {t("editor.link.cancel")}
           </button>
         </form>
       )}
 
-      {/* EC2: block limit warning */}
       {isAtBlockLimit && (
-        <p role="alert" className="editor-block-limit-warning">
+        <p role="alert" className="border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-700">
           {t("editor.blocks_limit")}
         </p>
       )}
 
-      {/* AC3: paste-clean toast */}
       {pasteToast && (
-        <p role="status" className="editor-paste-toast">
+        <p role="status" className="border-b bg-blue-50 px-3 py-1.5 text-xs text-blue-700">
           {pasteToast}
         </p>
       )}
 
-      <EditorContent editor={editor} />
+      <div className="min-h-48 px-3 py-3">
+        <EditorContent editor={editor} />
+      </div>
     </div>
   );
 }
