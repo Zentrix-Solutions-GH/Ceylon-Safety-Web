@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import type { AdSettings } from "@/types/setting";
 
 // Keep in sync with AD_CLIENT_RE in lib/settings/ads.ts (can't import due to "server-only").
@@ -114,11 +113,13 @@ export function AdsSettingsCard({ settings, adsTxtStatus }: Props) {
         </div>
 
         <div className="flex items-center gap-2">
-          <Checkbox
+          <input
             id="ads_enabled"
+            type="checkbox"
             checked={fields.adsEnabled}
-            onCheckedChange={(checked) => setFields((f) => ({ ...f, adsEnabled: !!checked }))}
+            onChange={(e) => setFields((f) => ({ ...f, adsEnabled: e.target.checked }))}
             aria-describedby="ads_enabled_help"
+            className="h-4 w-4"
           />
           <Label htmlFor="ads_enabled">{t("admin.ads.toggle.ads_enabled")}</Label>
           <span id="ads_enabled_help" className="text-xs text-muted-foreground">{t("admin.ads.toggle.help")}</span>
