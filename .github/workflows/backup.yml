@@ -1,13 +1,316 @@
-﻿# Nightly database copy to a private R2 bucket (D5, M28)
-# Backend owner: S-116
+# Nightly database copy to a private R2 bucket (REQ-199, D5, M28).
+# 20:00 UTC = 01:30 Sri Lanka time (UTC+5:30).
+# Run book for the manual prerequisites: docs/ops/backup-setup.md
+#
+# There is no `uses:` anywhere in this file: no checkout and no third-party
+# Actions. That is why AC9 (pin Actions to commit SHAs) has nothing to pin.
+# If an Action is ever added, __tests__/backup-workflow.test.ts requires a
+# 40-character SHA.
 name: Nightly DB backup
+
 on:
   schedule:
-    - cron: "0 20 * * *"  # 02:00 Sri Lanka time (UTC+5:30)
+    - cron: "0 20 * * *"
   workflow_dispatch:
+    inputs:
+      skip_size_check:
+        description: "Skip the dump size sanity check (use after a legitimate large deletion)"
+        type: boolean
+        default: false
+      slips_hours:
+        description: "Copy bank slips modified within this many hours"
+        type: string
+        default: "48"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
 jobs:
   backup:
     runs-on: ubuntu-latest
+    environment: backup
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BACKUP_BUCKET: cs-prod-backups
+      SLIPS_BUCKET: cs-prod-private
+      # /usr/bin/pg_dump is the pg_wrapper, which picks the NEWEST installed
+      # client, and ubuntu-latest already ships a newer one. So every
+      # PostgreSQL client tool is called by explicit path.
+      PG_BIN: /usr/lib/postgresql/15/bin
+      AWS_DEFAULT_REGION: auto
+      AWS_PAGER: ""
+      AWS_EC2_METADATA_DISABLED: "true"
+      # awscli v2 default checksums are rejected by R2.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
-      - name: TODO implement backup
-        run: echo "Not yet implemented"
+      - name: Install age and PostgreSQL client
+        # Installing postgresql-client-15 does not make `pg_dump` PG 15 (see
+        # PG_BIN above); the next step asserts the explicit binary really is 15.
+        # pg_dump refuses to run against a newer server, and a newer client's
+        # archive cannot be read by an older pg_restore. The server major is
+        # checked against the real production server before every dump.
+        # awscli v2 is preinstalled on ubuntu-latest and is not installed here.
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age postgresql-client-15
+
+      - name: Assert PostgreSQL client 15
+        run: |
+          set -euo pipefail
+          ver="$("$PG_BIN/pg_dump" --version)"
+          case "$ver" in
+            "pg_dump (PostgreSQL) 15."*) echo "$ver" ;;
+            *)
+              echo "Expected pg_dump 15 at $PG_BIN but got: $ver" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Compute dates and routing
+        id: dates
+        run: |
+          set -euo pipefail
+          d="${BACKUP_DATE:-$(date -u +%F)}"
+          if ! [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "Bad BACKUP_DATE format" >&2
+            exit 1
+          fi
+          dow="$(date -u -d "$d" +%u)"
+          dom="$(date -u -d "$d" +%d)"
+          weekly=false
+          monthly=false
+          if [ "$dow" = "7" ]; then weekly=true; fi
+          if [ "$dom" = "01" ]; then monthly=true; fi
+          {
+            echo "date=$d"
+            echo "is_weekly=$weekly"
+            echo "is_monthly=$monthly"
+          } >> "$GITHUB_OUTPUT"
+          echo "Backup date $d (weekly=$weekly monthly=$monthly)"
+
+      - name: Check server version
+        # supabase/config.toml describes the LOCAL stack, not production, so
+        # the real server major is read here and compared with the client.
+        # libpq error text can echo fragments of the connection string, and
+        # GitHub masks only the exact full secret, so stderr goes to a file
+        # that is never printed.
+        env:
+          SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
+          PGCONNECT_TIMEOUT: "30"
+        run: |
+          set -euo pipefail
+          num="$("$PG_BIN/psql" "$SESSION_POOLER_URL" -tAc "SHOW server_version_num" 2>pg_version.err)" || {
+            echo "Could not read the server version (output suppressed to protect the connection string)" >&2
+            exit 1
+          }
+          num="$(printf '%s' "$num" | tr -d '[:space:]')"
+          if ! [[ "$num" =~ ^[0-9]{6}$ ]]; then
+            echo "Unexpected server_version_num format" >&2
+            exit 1
+          fi
+          major=$((10#${num%????}))
+          if [ "$major" != "15" ]; then
+            echo "Production server is PostgreSQL $major but the pinned client is 15." >&2
+            echo "Change postgresql-client-15 and PG_BIN in backup.yml to $major, then update docs/ops/backup-setup.md." >&2
+            exit 1
+          fi
+          echo "Server major version: $major"
+
+      - name: Dump database
+        # Plain -Fc of the WHOLE database. No --schema, --no-owner or
+        # --no-privileges: dump-time filtering would lose the anon and
+        # authenticated grants that RLS depends on. No verbose flag. pg_dump
+        # stderr goes to a file that is never printed, because libpq errors can
+        # echo fragments of the connection string and GitHub masks only the
+        # exact full secret. On failure only a fixed message is shown.
+        env:
+          SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
+          PGCONNECT_TIMEOUT: "30"
+        run: |
+          set -euo pipefail
+          "$PG_BIN/pg_dump" -Fc "$SESSION_POOLER_URL" -f db.dump 2>pg_dump.err || {
+            echo "pg_dump failed (output suppressed)" >&2
+            exit 1
+          }
+
+      - name: Validate dump
+        # Proves the archive is readable, not that it restores (see S-123).
+        run: |
+          set -euo pipefail
+          "$PG_BIN/pg_restore" --list db.dump > /dev/null
+
+      - name: Encrypt dump
+        env:
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          # A private key pasted into this secret by mistake must fail early.
+          case "$BACKUP_PUBLIC_KEY" in
+            age1*) ;;
+            *)
+              echo "BACKUP_PUBLIC_KEY must be an age public key starting with age1" >&2
+              exit 1
+              ;;
+          esac
+          age -r "$BACKUP_PUBLIC_KEY" -o db.dump.age db.dump
+          if [ ! -s db.dump.age ]; then
+            echo "Encrypted file is empty" >&2
+            exit 1
+          fi
+          rm -f db.dump
+
+      - name: Check dump size
+        env:
+          BACKUP_DATE: ${{ steps.dates.outputs.date }}
+          SKIP_SIZE_CHECK: ${{ inputs.skip_size_check }}
+          # Absolute floor in bytes for the encrypted dump. Deliberately
+          # conservative starting value (50 KB). A fresh Supabase auth+public
+          # dump may only be 100-300 KB compressed, so set the real value from
+          # the first actual dump (for example 50% of it).
+          MIN_BACKUP_BYTES: "51200"
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          new="$(wc -c < db.dump.age | tr -d ' ')"
+          echo "Encrypted dump bytes: $new"
+          if [ "$new" -lt "$MIN_BACKUP_BYTES" ]; then
+            echo "Dump is below the absolute floor of $MIN_BACKUP_BYTES bytes" >&2
+            exit 1
+          fi
+          if [ "${SKIP_SIZE_CHECK:-}" = "true" ]; then
+            echo "Size ratio check overridden by skip_size_check (floor still enforced)"
+            exit 0
+          fi
+          listing="$(aws s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix daily/)"
+          prev_key="$(printf '%s' "$listing" | jq -r --arg today "daily/${BACKUP_DATE}.json" \
+            '[(.Contents // [])[].Key | select(endswith(".json") and . != $today)] | sort | last // empty')"
+          if [ -z "$prev_key" ]; then
+            echo "No previous sidecar (first run): ratio check skipped"
+            exit 0
+          fi
+          prev="$(aws s3 cp "s3://$BACKUP_BUCKET/$prev_key" - | jq -r '.age_bytes')"
+          if ! [[ "$prev" =~ ^[0-9]+$ ]]; then
+            echo "Previous sidecar has no valid age_bytes" >&2
+            exit 1
+          fi
+          echo "Previous encrypted dump bytes: $prev"
+          if [ $((new * 2)) -lt "$prev" ]; then
+            echo "Dump is under 50% of the previous backup" >&2
+            exit 1
+          fi
+
+      - name: Upload and verify
+        env:
+          BACKUP_DATE: ${{ steps.dates.outputs.date }}
+          IS_WEEKLY: ${{ steps.dates.outputs.is_weekly }}
+          IS_MONTHLY: ${{ steps.dates.outputs.is_monthly }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          obj="daily/${BACKUP_DATE}.dump.age"
+          side="daily/${BACKUP_DATE}.json"
+          aws s3 cp db.dump.age "s3://$BACKUP_BUCKET/$obj" --only-show-errors
+          aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$obj" > head.json
+          remote="$(jq -r '.ContentLength' head.json)"
+          local_bytes="$(wc -c < db.dump.age | tr -d ' ')"
+          if [ "$remote" != "$local_bytes" ]; then
+            echo "Uploaded size $remote does not match local size $local_bytes" >&2
+            exit 1
+          fi
+          # Sidecar only after the upload is verified, so a failed run never
+          # becomes the baseline for the next size check.
+          sha="$(sha256sum db.dump.age | cut -d' ' -f1)"
+          printf '{"age_bytes":%s,"sha256":"%s"}\n' "$local_bytes" "$sha" > sidecar.json
+          aws s3 cp sidecar.json "s3://$BACKUP_BUCKET/$side" --only-show-errors --content-type application/json
+          # weekly and monthly are server-side copies of the verified daily
+          # object and its sidecar, not re-uploads.
+          copy_tier() {
+            aws s3 cp "s3://$BACKUP_BUCKET/$obj" "s3://$BACKUP_BUCKET/$1/${BACKUP_DATE}.dump.age" --only-show-errors
+            aws s3 cp "s3://$BACKUP_BUCKET/$side" "s3://$BACKUP_BUCKET/$1/${BACKUP_DATE}.json" --only-show-errors
+          }
+          if [ "$IS_WEEKLY" = "true" ]; then copy_tier weekly; fi
+          if [ "$IS_MONTHLY" = "true" ]; then copy_tier monthly; fi
+          echo "Backup uploaded for $BACKUP_DATE"
+
+      - name: Download new slips
+        # Uses only the slips read key. R2 cannot copy between buckets with
+        # two different keys, so slips are staged on the runner. Object keys
+        # are never logged (--only-show-errors, counts only).
+        env:
+          SLIPS_HOURS: ${{ inputs.slips_hours || '48' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SLIPS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SLIPS_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if ! [[ "$SLIPS_HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "slips_hours must be a number" >&2
+            exit 1
+          fi
+          mkdir -p slips-staging
+          listing="$(aws s3api list-objects-v2 --bucket "$SLIPS_BUCKET" --prefix slips/)"
+          keys_file="$(mktemp)"
+          printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" \
+            '(.Contents // [])[]
+             | select((.LastModified | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) >= (now - ($h * 3600)))
+             | .Key' > "$keys_file"
+          count=0
+          while IFS= read -r key; do
+            rel="${key#slips/}"
+            case "$rel" in "" | */) continue ;; esac
+            # aws prints the object key on failure, so its stderr is dropped.
+            if ! aws s3 cp "s3://$SLIPS_BUCKET/$key" "slips-staging/$rel" --only-show-errors 2>/dev/null; then
+              echo "Slip download failed after $count objects (details suppressed to keep object keys out of the log)" >&2
+              exit 1
+            fi
+            count=$((count + 1))
+          done < "$keys_file"
+          rm -f "$keys_file"
+          echo "New slips downloaded: $count"
+
+      - name: Upload slips
+        # Uses only the backup write key. Never deletes anything.
+        env:
+          BACKUP_DATE: ${{ steps.dates.outputs.date }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          count=0
+          if [ -d slips-staging ]; then
+            while IFS= read -r -d '' f; do
+              rel="${f#slips-staging/}"
+              # aws prints the object key on failure, so its stderr is dropped.
+              if ! aws s3 cp "$f" "s3://$BACKUP_BUCKET/slips/${BACKUP_DATE}/$rel" --only-show-errors 2>/dev/null; then
+                echo "Slip upload failed after $count objects (details suppressed to keep object keys out of the log)" >&2
+                exit 1
+              fi
+              count=$((count + 1))
+            done < <(find slips-staging -type f -print0)
+          fi
+          echo "Slips uploaded: $count"
+
+      - name: Heartbeat
+        # Last step, no `if:`, so it runs only when every earlier step passed.
+        env:
+          HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL }}
+        run: |
+          set -euo pipefail
+          curl -fsS -m 20 --retry 3 "$HEALTHCHECKS_URL"

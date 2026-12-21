@@ -1,12 +1,12 @@
 ---
 id: S-115
 title: Nightly backup workflow
-status: ready
+status: in-progress
 owner: backend
 risk: normal
 branch: feature/S-115-nightly-backup-workflow
 pr: ~
-depends_on: [S-005]
+depends_on: [S-005, S-006]
 reqs: [REQ-199]
 ---
 
@@ -20,7 +20,7 @@ The Supabase free plan has no automatic backups. This story writes the GitHub Ac
 
 ## Acceptance criteria
 
-- [ ] AC1: `.github/workflows/backup.yml` runs on a cron of `0 20 * * *` (02:00 Sri Lanka, 20:00 UTC) and on `workflow_dispatch`
+- [ ] AC1: `.github/workflows/backup.yml` runs on a cron of `0 20 * * *` (01:30 Sri Lanka, 20:00 UTC) and on `workflow_dispatch`
 - [ ] AC2: `pg_dump -Fc` uses the session pooler URL (`postgres.<project ref>:5432`) from a masked secret in the protected `backup` environment; the URL is never printed in logs
 - [ ] AC3: The dump is validated with `pg_restore --list` before encrypting; if it fails, the job exits non-zero
 - [ ] AC4: The dump is encrypted with `age -r "$BACKUP_PUBLIC_KEY"` producing `db.dump.age`
@@ -69,33 +69,176 @@ Types added or changed in `types/` by this story:
 | Job fails and no heartbeat when DB URL is wrong | manual | set wrong secret in backup env, dispatch |
 | slips/ objects copied | manual | upload a test slip, trigger workflow, check R2 |
 
+## Progress
+- [x] 1 preflight
+- [x] 2 initial blocker check
+- [x] 3 branch/worktree setup
+- [x] 4 deep gap analysis
+- [x] 5 architect plan
+- [x] 6 TDD red
+- [x] 7 implement
+- [x] 8 tests green
+- [x] 9 check gate
+- [x] 10 review rounds (0 findings)
+- [ ] 11 commit + open PR
+- [ ] 12 conflict + CI green
+- [ ] 13 independent review (0 findings) + approve
+- [ ] 14 merge + close
+
 ## Plan
 
-Prior art: infrastructure design section 8.1 (workflow pseudocode), file structure v8 (`.github/workflows/backup.yml` listed), S-006 (R2 client already set up — this story uses `aws s3 cp` with R2 endpoint directly in the workflow, no app code).
+Prior art: searched `grep -ril "backup" docs/`. Found infrastructure design sections 7.2 and 8.1 (bucket layout, workflow pseudocode, size/checksum rule), file structure v8 (`.github/workflows/backup.yml` listed), S-006 (R2 setup — defers the backups-bucket keys to S-116), S-116 (retention), S-123 (restore drill). This story extends section 8.1 into a working workflow; it supersedes nothing.
 
-Steps:
-1. Install `age` and `awscli` in the workflow runner
-2. Install `postgresql-client` matching the Supabase Postgres major version
-3. Run `pg_dump -Fc "$SESSION_POOLER_URL" -f db.dump`
-4. `pg_restore --list db.dump > /dev/null`
-5. Size sanity: compare to previous backup size stored as workflow output
-6. `age -r "$BACKUP_PUBLIC_KEY" -o db.dump.age db.dump`
-7. Compute path: `daily/YYYY-MM-DD.dump.age`, optionally `weekly/` and `monthly/`
-8. `aws s3 cp db.dump.age s3://cs-prod-backups/<path>` using R2 env vars (`AWS_ENDPOINT_URL`)
-9. Copy new `slips/` objects: `aws s3 sync s3://cs-prod-private/slips/ s3://cs-prod-backups/slips/YYYY-MM-DD/ --delete`
-10. Ping Healthchecks: `curl -fsS --retry 3 "$HEALTHCHECKS_URL"`
+Reviewed by story-analyst (SAFE TO PLAN, no OPEN blockers) and architect (round 1, 26 items — all accepted). Key decisions below.
+
+### Files
+- `.github/workflows/backup.yml` — replaces the TODO stub entirely (the stub carries a UTF-8 BOM, so the file is rewritten, not edited)
+- `__tests__/backup-workflow.test.ts` — Vitest, alongside the existing `__tests__/workflows.test.ts`
+- `docs/ops/backup-setup.md` — run book for the manual prerequisites
+- this story file — progress and evidence
+
+### Workflow shape
+1. `on: schedule: "0 20 * * *"` (= 01:30 Sri Lanka, not 02:00 — see Corrections) plus `workflow_dispatch` with inputs `skip_size_check` (bool, default false) and `slips_hours` (default 48).
+2. Top-level `permissions: contents: read`; `concurrency: {group: backup, cancel-in-progress: false}`.
+3. One job `backup`: `runs-on: ubuntu-latest`, `environment: backup`, `timeout-minutes: 30`, `defaults.run.shell: bash`, `set -euo pipefail` in every `run:`.
+4. **No `uses:` anywhere** — no checkout, no third-party Actions. AC9 holds vacuously; the Vitest test enforces that any future `uses:` is a 40-char SHA.
+5. Install `age` and `postgresql-client-15` (PGDG apt). awscli v2 is preinstalled on ubuntu-latest — not installed.
+6. `pg_dump -Fc "$SESSION_POOLER_URL" -f db.dump` with `PGCONNECT_TIMEOUT=30`. Secret reaches the step only through step-level `env:`, never interpolated into the script. No `-v`, no `set -x`.
+7. `pg_restore --list db.dump > /dev/null`. **Plain `-Fc` of the whole database, no `--schema` / `--no-owner` / `--no-privileges`** — dump-time filtering would lose the `anon`/`authenticated` grants that RLS depends on and drop the auth schema. Ownership is stripped at restore time instead (noted for S-123).
+8. `age -r "$BACKUP_PUBLIC_KEY" -o db.dump.age db.dump`; assert non-empty; `rm -f db.dump`.
+9. Size check: read the newest `daily/*.json` sidecar (excluding today's own key) from `cs-prod-backups`; require new ciphertext bytes >= 50% of the previous run's **and** >= an absolute floor. No sidecar = first run, floor only. A list/read error fails the job. `skip_size_check` overrides and logs that it was overridden.
+10. Upload `daily/YYYY-MM-DD.dump.age` (UTC date), verify with `head-object`, then write the sidecar `{age_bytes, sha256}` **after** the upload is verified, so a failed run never becomes the baseline. `weekly/` (UTC day-of-week 7) and `monthly/` (UTC day 01) are **server-side copies** of the verified daily object plus its sidecar, not re-uploads.
+11. Slips: objects under `slips/` of `cs-prod-private` modified within `slips_hours` are downloaded with the **slips read key** in one step, then uploaded to `cs-prod-backups/slips/YYYY-MM-DD/` with the **backup write key** in a separate step. A cross-bucket server-side copy is impossible with two different keys. No `--delete`. Zero new objects exits 0. Object keys are never logged — counts only.
+12. Heartbeat is the last step, `curl -fsS -m 20 --retry 3 "$HEALTHCHECKS_URL"`, with no `if:`, so it runs only when everything before it succeeded.
+13. R2 env: `AWS_DEFAULT_REGION=auto`, `AWS_ENDPOINT_URL=https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com`, `AWS_PAGER=""`, `AWS_EC2_METADATA_DISABLED=true`, and `AWS_REQUEST_CHECKSUM_CALCULATION`/`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` (awscli v2 default checksums are rejected by R2).
+
+### Secrets (all environment secrets of the protected `backup` environment)
+`SESSION_POOLER_URL`, `BACKUP_PUBLIC_KEY`, `HEALTHCHECKS_URL`, `R2_ACCOUNT_ID`, `R2_BACKUP_ACCESS_KEY_ID`, `R2_BACKUP_SECRET_ACCESS_KEY`, `R2_SLIPS_ACCESS_KEY_ID`, `R2_SLIPS_SECRET_ACCESS_KEY`.
+
+### Key scopes (recorded because design 7.2 left them "to verify")
+R2 has no write-only token. The backup key is **Object Read & Write on `cs-prod-backups` only** — the size check needs List and Get. The slips key is **Object Read only on `cs-prod-private`**; R2 tokens cannot be prefix-limited, so it can read every private object. Design 7.2 already allows that fallback. Both are documented in the run book.
+
+### Testing
+The ACs that are structural (cron, dispatch, `environment: backup`, `permissions`, `set -euo pipefail` everywhere, no secret interpolated into a `run:` body, no `set -x`/`-v`, heartbeat last with no `if:`, SHA pinning) are asserted by parsing the YAML. The ACs that are *behaviour* (size check, daily/weekly/monthly routing, slips filter) are tested by extracting each step's `run:` text from the parsed YAML and **executing it under bash** against stub `aws`/`pg_dump`/`pg_restore`/`age`/`curl` shims on `PATH` and a fake bucket directory. Date and routing values are computed in one early step and passed on via `GITHUB_OUTPUT`, so tests can override them. Cases: no previous sidecar; under 50%; under the floor; list error; Sunday; the 1st; zero new slips; `skip_size_check`.
+
+The manual rows in the Test plan remain the real evidence for AC2 and AC7 and for EC1/EC3/EC4, and are run **before** merge.
+
+### Re-baseline / added scope
+- `docs/ops/backup-setup.md` was not in the original story. The workflow cannot run without manual prerequisites (bucket, two R2 keys, the `backup` environment and its branch restriction, the Healthchecks check, the age keypair and its three holders). Shipping the workflow without that list would be a producer nobody can switch on.
+- The `skip_size_check` and `slips_hours` dispatch inputs are additions. Without `skip_size_check` a legitimate large deletion locks the backup out permanently: the job fails, no sidecar is written, and every later night compares against the same stale baseline.
+- `S-006` should be in `depends_on` alongside `S-005`: the backups bucket and its keys are its territory, and S-006 deferred them to S-116, which depends on this story. Nothing creates them before S-115, so they are listed as manual prerequisites in the run book.
+
+### Corrections to the story text
+- AC1 said 02:00 Sri Lanka. 20:00 UTC is **01:30** Sri Lanka (UTC+5:30), which is what design 8.1 says. AC1 and the stub comment are corrected.
+- Original plan step 1 said "install awscli" — it is preinstalled on ubuntu-latest.
+- Original plan step 5 said the previous size is "stored as workflow output" — workflow outputs do not survive between runs. Replaced by the R2 sidecar.
+- Original plan step 9 used `aws s3 sync --delete` — that would erase backed-up slips from the backup bucket as soon as the originals are purged under Q72, defeating the backup. Dropped.
+
+### Notes for the owner (not blocking, no code change)
+- **Bank slips are copied in plaintext.** AC6 and design 7.2 both specify a plain copy into `cs-prod-backups/slips/YYYY-MM-DD/`, so that is what is built. The architect's view is that these are personal financial documents and the day's slips would be better tarred and `age`-encrypted like the database dump. Both buckets are private, so this matches the originals' protection level — but if you want them encrypted, say so and it is a small change.
+- **Egress, to verify.** Supabase free egress is 5 GB a month and the dump travels uncompressed over the pooler. At the design's 400 MB alert threshold a nightly dump would be roughly 12 GB a month. Needs a real measurement on the first run; a monthly check is in the run book.
+- **The nightly will not fire from `dev`.** GitHub runs schedules only from the default branch (`main`), so the cron starts at the release merge. Until then it is tested by `workflow_dispatch`.
+- `pg_restore --list` (AC3) proves the archive is readable, **not** that it restores. The real proof is the S-123 drill.
 
 ## Evidence
 
-<!-- Paste scripts/check.sh output here after Step 7 -->
+`supabase start` was run first, so the pgTAP suites and the types-freshness check really executed (they are skipped when Supabase is down).
 
 ```
 $ bash scripts/check.sh
+── ESLint ──
+✓ ESLint passed
+── TypeScript ──
+✓ TypeScript passed
+── Vitest (unit) ──
+✓ Vitest (unit) passed
+── pgTAP RLS suite ──
+✗ pgTAP RLS suite FAILED
+── pgTAP seed suite ──
+✓ pgTAP seed suite passed
+── pgTAP dev seed suite ──
+✓ pgTAP dev seed suite passed
+── EC3 dev seed guard (execution) ──
+✓ EC3 dev seed guard (execution) passed
+── Types file freshness ──
+✓ Types file freshness passed
+── Public pages session check (AC11) ──
+✓ Public pages session check (AC11) passed
+── Google Fonts check (AC5) ──
+⚠ No build output found — skipping Google Fonts check (run npm run build first)
+── Dev seed guard ──
+✓ Dev seed guard passed
+── PayHere secret bundle check (AC8/S-079) ──
+⚠ No build output found — skipping PayHere bundle check (run npm run build first)
+════════════════════════════════
+  check.sh: 9 passed, 1 failed
+════════════════════════════════
 ```
+
+**The one failure is a pre-existing `dev` baseline failure, not caused by this branch.** pgTAP RLS test 105, "AC6e: superuser trigger blocks last-super-admin deletion", is about the super-admin deletion trigger. `git diff --name-only dev -- supabase/ types/` returns zero files: this branch changes no SQL, no schema and no types, so it cannot have caused it. Per the baseline rule it is recorded, not fixed.
+
+Everything else passed: ESLint, TypeScript, Vitest (unit), the pgTAP seed and dev-seed suites, the EC3 dev-seed guard, types freshness, the public-pages session check and the dev-seed guard. The Google Fonts and PayHere bundle checks skip themselves without a build output, as they do on `dev`.
+
+Targeted run of the new tests:
+
+```
+$ npx vitest run __tests__/backup-workflow.test.ts
+ Test Files  1 passed (1)
+      Tests  48 passed (48)
+```
+
+Red phase, before `backup.yml` was written (same 48 tests against the TODO stub):
+
+```
+ Test Files  1 failed (1)
+      Tests  42 failed | 6 passed (48)
+```
+
+### Still to run before merge (manual, from the Test plan)
+These cover AC2 and AC7 and EC1/EC3/EC4, which no local test can reach. They need the manual prerequisites in `docs/ops/backup-setup.md` to exist first:
+- [ ] one real `workflow_dispatch` against the production pooler
+- [ ] a wrong-secret run: job fails, no heartbeat
+- [ ] Healthchecks shows the correct last ping
+- [ ] grep the run log for the connection string and for "password" — expect no match
+- [ ] a test slip uploaded, then copied by the workflow
 
 ## Review notes
 
-<!-- Filled in by reviewer/security-reviewer agents and /full-review -->
+Full mode (this story handles production database credentials and personal data). `contract-checker` was not run: `git diff --name-only dev -- types/` is empty, so there is no contract to check.
+
+### Round 1 — reviewer REQUEST_CHANGES, security-reviewer FAIL
+
+Fifteen findings were triaged real and all fifteen were fixed. The significant ones:
+
+- **P0 — the dump would not have been PostgreSQL 15.** `/usr/bin/pg_dump` on Ubuntu is `pg_wrapper`, which picks the *newest* installed client, and ubuntu-latest already ships a newer one. Installing `postgresql-client-15` therefore would not have produced a PG15 archive, and a PG16 `-Fc` archive cannot be read by a PG15 `pg_restore` — the S-123 restore drill would have failed on a backup that looked healthy. Fixed with an explicit `PG_BIN=/usr/lib/postgresql/15/bin`, every tool called by full path, and an assertion step.
+- **P1 — the pinned client major came from the wrong place.** `supabase/config.toml` describes the *local* stack, not production. Added a pre-dump `SHOW server_version_num` check that fails with an actionable message on a mismatch.
+- **P1 — the database password could reach the log.** libpq echoes fragments of a mis-encoded connection string in its error text, and GitHub masks only the exact full secret value, never a fragment. The dump and version steps now send stderr to a file and print a fixed message; a structural test forbids ever reading those files back.
+- **P1 — bank-slip object keys leaked on the failure path.** `aws s3 cp --only-show-errors` still prints `download failed: s3://.../slips/<order_id>/<slip_id>` when it fails. The original test passed only because the stub did not reproduce the real failure format. Fixed, and the stub now emits the real text so the test would catch a regression.
+- **P1 — the run book's own test procedure was dangerous.** It told the operator to widen the production `backup` environment's branch policy to a feature branch (handing all eight production secrets to anyone with write access who pushes to it) and to put a wrong value into the production connection-string secret. Replaced with a separate `backup-test` environment.
+- **P1 — no blast-radius documentation.** Added: the pooler URL is full read/write/DDL on production including `auth.users`; the slips key reads every private object, invoices and paid documents included; the backup key can delete every backup; age is unauthenticated, so the backup key alone can upload a forged dump and the same-bucket sha256 proves nothing.
+- **P1 — copied slips would never expire.** S-116's retention windows cover only `daily/`, `weekly/` and `monthly/`, so slips copied into the backups bucket would live forever and break the Q72 purge. Recorded in the run book and added to S-116 as AC6.
+- **P1 — the cron path was untested.** Every test passed `SKIP_SIZE_CHECK='false'`, so nothing proved the size check still runs on the schedule path, where `inputs.*` are empty. Tests added.
+- **P2s fixed:** `skip_size_check` no longer skips the absolute floor; `BACKUP_PUBLIC_KEY` is checked to start with `age1`, so pasting the private key there fails early; the `LastModified` filter is tested against real awscli `+00:00` and microsecond forms, not just `toISOString()`; the weekly and monthly sidecar copies are asserted.
+
+The developer ran a mutation check on the slips fix: removing `2>/dev/null` made three tests fail, as it should.
+
+### Round 2 — reviewer APPROVE, security-reviewer PASS
+
+Each round-1 finding was verified fixed. No new blocking findings. Test count went from 48 to 71.
+
+### P2 deferred (explicitly, with a follow-up story)
+
+Three findings were triaged real but not fixed here. They are **S-138** (`docs/stories/S-138-backup-workflow-hardening.md`), created with this PR:
+
+- aws exit code is not logged on a slip copy failure — diagnosability only; the job still fails correctly and no heartbeat is sent
+- the PGDG signing key is not fingerprint-pinned — the security reviewer explicitly ruled this hardening, not a merge blocker
+- the slips window is time-based, not a watermark, so an outage longer than 48 h needs a manual backfill — now a documented limitation in the run book
+
+### Deliberated and rejected
+
+- **A `if: github.ref == 'refs/heads/main'` job guard.** It would block the documented pre-merge `workflow_dispatch` test. The environment's deployment-branch policy is the designed control, and the run book now specifies it correctly as "Selected branches: main".
+- **`permissions: {}` instead of `contents: read`.** Harmless on a job with no checkout; not a defect.
+- **Encrypting the slips copy.** See the owner note in the Plan — this changes AC6 and design 7.2, so it is the owner's call, not ours.
 
 ## After this merges
 
