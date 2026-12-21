@@ -204,10 +204,8 @@ Targeted run of this story's tests:
 ```
 $ npx vitest run __tests__/backup-workflow.test.ts
  Test Files  1 passed (1)
-      Tests  156 passed (156)
+      Tests  159 passed (159)
 ```
-
-(159 after the final polish round; see Review notes.)
 
 History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the first test-quality round; 122 after independent review round 2 (TLS guard, fail-on-skipped-slip, no-metrics-in-log); 141 after the round-2 test-quality round (full step-order assertion, upload size-mismatch, pg argv and success-path leak checks, trigger restriction, job wiring, PATH isolation); 156 after round 3 (TLS guard character rejection, slips rejected-but-not-discarded behaviour, failure-path diagnostics).
 
@@ -223,7 +221,7 @@ These cover AC2 and AC7 and EC1/EC3/EC4, which no local test can reach. They nee
 
 Full mode (this story handles production database credentials and personal data). `contract-checker` was not run: `git diff --name-only dev -- types/` is empty, so there is no contract to check.
 
-### Round 1 — reviewer REQUEST_CHANGES, security-reviewer FAIL
+### Pre-PR panel, round 1 — reviewer REQUEST_CHANGES, security-reviewer FAIL
 
 Fifteen findings were triaged real and all fifteen were fixed. The significant ones:
 
@@ -239,11 +237,11 @@ Fifteen findings were triaged real and all fifteen were fixed. The significant o
 
 The developer ran a mutation check on the slips fix: removing `2>/dev/null` made three tests fail, as it should.
 
-### Round 2 — reviewer APPROVE, security-reviewer PASS
+### Pre-PR panel, round 2 — reviewer APPROVE, security-reviewer PASS
 
 Each round-1 finding was verified fixed. No new blocking findings. Test count went from 48 to 71.
 
-### P2 deferred at round 2 (with a follow-up story)
+### P2 deferred at pre-PR panel round 2 (with a follow-up story)
 
 Three findings were triaged real but not fixed here. They are **S-138** (`docs/stories/S-138-backup-workflow-hardening.md`), created with this PR:
 
@@ -251,14 +249,15 @@ Three findings were triaged real but not fixed here. They are **S-138** (`docs/s
 - the PGDG signing key is not fingerprint-pinned — the security reviewer explicitly ruled this hardening, not a merge blocker
 - the slips window is time-based, not a watermark, so an outage longer than 48 h needs a manual backfill — now a documented limitation in the run book
 
-### Step 13 — independent review (four lenses, rounds 1 to 4)
+### Step 13 — independent review (four lenses; its own round numbering, 1 to 5)
 
-Four lenses per round: correctness, security, quality, test adequacy. S-138 now holds nine ACs (AC1 to AC9) and five edge cases, so the "three findings deferred" above is the round-2 count only; later rounds added the rest (code-owner review gate, read-only dump role, safe failure diagnosability, slips on earlier-step failure, PGDG install scoping, `verify-full`).
+Four lenses per round: correctness, security, quality, test adequacy. S-138 now holds ten ACs (AC1 to AC10) and five edge cases, so the "three findings deferred" above is the pre-PR panel count only; later rounds added the rest (code-owner review gate, read-only dump role, safe failure diagnosability, slips on earlier-step failure, PGDG install scoping, `verify-full`, and narrowing the slips traversal guard).
 
-- **Round 1** (commit 8d816ad): findings on TLS, the traversal guard and test wiring, all fixed. Tests 122 baseline at the start of round 2.
-- **Round 2** (06521e1): `PGSSLMODE` was not a guard because an `sslmode` in the URI overrides it, so a "Check connection string TLS" step was added; a rejected slip key now fails the run; business metrics removed from the public log; 24 surviving mutants closed. Tests 103 to 141.
+- **Round 1** (commit 8d816ad): findings on TLS, the traversal guard and test wiring, all fixed. Tests stood at 122 at the end of this round.
+- **Round 2** (06521e1): `PGSSLMODE` was not a guard because an `sslmode` in the URI overrides it, so a "Check connection string TLS" step was added; a rejected slip key now fails the run; business metrics removed from the public log; 24 surviving mutants closed. Tests 122 to 141.
 - **Round 3** (e294881): two round-2 fixes had over-rotated and were corrected, found independently by the correctness and security lenses. (a) Failing the slips step on a rejected key discarded the same night's good slips; it now writes a marker, uploads the safe files and fails in the separate "Fail on rejected slips" step before the heartbeat. (b) Removing all numeric logging went too far; counts are back on failure paths, the success path still prints none. The TLS guard also had two bypasses (`#` in the URL, multiline secret), now rejected. Tests 141 to 156.
-- **Round 4:** no P0 and no P1 from any of the four lenses. Security: zero findings at every level. Quality score 84, then 83, then 89 across the rounds. The test lens caught 56 of 61 mutations. Remaining small items were fixed in the final polish: `slips_hours` regex tightened so `048` is rejected by the step's own message, comment wording for the slips patterns, three surviving mutants pinned by new tests (stale marker, newline-only marker, no-digits on the first-run and override branches), the run book wording fixes, and this section. Tests 156 to 159.
+- **Round 4** (886c23a): no P0 and no P1 from any of the four lenses. Security: zero findings at every level. Quality score 84, then 83, then 89 across the rounds. The test lens reported catching 56 of 61 mutations. Remaining small items were fixed in the final polish: `slips_hours` regex tightened so `048` is rejected by the step's own message, comment wording for the slips patterns, three surviving mutants pinned by new tests (stale marker, newline-only marker, no-digits on the first-run and override branches), the run book wording fixes, and this section. Tests 156 to 159.
+- **Round 5** (886c23a, closing round, required because the rules call for a full re-review after any change): correctness no P0/P1 (one cosmetic pronoun nit); security zero findings at every level; quality 91/100 with one P1, the S-138 AC count in this section, fixed here; test lens re-ran the round-4 survivors. No code change.
 
 Over-rejection of a harmless key such as `receipt..final.jpg` is deliberate (it fails loudly; under-rejecting would let a traversal through). Tracked for narrowing as S-138 AC10.
 
