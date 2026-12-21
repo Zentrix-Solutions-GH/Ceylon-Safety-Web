@@ -148,7 +148,7 @@ Bucket names (`cs-prod-backups`, `cs-prod-private`) are workflow-level constants
 
 ## Evidence
 
-Final run after all review fix rounds, the independent review panel fixes and the test-quality round. `supabase start` was running, so the pgTAP suites and the types-freshness check really executed.
+Final gate run after all three independent-review fix rounds, with Supabase running so the pgTAP suites and the types-freshness check really executed.
 
 ```
 $ bash scripts/check.sh
@@ -158,10 +158,11 @@ $ bash scripts/check.sh
 ✓ TypeScript passed
 ── Vitest (unit) ──
  Test Files  351 passed | 15 skipped (366)
-      Tests  3794 passed | 60 skipped (3854)
+      Tests  3832 passed | 60 skipped (3892)
 ✓ Vitest (unit) passed
 ── pgTAP RLS suite ──
 # Failed test 105: "AC6e: superuser trigger blocks last-super-admin deletion"
+  Failed test:  105
 ✗ pgTAP RLS suite FAILED
 ── pgTAP seed suite ──
 ✓ pgTAP seed suite passed
@@ -185,17 +186,19 @@ check-public-pages: OK — checked 33 file(s), no violations.
 ════════════════════════════════
 ```
 
-**The one failure is the pre-existing `dev` baseline failure, not caused by this branch:** pgTAP RLS test 105, "AC6e: superuser trigger blocks last-super-admin deletion". This branch changes no SQL, schema or types, so it cannot have caused it. Per the baseline rule it is recorded, not fixed.
+The one failure, pgTAP RLS test 105 ("AC6e: superuser trigger blocks last-super-admin deletion"), is a pre-existing `dev` baseline failure, not caused by this branch: `git diff --name-only dev -- supabase/ types/` returns no files, so this branch changes no SQL, no migration and no generated type. Under the baseline rule it is recorded, not fixed.
 
-Targeted run of the new tests (current count):
+The two ⚠ skips need a production build (`npm run build`) and are skipped on `dev` in the same way.
+
+Targeted run of this story's tests:
 
 ```
 $ npx vitest run __tests__/backup-workflow.test.ts
  Test Files  1 passed (1)
-      Tests  103 passed (103)
+      Tests  141 passed (141)
 ```
 
-History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the test-quality round (8 of 30 mutations were uncaught before it; the four spot-checked mutations are now caught: client-16, MIN_BACKUP_BYTES=0, a typo in the weekly output name, continue-on-error on the dump step).
+History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the first test-quality round; 122 after independent review round 2 (TLS guard, fail-on-skipped-slip, no-metrics-in-log); 141 after the round-2 test-quality round (full step-order assertion, upload size-mismatch, pg argv and success-path leak checks, trigger restriction, job wiring, PATH isolation).
 
 ### Still to run before merge (manual, from the Test plan)
 These cover AC2 and AC7 and EC1/EC3/EC4, which no local test can reach. They need the manual prerequisites in `docs/ops/backup-setup.md` to exist first:

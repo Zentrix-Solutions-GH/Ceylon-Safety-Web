@@ -102,6 +102,50 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Backup date $d (weekly=$weekly monthly=$monthly)"
 
+      - name: Check connection string TLS
+        # In libpq an sslmode inside the URI OVERRIDES the PGSSLMODE
+        # environment variable, so a secret ending in ?sslmode=prefer would
+        # silently send the whole database over plaintext. Fail unless the URL
+        # omits sslmode (PGSSLMODE=require then applies) or sets require,
+        # verify-ca or verify-full. Nothing from the URL is ever echoed.
+        env:
+          SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
+        run: |
+          set -euo pipefail
+          case "$SESSION_POOLER_URL" in
+            postgres://* | postgresql://*) ;;
+            *)
+              echo "SESSION_POOLER_URL must be a postgresql:// URI" >&2
+              exit 1
+              ;;
+          esac
+          query=""
+          case "$SESSION_POOLER_URL" in
+            *\?*)
+              query="${SESSION_POOLER_URL#*\?}"
+              query="${query%%#*}"
+              ;;
+          esac
+          case "$query" in
+            *%*)
+              echo "SESSION_POOLER_URL query string must not be percent-encoded" >&2
+              exit 1
+              ;;
+          esac
+          if [ -n "$query" ]; then
+            IFS='&' read -r -a params <<< "$query"
+            for param in "${params[@]}"; do
+              case "$param" in
+                sslmode=require | sslmode=verify-ca | sslmode=verify-full) ;;
+                sslmode=*)
+                  echo "sslmode in SESSION_POOLER_URL must be require, verify-ca or verify-full" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+          fi
+          echo "Connection string TLS settings accepted"
+
       - name: Check server version
         # supabase/config.toml describes the LOCAL stack, not production, so
         # the real server major is read here and compared with the client.
@@ -111,8 +155,9 @@ jobs:
         env:
           SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
           PGCONNECT_TIMEOUT: "30"
-          # libpq defaults to sslmode=prefer, which silently falls back to
-          # plaintext. This connection carries the whole database.
+          # Only a DEFAULT: an sslmode inside the connection URI overrides
+          # this variable. The "Check connection string TLS" step is what
+          # actually rejects a weaker sslmode in the secret.
           PGSSLMODE: require
         run: |
           set -euo pipefail
@@ -143,8 +188,9 @@ jobs:
         env:
           SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
           PGCONNECT_TIMEOUT: "30"
-          # libpq defaults to sslmode=prefer, which silently falls back to
-          # plaintext. This connection carries the whole database.
+          # Only a DEFAULT: an sslmode inside the connection URI overrides
+          # this variable. The "Check connection string TLS" step is what
+          # actually rejects a weaker sslmode in the secret.
           PGSSLMODE: require
         run: |
           set -euo pipefail
@@ -194,9 +240,8 @@ jobs:
         run: |
           set -euo pipefail
           new="$(wc -c < db.dump.age | tr -d ' ')"
-          echo "Encrypted dump bytes: $new"
           if [ "$new" -lt "$MIN_BACKUP_BYTES" ]; then
-            echo "Dump is below the absolute floor of $MIN_BACKUP_BYTES bytes" >&2
+            echo "Dump is below the absolute floor" >&2
             exit 1
           fi
           if [ "${SKIP_SIZE_CHECK:-}" = "true" ]; then
@@ -215,11 +260,12 @@ jobs:
             echo "Previous sidecar has no valid age_bytes" >&2
             exit 1
           fi
-          echo "Previous encrypted dump bytes: $prev"
+          echo "Previous sidecar read"
           if [ $((new * 2)) -lt "$prev" ]; then
             echo "Dump is under 50% of the previous backup" >&2
             exit 1
           fi
+          echo "Size check passed"
 
       - name: Upload and verify
         env:
@@ -238,7 +284,7 @@ jobs:
           remote="$(jq -r '.ContentLength' head.json)"
           local_bytes="$(wc -c < db.dump.age | tr -d ' ')"
           if [ "$remote" != "$local_bytes" ]; then
-            echo "Uploaded size $remote does not match local size $local_bytes" >&2
+            echo "Uploaded size does not match local size" >&2
             exit 1
           fi
           # Sidecar only after the upload is verified, so a failed run never
@@ -261,7 +307,7 @@ jobs:
         # two different keys, so slips are staged on the runner. Object keys
         # are kept out of the log by dropping aws stderr (2>/dev/null) on every
         # copy, because aws prints the key when a copy fails, even with
-        # --only-show-errors. Only counts are logged. Keys that could escape
+        # --only-show-errors. Nothing about the objects is logged. Keys that could escape
         # slips-staging/ (".." , a leading "/", a newline) are skipped.
         env:
           SLIPS_HOURS: ${{ inputs.slips_hours || '48' }}
@@ -282,26 +328,27 @@ jobs:
             (.Contents // [])[] | select(recent) | select(.Key | contains("\n") | not) | .Key' > "$keys_file"
           skipped="$(printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
             [(.Contents // [])[] | select(recent) | select(.Key | contains("\n"))] | length')"
-          count=0
+          skipped="${skipped:-0}"
           while IFS= read -r key; do
             rel="${key#slips/}"
             case "$rel" in "" | */) continue ;; esac
             case "$key" in
-              *..*) skipped=$((skipped + 1)); continue ;;
-            esac
-            case "$rel" in
-              /* | *..*) skipped=$((skipped + 1)); continue ;;
+              *..* | slips//*) skipped=$((skipped + 1)); continue ;;
             esac
             # aws prints the object key on failure, so its stderr is dropped.
             if ! aws s3 cp "s3://$SLIPS_BUCKET/$key" "slips-staging/$rel" --only-show-errors 2>/dev/null; then
-              echo "Slip download failed after $count objects (details suppressed to keep object keys out of the log)" >&2
+              echo "Slip download failed (details suppressed to keep object keys out of the log)" >&2
               exit 1
             fi
-            count=$((count + 1))
           done < "$keys_file"
           rm -f "$keys_file"
-          echo "New slips downloaded: $count"
-          echo "Skipped unsafe keys: $skipped"
+          if [ "$skipped" -gt 0 ]; then
+            # A skipped slip is unrecoverable data: the time window moves on
+            # and it is never retried, so this must fail loudly, not log.
+            echo "Some slip keys were rejected as unsafe and NOT backed up; failing the step (keys not logged)" >&2
+            exit 1
+          fi
+          echo "Slips download step finished"
 
       - name: Upload slips
         # Uses only the backup write key. Never deletes anything.
@@ -312,19 +359,17 @@ jobs:
           AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
           set -euo pipefail
-          count=0
           if [ -d slips-staging ]; then
             while IFS= read -r -d '' f; do
               rel="${f#slips-staging/}"
               # aws prints the object key on failure, so its stderr is dropped.
               if ! aws s3 cp "$f" "s3://$BACKUP_BUCKET/slips/${BACKUP_DATE}/$rel" --only-show-errors 2>/dev/null; then
-                echo "Slip upload failed after $count objects (details suppressed to keep object keys out of the log)" >&2
+                echo "Slip upload failed (details suppressed to keep object keys out of the log)" >&2
                 exit 1
               fi
-              count=$((count + 1))
             done < <(find slips-staging -type f -print0)
           fi
-          echo "Slips uploaded: $count"
+          echo "Slips upload step finished"
 
       - name: Heartbeat
         # Last step, no `if:`, so it runs only when every earlier step passed.

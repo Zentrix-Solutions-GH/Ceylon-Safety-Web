@@ -2,32 +2,59 @@
 /**
  * S-115 — Nightly backup workflow (.github/workflows/backup.yml)
  *
- * Layer 1: structural checks on the parsed YAML.
- * Layer 2: behavioural checks — the `run:` text of individual steps is
- * extracted by step NAME and executed under bash against stub `aws`, `date`
- * and `sha256sum` executables backed by a fake-bucket directory.
+ * Layer 1: structural checks on the parsed YAML (step order, env wiring, the
+ *          absence of continue-on-error, install step text, and so on).
+ * Layer 2: behavioural checks. The `run:` text of individual steps is extracted
+ *          by step NAME and executed with bash in a temp directory. Everything
+ *          external is a stub placed first on PATH:
+ *            aws                     node script backed by a fake-bucket directory
+ *            date, sha256sum         portable shims (macOS has no GNU date -d)
+ *            age, curl               record or copy, with failure switches
+ *            pg_dump, psql, pg_restore   in a separate dir, reached through PG_BIN
+ *          jq is the real jq. Nothing here touches the network, apt, a real
+ *          database or R2: those are covered only by the manual run book.
  *
- * STEP CONTRACT the workflow must follow (names are exact):
- *   "Assert PostgreSQL client 15" env: PG_BIN (job-level, /usr/lib/postgresql/15/bin)
- *   "Check server version"       env: PG_BIN, SESSION_POOLER_URL; all pg tools called as "$PG_BIN/<tool>"
- *   "Dump database"              env: PG_BIN, SESSION_POOLER_URL
- *   "Encrypt dump"               env: BACKUP_PUBLIC_KEY (must start with age1)
- *   "Compute dates and routing"  env: BACKUP_DATE (optional YYYY-MM-DD override)
- *                                writes to $GITHUB_OUTPUT: date, is_weekly, is_monthly
- *                                ("true"/"false"); uses `date -u -d "$D" +%u` / `+%d`
- *   "Check dump size"            env: BACKUP_BUCKET, BACKUP_DATE, SKIP_SIZE_CHECK,
- *                                MIN_BACKUP_BYTES; reads ./db.dump.age (use `wc -c <`)
- *   "Upload and verify"          env: BACKUP_BUCKET, BACKUP_DATE, IS_WEEKLY, IS_MONTHLY
- *   "Download new slips"         env: SLIPS_BUCKET, SLIPS_HOURS; writes ./slips-staging/<key minus "slips/">
- *   "Upload slips"               env: BACKUP_BUCKET, BACKUP_DATE; reads ./slips-staging/
- *   "Heartbeat"                  last step, uses $HEALTHCHECKS_URL
+ * STEP CONTRACT (step names are exact; the env names are what the run: reads):
+ *   "Install age and PostgreSQL client"  text only: apt repo, postgresql-client-15, age
+ *   "Assert PostgreSQL client 15"        PG_BIN
+ *   "Compute dates and routing"          BACKUP_DATE (test-only override); writes date,
+ *                                        is_weekly, is_monthly to $GITHUB_OUTPUT
+ *   "Check connection string TLS"        SESSION_POOLER_URL
+ *   "Check server version"               PG_BIN, SESSION_POOLER_URL
+ *   "Dump database"                      PG_BIN, SESSION_POOLER_URL
+ *   "Validate dump"                      PG_BIN
+ *   "Encrypt dump"                       BACKUP_PUBLIC_KEY (must start with age1)
+ *   "Check dump size"                    BACKUP_BUCKET, BACKUP_DATE, SKIP_SIZE_CHECK,
+ *                                        MIN_BACKUP_BYTES; reads ./db.dump.age
+ *   "Upload and verify"                  BACKUP_BUCKET, BACKUP_DATE, IS_WEEKLY, IS_MONTHLY
+ *   "Download new slips"                 SLIPS_BUCKET, SLIPS_HOURS; writes ./slips-staging/
+ *   "Upload slips"                       BACKUP_BUCKET, BACKUP_DATE; reads ./slips-staging/
+ *   "Heartbeat"                          HEALTHCHECKS_URL; last step, no if:
  *
  * aws CLI surface the stub supports (the workflow must stay inside it):
  *   aws s3 cp SRC DST          (s3://, local path, or "-"; s3->s3 allowed)
- *   aws s3api list-objects-v2 --bucket B --prefix P   (prints JSON, ignores
- *                                --query/--output; no matches prints "{}" so use
- *                                `jq '.Contents // []'`)
+ *   aws s3api list-objects-v2 --bucket B --prefix P   (JSON; ignores --query and
+ *                              --output; no matches prints "{}" or, with
+ *                              FAKE_LIST_EMPTY, nothing at all)
  *   aws s3api head-object --bucket B --key K
+ *
+ * FAKE_* switches (all passed through the env argument of sb.run):
+ *   FAKE_AWS_FAIL       comma list: list, read, upload, head (daily upload or head-object),
+ *                       slipread, slipwrite (slip copies, with the real
+ *                       "download failed: s3://..." text), cpfail:<substring> (any cp
+ *                       whose destination contains the substring)
+ *   FAKE_LIST_EMPTY     list-objects-v2 prints nothing
+ *   FAKE_LM_FORMAT      iso | offset | offset-frac (LastModified style)
+ *   FAKE_EXTRA_KEYS     JSON array of extra keys added to the listing
+ *   FAKE_PG_FAIL        pg_dump and psql fail with libpq-style text containing a fragment
+ *   FAKE_PG_CLIENT_VERSION, FAKE_PG_SERVER_NUM, FAKE_PG_RESTORE_FAIL
+ *   FAKE_AGE_FAIL, FAKE_AGE_EMPTY, FAKE_CURL_FAIL
+ *   FAKE_HEAD_LENGTH    head-object reports this ContentLength instead of the real one
+ *   FAKE_PG_LOG         set by the sandbox: pg_dump, psql and pg_restore append their argv
+ *
+ * The sandbox PATH is the stub dir plus a dir of symlinks to an allowlist of
+ * real tools (TOOLS below). Any other command, such as a real curl, aws or
+ * pg_dump, is "command not found" and fails the step.
  */
 import { spawnSync } from "child_process";
 import {
@@ -39,6 +66,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "fs";
@@ -112,9 +140,66 @@ describe("backup.yml structure", () => {
     expect(wf?.concurrency?.["cancel-in-progress"]).toBe(false);
   });
 
-  // AC10
-  test("AC10: job has a timeout-minutes", () => {
+  // A hung job must not hold the runner for the GitHub default of 6 hours
+  test("AC10: job timeout-minutes is a number no larger than 60", () => {
     expect(typeof job?.["timeout-minutes"]).toBe("number");
+    expect(job["timeout-minutes"]).toBeLessThanOrEqual(60);
+  });
+
+  // pg tools wait forever on an unreachable host without a connect timeout
+  test("both pg steps set PGCONNECT_TIMEOUT", () => {
+    for (const n of ["Check server version", "Dump database"]) {
+      const t = Number(stepByName(n).env?.PGCONNECT_TIMEOUT);
+      expect(t, n).toBeGreaterThan(0);
+      expect(t, n).toBeLessThanOrEqual(60);
+    }
+  });
+
+  // AC10: a pull_request or push trigger would run the job with production secrets
+  test("AC10: the only triggers are one cron schedule and workflow_dispatch", () => {
+    expect(Object.keys(wf.on).sort()).toEqual([
+      "schedule",
+      "workflow_dispatch",
+    ]);
+    expect(wf.on.schedule).toHaveLength(1);
+  });
+
+  // The scripts use [[ ]] and pipefail; the harness hard-codes bash, so only this assertion sees sh
+  test("job runs every step under bash", () => {
+    expect(job.defaults?.run?.shell).toBe("bash");
+  });
+
+  // R2 rejects the awscli v2 default checksums; region auto is what R2 expects
+  test("job env has the R2 checksum and region settings", () => {
+    expect(job.env.AWS_REQUEST_CHECKSUM_CALCULATION).toBe("when_required");
+    expect(job.env.AWS_RESPONSE_CHECKSUM_VALIDATION).toBe("when_required");
+    expect(job.env.AWS_DEFAULT_REGION).toBe("auto");
+  });
+
+  // A true default would silently disable the size check on every manual dispatch
+  test("dispatch input defaults: skip_size_check false, slips_hours 48", () => {
+    const inputs = wf.on.workflow_dispatch.inputs;
+    expect(inputs.skip_size_check.default).toBe(false);
+    expect(String(inputs.slips_hours.default)).toBe("48");
+  });
+
+  // Order is behaviour: each relationship below breaks a real invariant
+  test("the whole step sequence is exactly the intended order", () => {
+    expect(steps.map((s) => s.name)).toEqual([
+      "Install age and PostgreSQL client",
+      "Assert PostgreSQL client 15",
+      "Compute dates and routing",
+      "Check connection string TLS",
+      "Check server version",
+      "Dump database",
+      "Validate dump",
+      "Encrypt dump",
+      "Check dump size",
+      "Upload and verify",
+      "Download new slips",
+      "Upload slips",
+      "Heartbeat",
+    ]);
   });
 
   // AC8
@@ -162,7 +247,7 @@ describe("backup.yml structure", () => {
   });
 
   // AC7
-  test("AC7: HEALTHCHECKS_URL is only passed via env:, and no other step uses it", () => {
+  test("AC7: no step other than the heartbeat mentions HEALTHCHECKS_URL in its run body", () => {
     const others = steps.slice(0, -1);
     for (const s of others) {
       expect(s.run ?? "").not.toMatch(/HEALTHCHECKS_URL/);
@@ -212,8 +297,8 @@ describe("backup.yml structure", () => {
     expect(iDump).toBeLessThanOrEqual(iRestore);
   });
 
-  // Review P0: pg_wrapper picks the newest client, so call PG15 by explicit path
-  test("review P0: PG_BIN is the explicit PG15 directory and every pg tool is called through it", () => {
+  // pg_wrapper picks the newest installed client, so PG15 must be called by explicit path
+  test("PG_BIN is the explicit PG15 directory and every pg tool is called through it", () => {
     expect(job?.env?.PG_BIN).toBe("/usr/lib/postgresql/15/bin");
     for (const body of runBodies()) {
       for (const line of body.split("\n")) {
@@ -228,8 +313,8 @@ describe("backup.yml structure", () => {
     }
   });
 
-  // Review P0/P1: client assertion and server version check run before the dump
-  test("review P0/P1: client-15 assertion and server version check precede the dump", () => {
+  // The client check and the server check must run before the dump starts
+  test("client-15 assertion and server version check precede the dump", () => {
     const idx = (n: string) => steps.findIndex((x) => x.name === n);
     expect(idx("Assert PostgreSQL client 15")).toBeGreaterThanOrEqual(0);
     expect(idx("Check server version")).toBeGreaterThanOrEqual(0);
@@ -239,8 +324,8 @@ describe("backup.yml structure", () => {
     expect(idx("Check server version")).toBeLessThan(idx("Dump database"));
   });
 
-  // Review P1: libpq error text must never reach the log
-  test("review P1: pg stderr goes to a file that is never printed", () => {
+  // libpq error text can echo connection-string fragments, so stderr goes to a file nobody prints
+  test("pg stderr goes to a file that is never printed", () => {
     expect(stepByName("Dump database").run).toMatch(/2>pg_dump\.err/);
     expect(stepByName("Check server version").run).toMatch(/2>pg_version\.err/);
     expect(stripComments(raw)).not.toMatch(
@@ -248,8 +333,8 @@ describe("backup.yml structure", () => {
     );
   });
 
-  // Review P1: aws failure output carries object keys
-  test("review P1: slips steps drop aws stderr", () => {
+  // aws prints the object key when a copy fails, so the slips steps must drop its stderr
+  test("slips steps drop aws stderr", () => {
     expect(stepByName("Download new slips").run).toMatch(
       /aws s3 cp[^\n]*2>\/dev\/null/,
     );
@@ -258,22 +343,34 @@ describe("backup.yml structure", () => {
     );
   });
 
-  // Review item 7: the || '48' default lives in the expression
-  test("review 7: slips_hours default of 48 lives in the workflow expression", () => {
+  // On the cron path inputs.* are empty, so the default of 48 must live in the expression
+  test("slips_hours default of 48 lives in the workflow expression", () => {
     expect(stepByName("Download new slips").env?.SLIPS_HOURS).toMatch(
       /inputs\.slips_hours\s*\|\|\s*'48'/,
     );
   });
 
-  // Review item 1: TLS on the pooler connection
-  test("review 1: PGSSLMODE=require on both steps that connect to Postgres", () => {
+  // An sslmode inside the URI overrides PGSSLMODE in libpq, so the URL itself needs a guard
+  test("the TLS guard step exists and runs before the version check and the dump", () => {
+    const idx = (n: string) => steps.findIndex((x) => x.name === n);
+    expect(idx("Check connection string TLS")).toBeGreaterThanOrEqual(0);
+    expect(idx("Check connection string TLS")).toBeLessThan(
+      idx("Check server version"),
+    );
+    expect(idx("Check connection string TLS")).toBeLessThan(
+      idx("Dump database"),
+    );
+  });
+
+  // libpq defaults to sslmode=prefer; PGSSLMODE is the default only when the URL omits sslmode
+  test("PGSSLMODE=require on both steps that connect to Postgres", () => {
     for (const name of ["Check server version", "Dump database"]) {
       expect(stepByName(name).env?.PGSSLMODE, name).toBe("require");
     }
   });
 
-  // Test-quality 1: the P0 fix must not regress to another client major
-  test("quality 1: install step installs postgresql-client-15, the PGDG repo and age", () => {
+  // A different client major would write archives a PG15 pg_restore cannot read
+  test("install step installs postgresql-client-15, the PGDG repo and age", () => {
     const run = stepByName("Install age and PostgreSQL client").run as string;
     expect(run).toMatch(/apt\.postgresql\.org/);
     expect(run).toMatch(/apt-get install[^\n]*\bpostgresql-client-15\b/);
@@ -281,8 +378,8 @@ describe("backup.yml structure", () => {
     expect(run).not.toMatch(/postgresql-client-(?!15\b)\d+/);
   });
 
-  // Test-quality 2: the real floor must be meaningful
-  test("quality 2: MIN_BACKUP_BYTES is defined in the workflow and is at least 10000", () => {
+  // Every behavioural test overrides the floor, so the real value needs its own check
+  test("MIN_BACKUP_BYTES is defined in the workflow and is at least 10000", () => {
     const vals = [job?.env, ...steps.map((x) => x.env)]
       .map((e) => e?.MIN_BACKUP_BYTES)
       .filter((v) => v !== undefined);
@@ -290,7 +387,7 @@ describe("backup.yml structure", () => {
     for (const v of vals) expect(Number(v)).toBeGreaterThanOrEqual(10000);
   });
 
-  // Test-quality 3: step-to-step wiring (typos here silently disable features)
+  // A typo in a step-to-step expression silently disables a feature, so each mapping is asserted exactly
   const DATES = "${{ steps.dates.outputs.date }}";
   const ENDPOINT =
     "https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com";
@@ -325,20 +422,20 @@ describe("backup.yml structure", () => {
       AWS_ENDPOINT_URL: ENDPOINT,
     },
     "Upload slips": { BACKUP_DATE: DATES, ...BACKUP_KEY },
+    "Check connection string TLS": {
+      SESSION_POOLER_URL: "${{ secrets.SESSION_POOLER_URL }}",
+    },
     Heartbeat: { HEALTHCHECKS_URL: "${{ secrets.HEALTHCHECKS_URL }}" },
   };
-  test.each(Object.keys(WIRING))(
-    "quality 3: step '%s' env wiring is exact",
-    (name) => {
-      const env = stepByName(name).env ?? {};
-      for (const [k, v] of Object.entries(WIRING[name])) {
-        expect(env[k], `${name}.${k}`).toBe(v);
-      }
-    },
-  );
+  test.each(Object.keys(WIRING))("step '%s' env wiring is exact", (name) => {
+    const env = stepByName(name).env ?? {};
+    for (const [k, v] of Object.entries(WIRING[name])) {
+      expect(env[k], `${name}.${k}`).toBe(v);
+    }
+  });
 
-  // Test-quality 3
-  test("quality 3: the dates step has id 'dates' and the job constants are the bucket names", () => {
+  // Later steps read steps.dates.outputs.*, and the bucket names are workflow constants
+  test("the dates step has id 'dates' and the job constants are the bucket names", () => {
     expect(stepByName("Compute dates and routing")).toMatchObject({
       id: "dates",
     });
@@ -346,8 +443,8 @@ describe("backup.yml structure", () => {
     expect(job?.env?.SLIPS_BUCKET).toBe("cs-prod-private");
   });
 
-  // Test-quality 4: failure semantics (EC1, EC3)
-  test("quality 4: no continue-on-error and no if: on the job or any step", () => {
+  // continue-on-error or if: would let the job reach the heartbeat after a failure (EC1, EC3)
+  test("no continue-on-error and no if: on the job or any step", () => {
     expect(job).not.toHaveProperty("continue-on-error");
     expect(job).not.toHaveProperty("if");
     for (const x of steps) {
@@ -430,6 +527,7 @@ if (svc === 's3api' && cmd === 'list-objects-v2') {
 }
 if (svc === 's3api' && cmd === 'head-object') {
   if (fail.includes('head')) die('head failed', 254);
+  if (process.env.FAKE_HEAD_LENGTH) { console.log(JSON.stringify({ ContentLength: Number(process.env.FAKE_HEAD_LENGTH) })); process.exit(0); }
   const f = path.join(root, opt['--bucket'], opt['--key']);
   if (!fs.existsSync(f)) die('An error occurred (404) when calling the HeadObject operation: Not Found', 254);
   console.log(JSON.stringify({ ContentLength: fs.statSync(f).size })); process.exit(0);
@@ -459,6 +557,7 @@ for (const f of files) console.log(h(fs.readFileSync(f)) + '  ' + f);
 `;
 
 const PG_DUMP_STUB = `#!/usr/bin/env bash
+[ -n "$FAKE_PG_LOG" ] && echo "pg_dump $@" >> "$FAKE_PG_LOG"
 if [ "$1" = "--version" ]; then
   v="$FAKE_PG_CLIENT_VERSION"; [ -z "$v" ] && v="15.8"
   echo "pg_dump (PostgreSQL) $v"; exit 0
@@ -469,11 +568,13 @@ while [ $# -gt 0 ]; do if [ "$1" = "-f" ]; then out="$2"; fi; shift; done
 echo PGDMP-stub > "$out"
 `;
 const PSQL_STUB = `#!/usr/bin/env bash
+[ -n "$FAKE_PG_LOG" ] && echo "psql $@" >> "$FAKE_PG_LOG"
 if [ -n "$FAKE_PG_FAIL" ]; then echo 'connection to server at "leakyhost-FRAGMENT-pw" failed' >&2; exit 1; fi
 n="$FAKE_PG_SERVER_NUM"; [ -z "$n" ] && n=150004
 echo " $n"
 `;
 const PG_RESTORE_STUB = `#!/usr/bin/env bash
+[ -n "$FAKE_PG_LOG" ] && echo "pg_restore $@" >> "$FAKE_PG_LOG"
 if [ -n "$FAKE_PG_RESTORE_FAIL" ]; then echo "pg_restore: error: could not read archive" >&2; exit 1; fi
 exit 0
 `;
@@ -493,6 +594,44 @@ if [ -n "$FAKE_AGE_EMPTY" ]; then : > "$out"; exit 0; fi
 cp "$in" "$out"
 `;
 
+// Writes an executable stub into dir.
+function install(dir: string, name: string, content: string) {
+  writeFileSync(join(dir, name), content);
+  chmodSync(join(dir, name), 0o755);
+}
+
+// Real tools the steps may use. Everything else must be a stub.
+const TOOLS = [
+  "bash",
+  "env",
+  "node",
+  "jq",
+  "wc",
+  "tr",
+  "cut",
+  "mktemp",
+  "find",
+  "rm",
+  "mkdir",
+  "cat",
+  "head",
+  "tail",
+  "sed",
+  "grep",
+  "cp",
+  "mv",
+  "ls",
+  "dirname",
+  "basename",
+  "sort",
+  "chmod",
+  "touch",
+  "tee",
+  "xargs",
+  "uname",
+  "id",
+];
+
 class Sandbox {
   root = mkdtempSync(join(tmpdir(), "cs-backup-test-"));
   bin = join(this.root, "bin");
@@ -502,32 +641,34 @@ class Sandbox {
   curlLog = join(this.root, "curl.log");
   ghOutput = join(this.root, "gh_output");
   awsLog = join(this.root, "aws.log");
+  pgLog = join(this.root, "pg.log");
+  tools = join(this.root, "tools");
 
   constructor() {
-    mkdirSync(this.pgBin, { recursive: true });
-    mkdirSync(this.bin, { recursive: true });
-    for (const [n, c] of [
-      ["pg_dump", PG_DUMP_STUB],
-      ["psql", PSQL_STUB],
-      ["pg_restore", PG_RESTORE_STUB],
-    ]) {
-      writeFileSync(join(this.pgBin, n), c);
-      chmodSync(join(this.pgBin, n), 0o755);
-    }
-    writeFileSync(join(this.bin, "age"), AGE_STUB);
-    chmodSync(join(this.bin, "age"), 0o755);
-    writeFileSync(join(this.bin, "curl"), CURL_STUB);
-    chmodSync(join(this.bin, "curl"), 0o755);
-    for (const d of [this.bin, this.bucketRoot, this.work])
+    for (const d of [
+      this.pgBin,
+      this.bin,
+      this.bucketRoot,
+      this.work,
+      this.tools,
+    ])
       mkdirSync(d, { recursive: true });
-    for (const [n, c] of [
-      ["aws", AWS_STUB],
-      ["date", DATE_STUB],
-      ["sha256sum", SHA_STUB],
-    ]) {
-      writeFileSync(join(this.bin, n), c);
-      chmodSync(join(this.bin, n), 0o755);
+    for (const t of TOOLS) {
+      const r = spawnSync("bash", ["-c", `command -v ${t}`], {
+        encoding: "utf8",
+      });
+      const real = r.stdout.trim();
+      if (real.startsWith("/")) symlinkSync(real, join(this.tools, t));
     }
+    writeFileSync(this.pgLog, "");
+    install(this.pgBin, "pg_dump", PG_DUMP_STUB);
+    install(this.pgBin, "psql", PSQL_STUB);
+    install(this.pgBin, "pg_restore", PG_RESTORE_STUB);
+    install(this.bin, "age", AGE_STUB);
+    install(this.bin, "curl", CURL_STUB);
+    install(this.bin, "aws", AWS_STUB);
+    install(this.bin, "date", DATE_STUB);
+    install(this.bin, "sha256sum", SHA_STUB);
     writeFileSync(this.ghOutput, "");
     writeFileSync(this.awsLog, "");
   }
@@ -573,6 +714,9 @@ class Sandbox {
     }
     return out;
   }
+  pgCalls() {
+    return readFileSync(this.pgLog, "utf8").split("\n").filter(Boolean);
+  }
   log() {
     return readFileSync(this.awsLog, "utf8").split("\n").filter(Boolean);
   }
@@ -581,7 +725,8 @@ class Sandbox {
     const script = join(this.root, "step.sh");
     writeFileSync(script, stepByName(stepName).run as string);
     const childEnv: NodeJS.ProcessEnv = {
-      PATH: `${this.bin}:${process.env.PATH}`,
+      PATH: `${this.bin}:${this.tools}`,
+      FAKE_PG_LOG: this.pgLog,
       HOME: this.root,
       NODE_ENV: "test",
       PG_BIN: this.pgBin,
@@ -669,6 +814,38 @@ describe('step "Check dump size" (behavioural)', () => {
     failed(sb.run(STEP, sizeEnv()), /absolute floor/);
   });
 
+  // A dump of exactly the floor is allowed: the comparison is strictly less-than
+  test("EC2: a dump of exactly MIN_BACKUP_BYTES passes the floor", () => {
+    sb.dumpFile(1000);
+    expect(sb.run(STEP, sizeEnv()).code).toBe(0);
+    sb.dumpFile(999);
+    failed(sb.run(STEP, sizeEnv()), /absolute floor/);
+  });
+
+  // jq prints "null" or text for a bad sidecar, and that must not reach arithmetic
+  test.each([
+    ["a missing age_bytes", "{}"],
+    ["a non-numeric age_bytes", JSON.stringify({ age_bytes: "abc" })],
+  ])(
+    "EC2: a previous sidecar with %s fails with a clear message",
+    (_n, body) => {
+      sb.put(BK, "daily/2026-12-21.json", body);
+      sb.dumpFile(2000);
+      failed(sb.run(STEP, sizeEnv()), /no valid age_bytes/);
+    },
+  );
+
+  // The baseline must be a .json sidecar, never a dump object that sorts after it
+  test("EC2: a daily .dump.age object never becomes the baseline", () => {
+    sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
+    sb.put(BK, "daily/2026-12-22.dump.age", "x");
+    sb.dumpFile(9000);
+    expect(sb.run(STEP, sizeEnv()).code).toBe(0);
+    const reads = sb.log().filter((l) => l.startsWith("s3 cp s3://"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain("daily/2026-12-21.json");
+  });
+
   // EC2
   test("EC2: healthy size passes", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
@@ -708,7 +885,16 @@ describe('step "Check dump size" (behavioural)', () => {
     failed(r, /GetObject/);
   });
 
-  // Test-quality 9: real awscli may print nothing at all for an empty listing
+  // The repo is public: the dump size tracks customer growth and must not be logged
+  test("security: the size check logs no byte counts", () => {
+    sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
+    sb.dumpFile(9000);
+    const r = sb.run(STEP, sizeEnv());
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/\d{3,}|bytes/);
+  });
+
+  // Real awscli may print nothing at all for an empty listing
   test("EC2: an empty (no output at all) listing is treated as the first run", () => {
     sb.dumpFile(2000);
     const r = sb.run(STEP, sizeEnv({ FAKE_LIST_EMPTY: "1" }));
@@ -716,7 +902,7 @@ describe('step "Check dump size" (behavioural)', () => {
     expect(r.out).toMatch(/first run/);
   });
 
-  // Review item 5
+  // skip_size_check must skip only the ratio check, never the absolute floor
   test("EC2: skip_size_check=true still enforces the absolute floor", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(600));
     sb.dumpFile(500);
@@ -724,7 +910,7 @@ describe('step "Check dump size" (behavioural)', () => {
     failed(r, /absolute floor/);
   });
 
-  // Review item 7: schedule path, inputs.* are empty strings
+  // On the cron path inputs.* are empty strings, so the ratio check must still run
   test("EC2: schedule path (skip_size_check empty) still enforces the ratio", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(2000);
@@ -757,7 +943,7 @@ describe('step "Compute dates and routing" (behavioural)', () => {
     expect(o.is_monthly).toBe("false");
   });
 
-  // Test-quality 9: the default (no BACKUP_DATE) path uses today's UTC date
+  // With no BACKUP_DATE override the date is today's UTC date
   test("AC5: with no BACKUP_DATE the date defaults to today (UTC)", () => {
     const before = new Date().toISOString().slice(0, 10);
     expect(sb.run(STEP).code).toBe(0);
@@ -765,13 +951,24 @@ describe('step "Compute dates and routing" (behavioural)', () => {
     expect([before, after]).toContain(sb.outputs().date);
   });
 
-  // Test-quality 9
+  // A malformed date override must be rejected before it reaches date(1)
   test("AC5: a malformed BACKUP_DATE is rejected", () => {
     failed(
       sb.run(STEP, { BACKUP_DATE: "22-12-2026" }),
       /Bad BACKUP_DATE format/,
     );
   });
+
+  // The date must be UTC whatever the host timezone is (Kiritimati is UTC+14)
+  test.each(["Asia/Colombo", "Pacific/Kiritimati"])(
+    "AC5: the default date is the UTC date under TZ=%s",
+    (tz) => {
+      const before = new Date().toISOString().slice(0, 10);
+      expect(sb.run(STEP, { TZ: tz }).code).toBe(0);
+      const after = new Date().toISOString().slice(0, 10);
+      expect([before, after]).toContain(sb.outputs().date);
+    },
+  );
 
   // AC5
   test("AC5: UTC Sunday is weekly only", () => {
@@ -814,6 +1011,14 @@ describe('step "Upload and verify" (behavioural)', () => {
       ...extra,
     });
   };
+
+  // A truncated upload must never be accepted or become tomorrow's baseline
+  test("EC2: a remote size different from the local size fails and writes no sidecar", () => {
+    const r = upload(TODAY, false, false, { FAKE_HEAD_LENGTH: "2999" });
+    failed(r, /Uploaded size does not match/);
+    expect(sb.has(BK, `daily/${TODAY}.json`)).toBe(false);
+    expect(sb.list(BK, "weekly/")).toEqual([]);
+  });
 
   // AC5
   test("AC5: a normal weekday uploads only daily/ (object and sidecar)", () => {
@@ -889,7 +1094,7 @@ describe('step "Upload and verify" (behavioural)', () => {
     expect(sb.has(BK, `daily/${TODAY}.json`)).toBe(false);
   });
 
-  // Test-quality 6: S-123 relies on the sha256 in the sidecar
+  // The S-123 restore drill relies on the sha256 recorded in the sidecar
   test("AC5: sidecar sha256 is the real SHA-256 of db.dump.age", () => {
     expect(upload(TODAY, false, false).code).toBe(0);
     const side = JSON.parse(sb.read(BK, `daily/${TODAY}.json`).toString());
@@ -899,7 +1104,7 @@ describe('step "Upload and verify" (behavioural)', () => {
     expect(side.sha256).toBe(expected);
   });
 
-  // Test-quality 8: the sidecar PUT can fail
+  // A failed sidecar PUT must fail the step
   test("EC3: a failed sidecar upload fails the step", () => {
     failed(
       upload(TODAY, false, false, {
@@ -909,7 +1114,7 @@ describe('step "Upload and verify" (behavioural)', () => {
     );
   });
 
-  // Test-quality 8: tier copies can fail
+  // A failed weekly or monthly server-side copy must fail the step
   test.each([
     ["weekly object", "weekly/2026-12-20.dump.age", "2026-12-20", true, false],
     ["weekly sidecar", "weekly/2026-12-20.json", "2026-12-20", true, false],
@@ -944,14 +1149,66 @@ describe('step "Upload and verify" (behavioural)', () => {
 const POOLER =
   "postgresql://postgres.ref:pw-secret-FRAGMENT@host:5432/postgres";
 
+describe("step Check connection string TLS (behavioural)", () => {
+  const STEP = "Check connection string TLS";
+  const base =
+    "postgresql://postgres.ref:pw-secret-FRAGMENT@host:5432/postgres";
+
+  // An sslmode inside the URI overrides PGSSLMODE, so only these URLs may pass
+  test.each([
+    ["no query string", base],
+    ["sslmode=require", `${base}?sslmode=require`],
+    ["sslmode=verify-ca", `${base}?sslmode=verify-ca`],
+    ["sslmode=verify-full", `${base}?sslmode=verify-full`],
+    ["other params first", `${base}?application_name=backup&sslmode=require`],
+    ["postgres:// scheme", base.replace("postgresql", "postgres")],
+  ])("accepts %s", (_n, url) => {
+    const r = sb.run(STEP, { SESSION_POOLER_URL: url });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
+  });
+
+  test.each([
+    ["sslmode=prefer", `${base}?sslmode=prefer`],
+    ["sslmode=allow", `${base}?sslmode=allow`],
+    ["sslmode=disable", `${base}?sslmode=disable`],
+    [
+      "a weaker value after a good one",
+      `${base}?sslmode=require&sslmode=prefer`,
+    ],
+    ["sslmode=Require (wrong case)", `${base}?sslmode=Require`],
+  ])("rejects %s without echoing the URL", (_n, url) => {
+    const r = sb.run(STEP, { SESSION_POOLER_URL: url });
+    failed(r, /sslmode in SESSION_POOLER_URL must be/);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret|host:5432/);
+  });
+
+  // libpq percent-decodes parameter names, so ssl%6Dmode=prefer would bypass a plain match
+  test("rejects a percent-encoded query string", () => {
+    const r = sb.run(STEP, { SESSION_POOLER_URL: `${base}?ssl%6Dmode=prefer` });
+    failed(r, /percent-encoded/);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
+  });
+
+  // keyword/value connection strings could carry sslmode in forms the guard does not parse
+  test("rejects a non-URI connection string", () => {
+    const r = sb.run(STEP, {
+      SESSION_POOLER_URL:
+        "host=h user=u password=pw-secret-FRAGMENT sslmode=prefer",
+    });
+    failed(r, /must be a postgresql:\/\/ URI/);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
+  });
+});
+
 describe("PostgreSQL client and server steps (behavioural)", () => {
-  // Review P0
-  test("review P0: client 15 passes the assertion", () => {
+  // pg_wrapper may select a newer client, so the explicit PG15 binary is asserted
+  test("client 15 passes the assertion", () => {
     expect(sb.run("Assert PostgreSQL client 15").code).toBe(0);
   });
 
-  // Review P0
-  test("review P0: a newer client (pg_wrapper picked 16) fails the assertion", () => {
+  // A PG16 client would write archives a PG15 pg_restore cannot read
+  test("a newer client (pg_wrapper picked 16) fails the assertion", () => {
     const r = sb.run("Assert PostgreSQL client 15", {
       FAKE_PG_CLIENT_VERSION: "16.3",
     });
@@ -959,31 +1216,84 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
     expect(r.out).toMatch(/15/);
   });
 
-  // Review P1: server major check
-  test("review P1: server major 15 passes", () => {
+  // The pinned client major must match the real production server major
+  test("server major 15 passes", () => {
     const r = sb.run("Check server version", { SESSION_POOLER_URL: POOLER });
     expect(r.code).toBe(0);
   });
 
-  // Review P1
-  test("review P1: server major 17 fails with an actionable message", () => {
+  // A server major other than 15 must fail with an actionable message
+  test("server major 17 fails with an actionable message", () => {
     const r = sb.run("Check server version", {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_SERVER_NUM: "170002",
     });
     failed(r, /PostgreSQL 17/);
-    expect(r.out).toMatch(/PostgreSQL 17/);
     expect(r.out).toMatch(/postgresql-client-15/);
   });
 
-  // Review P1: libpq error text can echo connection-string fragments
-  test("review P1: server version failure does not echo libpq stderr", () => {
+  // A non-numeric or short server_version_num must not reach the arithmetic
+  test.each(["abc", "15000", "1500004"])(
+    "a malformed server_version_num %s fails with the format message",
+    (num) => {
+      const r = sb.run("Check server version", {
+        SESSION_POOLER_URL: POOLER,
+        FAKE_PG_SERVER_NUM: num,
+      });
+      failed(r, /Unexpected server_version_num format/);
+    },
+  );
+
+  // libpq error text can echo connection-string fragments
+  test("server version failure does not echo libpq stderr", () => {
     const r = sb.run("Check server version", {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_FAIL: "1",
     });
     failed(r, /Could not read the server version/);
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret|leakyhost/);
+  });
+
+  // The stubs log argv, so AC2 and AC3 are checked against what was really passed
+  test("AC2: the dump and the version query each receive SESSION_POOLER_URL", () => {
+    expect(sb.run("Dump database", { SESSION_POOLER_URL: POOLER }).code).toBe(
+      0,
+    );
+    expect(
+      sb.run("Check server version", { SESSION_POOLER_URL: POOLER }).code,
+    ).toBe(0);
+    const calls = sb.pgCalls();
+    expect(calls.find((c) => c.startsWith("pg_dump "))).toContain(POOLER);
+    expect(calls.find((c) => c.startsWith("pg_dump "))).toMatch(/-Fc/);
+    expect(calls.find((c) => c.startsWith("psql "))).toContain(POOLER);
+  });
+
+  // AC3
+  test("AC3: pg_restore --list is pointed at the dump the dump step wrote", () => {
+    expect(sb.run("Validate dump").code).toBe(0);
+    expect(sb.pgCalls()).toEqual(["pg_restore --list db.dump"]);
+  });
+
+  // A secret echoed after a successful dump leaks on every run, not just on failure
+  test("security: the success path of every secret-holding step prints no URL or fragment", () => {
+    writeFileSync(join(sb.work, "db.dump"), "PGDMP-stub-content");
+    const HC = "https://hc.example.test/ping/abc-123";
+    const runs = [
+      sb.run("Check connection string TLS", { SESSION_POOLER_URL: POOLER }),
+      sb.run("Check server version", { SESSION_POOLER_URL: POOLER }),
+      sb.run("Dump database", { SESSION_POOLER_URL: POOLER }),
+      sb.run("Encrypt dump", {
+        BACKUP_PUBLIC_KEY: "age1examplepublickey",
+        SESSION_POOLER_URL: POOLER,
+      }),
+      sb.run("Heartbeat", { HEALTHCHECKS_URL: HC, SESSION_POOLER_URL: POOLER }),
+    ];
+    for (const r of runs) {
+      expect(r.code).toBe(0);
+      expect(r.out).not.toMatch(
+        /pw-secret|FRAGMENT|postgres\.ref|host:5432|hc\.example|abc-123/,
+      );
+    }
   });
 
   // AC2
@@ -993,8 +1303,8 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
     expect(existsSync(join(sb.work, "db.dump"))).toBe(true);
   });
 
-  // EC1 / review P1
-  test("EC1/review P1: dump failure fails the step with a fixed message and no libpq text", () => {
+  // EC1: libpq error text can echo connection-string fragments
+  test("EC1: dump failure fails the step with a fixed message and no libpq text", () => {
     const r = sb.run("Dump database", {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_FAIL: "1",
@@ -1006,8 +1316,8 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
 });
 
 describe("environment preconditions", () => {
-  // Test-quality 10: jq is a real dependency of the steps under test
-  test("quality 10: jq is on PATH", () => {
+  // jq is a real dependency of the steps under test
+  test("jq is on PATH", () => {
     expect(spawnSync("jq", ["--version"]).status).toBe(0);
   });
 });
@@ -1036,6 +1346,9 @@ describe("step Heartbeat (behavioural)", () => {
     const log = readFileSync(sb.curlLog, "utf8");
     expect(log).toContain(URL_);
     expect(log).toMatch(/-fsS/);
+    // without a timeout and retries a hung curl eats the whole job timeout
+    expect(log).toMatch(/-m \d+/);
+    expect(log).toMatch(/--retry \d+/);
   });
 
   // AC7
@@ -1061,7 +1374,7 @@ describe("step Encrypt dump (behavioural)", () => {
     expect(existsSync(join(sb.work, "db.dump"))).toBe(false);
   });
 
-  // Test-quality 5: age itself failing
+  // age itself failing must fail the step
   test("AC4: age exiting non-zero fails the step", () => {
     withDump();
     failed(
@@ -1073,7 +1386,7 @@ describe("step Encrypt dump (behavioural)", () => {
     );
   });
 
-  // Test-quality 5: the empty-output guard
+  // An empty db.dump.age must be caught by the non-empty guard
   test("AC4: an empty db.dump.age fails the step and keeps db.dump", () => {
     withDump();
     failed(
@@ -1086,8 +1399,8 @@ describe("step Encrypt dump (behavioural)", () => {
     expect(existsSync(join(sb.work, "db.dump"))).toBe(true);
   });
 
-  // Review item 6
-  test("review 6: a pasted AGE-SECRET-KEY private key fails early, without echoing it", () => {
+  // Pasting the AGE-SECRET-KEY private key into the wrong secret must fail loudly and early
+  test("a pasted AGE-SECRET-KEY private key fails early, without echoing it", () => {
     withDump();
     const r = sb.run(STEP, { BACKUP_PUBLIC_KEY: "AGE-SECRET-KEY-1QQQEXAMPLE" });
     failed(r, /must be an age public key/);
@@ -1095,8 +1408,8 @@ describe("step Encrypt dump (behavioural)", () => {
     expect(r.out).not.toMatch(/AGE-SECRET-KEY/);
   });
 
-  // Review item 6
-  test("review 6: an empty BACKUP_PUBLIC_KEY fails", () => {
+  // An empty key must never reach age
+  test("an empty BACKUP_PUBLIC_KEY fails", () => {
     withDump();
     failed(
       sb.run(STEP, { BACKUP_PUBLIC_KEY: "" }),
@@ -1174,7 +1487,7 @@ describe("slips steps (behavioural)", () => {
     }
   });
 
-  // Review item 8: real awscli v2 LastModified forms
+  // Real awscli v2 prints LastModified with a +00:00 offset, with or without fractional seconds
   test.each(["iso", "offset", "offset-frac"])(
     "AC6: slips filter works with LastModified format %s",
     (fmt) => {
@@ -1190,7 +1503,7 @@ describe("slips steps (behavioural)", () => {
     },
   );
 
-  // Review item 4: the FAILURE path of aws prints the object key
+  // aws prints the object key on failure, so the failure path is tested, not only success
   test("AC6/security: download failure fails the step and logs no object key", () => {
     seed();
     const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_AWS_FAIL: "slipread" });
@@ -1198,7 +1511,7 @@ describe("slips steps (behavioural)", () => {
     expect(r.out).not.toMatch(/secret-slip|slips\/|s3:\/\/|cs-prod-private/);
   });
 
-  // Review item 4
+  // Same for the upload
   test("AC6/security: upload failure fails the step and logs no object key", () => {
     seed();
     expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
@@ -1207,7 +1520,7 @@ describe("slips steps (behavioural)", () => {
     expect(r.out).not.toMatch(/secret-slip|slips\/|s3:\/\/|cs-prod-backups/);
   });
 
-  // Test-quality 11: directory placeholders and awkward names
+  // Directory placeholder keys are skipped silently, and spaces and unicode must survive
   test("AC6: directory placeholder keys are skipped silently, spaces and unicode survive", () => {
     sb.put(PRIV, "slips/my slip \u00fc-\u20ac.jpg", "uni", 1);
     const r = sb.run(DL, {
@@ -1215,8 +1528,7 @@ describe("slips steps (behavioural)", () => {
       FAKE_EXTRA_KEYS: JSON.stringify(["slips/", "slips/sub/"]),
     });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/New slips downloaded: 1/);
-    expect(r.out).toMatch(/Skipped unsafe keys: 0/);
+    expect(r.out.trim()).toBe("Slips download step finished");
     expect(sb.log().join("\n")).not.toMatch(
       /cp s3:\/\/cs-prod-private\/slips\/(sub\/)? /,
     );
@@ -1224,15 +1536,15 @@ describe("slips steps (behavioural)", () => {
     expect(sb.list(BK)).toEqual([`slips/${TODAY}/my slip \u00fc-\u20ac.jpg`]);
   });
 
-  // Test-quality 9: no output at all from list-objects-v2
+  // Real awscli may print nothing at all for an empty listing
   test("AC6: an empty (no output) source listing exits 0", () => {
     const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_LIST_EMPTY: "1" });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/New slips downloaded: 0/);
+    expect(r.out.trim()).toBe("Slips download step finished");
   });
 
-  // Review item 2: path-traversal guard on object keys
-  test("AC6/security: keys with .., a leading / or a newline are skipped, counted and never fetched", () => {
+  // A rejected key is unrecoverable data, so the step must fail, not just log
+  test("AC6/security: keys with .., a leading / or a newline fail the step and are never fetched", () => {
     seed();
     const extras = JSON.stringify([
       "slips/../../../evil.txt",
@@ -1240,17 +1552,39 @@ describe("slips steps (behavioural)", () => {
       "slips/a\nb.jpg",
     ]);
     const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_EXTRA_KEYS: extras });
-    expect(r.code).toBe(0);
-    expect(r.out).toMatch(/Skipped unsafe keys: 3/);
-    expect(r.out).toMatch(/New slips downloaded: 2/);
+    failed(r, /rejected as unsafe/);
+    expect(r.out).not.toMatch(/evil|abs\.txt|b\.jpg/);
     const log = sb.log().join("\n");
     expect(log).not.toMatch(/evil\.txt|abs\.txt|b\.jpg/);
     expect(existsSync(join(sb.root, "evil.txt"))).toBe(false);
     expect(existsSync(join(sb.work, "evil.txt"))).toBe(false);
   });
 
-  // Review item 7: schedule path, inputs.slips_hours is empty
-  test("review 7: an empty SLIPS_HOURS fails loudly (default must come from the expression)", () => {
+  // The guard is deliberately broader than a traversal: a legitimate ".." name
+  // is dropped, and that must fail the run rather than silently lose the slip
+  test("AC6/security: a legitimate key containing .. also fails the step instead of being dropped silently", () => {
+    sb.put(PRIV, "slips/order-1/receipt..final.jpg", "x", 1);
+    failed(sb.run(DL, { SLIPS_HOURS: "48" }), /rejected as unsafe/);
+  });
+
+  // An empty listing makes jq print nothing, so the skip counter must default to 0
+  test("AC6: an empty listing leaves the skip counter at 0 and passes", () => {
+    const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_LIST_EMPTY: "1" });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/integer expression|unbound variable/);
+  });
+
+  // The repo is public: logs must not leak daily volumes
+  test("security: slips steps log no counts or object names on success", () => {
+    seed();
+    const a = sb.run(DL, { SLIPS_HOURS: "48" });
+    const b = sb.run(UL, { BACKUP_DATE: TODAY });
+    expect(a.out.trim()).toBe("Slips download step finished");
+    expect(b.out.trim()).toBe("Slips upload step finished");
+  });
+
+  // On the cron path inputs.slips_hours is empty, so the default must come from the expression
+  test("an empty SLIPS_HOURS fails loudly (default must come from the expression)", () => {
     seed();
     failed(sb.run(DL, { SLIPS_HOURS: "" }), /slips_hours must be a number/);
   });

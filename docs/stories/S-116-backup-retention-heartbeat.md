@@ -24,7 +24,7 @@ S-115 produces a new encrypted backup every night. This story adds a cleanup ste
 - [ ] AC2: `weekly/` objects older than 63 days are deleted; `monthly/` objects older than 400 days are deleted
 - [ ] AC3: R2 bucket lifecycle rule on `cs-prod-backups` matches the same windows as a safety net (configured via the R2 API or Terraform/manual; documented in the run book)
 - [ ] AC4: `docs/ops/backup-key.md` (gitignored) template describes where the age private key is stored and names the three key holders; the template (with names redacted) is committed
-- [ ] AC5: Healthchecks.io settings (period 24 h, grace 2 h; alert email + Sentry if missed) are documented in `docs/ops/backup-setup.md` section 4. That is the single home; do NOT create a separate `docs/ops/monitoring.md`, which would duplicate it
+- [ ] AC5: Healthchecks.io settings (period 24 h, grace 2 h; at least two email alert channels, owner and client representative) are documented in `docs/ops/backup-setup.md` section 4. That is the single home; do NOT create a separate `docs/ops/monitoring.md`, which would duplicate it
 - [ ] AC6: `slips/` objects in `cs-prod-backups` expire on an agreed window (lifecycle rule on the `slips/` prefix). Raised by the S-115 security review: S-115 copies bank slips into `cs-prod-backups/slips/YYYY-MM-DD/`, and the daily/weekly/monthly windows do not cover that prefix, so copied slips would live forever and the Q72 purge and deletion-request rules would be broken. See `docs/ops/backup-setup.md`
 
 ## Edge cases

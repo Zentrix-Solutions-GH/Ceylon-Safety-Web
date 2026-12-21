@@ -16,7 +16,9 @@ Create a private bucket named `cs-prod-backups` in the same Cloudflare account
 as `cs-prod-private`. No public access, no custom domain.
 
 Required lifecycle rule, open until S-116 ships: expire objects under the
-`slips/` prefix (see section 9). Object lock is covered in section 10.
+`slips/` prefix. Nothing expires `slips/` in `cs-prod-backups` until S-116 adds
+the rule, so copied slips would live forever and break the Q72 purge and
+deletion-request rules. Object lock is covered in section 10.
 
 ## 2. Two R2 API tokens
 
@@ -41,9 +43,23 @@ Generate offline with `age-keygen`, on a machine that is not a CI runner. The
 public key (`age1...`) goes into `BACKUP_PUBLIC_KEY` in section 6. The private
 key never touches GitHub, the repo or any online service.
 
-It is held offline by three named people: the owner, the client representative,
-and the person who runs the restore drill. Record who they are outside the repo.
-Losing all three copies makes every backup unreadable.
+It is held by three named people: the owner, the client representative, and the
+person who runs the restore drill. Record who they are outside the repo. Losing
+all three copies makes every backup unreadable.
+
+`age-keygen` writes the private key as PLAINTEXT, and there are three copies.
+Wrap each copy before storing it: `age -p -o key.txt.age key.txt` (passphrase
+protected), or keep it on a hardware token or an encrypted offline volume. Do not
+keep a copy in a password manager or folder that syncs to a cloud service. Delete
+the plaintext `key.txt` after wrapping (deleting is not secure erasure; generate
+the key on an encrypted volume where you can).
+
+**Record the public key fingerprint here.** The age public key is not a secret.
+Write the full `age1...` recipient string in your offline record, next to the
+holders' names. Anyone who can edit environment secrets can swap in their own
+recipient with no git trail, and the workflow's `age1` prefix check cannot catch
+that. The restore drill (section 8 step 6) compares the recipient the dump was
+encrypted to against this record.
 
 Consider encrypting to several recipients (`-r` once per holder, one key per
 holder). That would allow revoking one holder's key going forward. The workflow
@@ -54,8 +70,9 @@ uses a single recipient today.
 Create a check with period 24 hours and grace time 2 hours. Its ping URL goes
 into `HEALTHCHECKS_URL` in section 6. Silence is the alert for a failed run (EC1,
 EC3) and for GitHub disabling the schedule after 60 days of repo inactivity
-(EC4). Alert settings live in this document; S-116 should link here rather than
-duplicate them.
+(EC4). Add at least two alert channels (for example email to the owner and to the
+client representative) so a single mailbox is not the only alert. Healthchecks
+and its alerts are documented here and nowhere else; S-116 links to this section.
 
 ## 5. GitHub `backup` environment
 
@@ -71,46 +88,82 @@ Repo Settings, Environments, New environment named `backup`.
   organisation-level secret with any of the same names may exist. Check Settings,
   Secrets and variables, Actions at both levels.
 - Never widen this environment's branch policy (see "Testing safely").
-
-Verify the protection after creating it. The default for a new environment is no
-branch restriction (the `staging` environment currently has a null policy, open
-to any branch), so this step is what actually creates the protection:
-
-```
-gh api repos/<owner>/<repo>/environments/backup --jq .deployment_branch_policy
-# must show custom_branch_policies: true
-gh api repos/<owner>/<repo>/environments/backup/deployment-branch-policies --jq '.branch_policies[].name'
-# must list only: main
-gh workflow run backup.yml --ref <feature-branch>
-# must be REFUSED: the job is rejected at the environment gate and no step runs
-```
-
-If any step of the feature-branch run executes, stop and fix the policy before
-adding secrets.
-
-Also:
-
-- Add a CODEOWNERS entry for `.github/workflows/backup.yml` naming the backend
-  owner. Nothing else stops the workflow being widened once it is on `main`.
 - The job must stay on GitHub-hosted runners. `db.dump` (the plaintext dump)
   survives an early failure on disk, which is harmless on an ephemeral runner and
   dangerous on a persistent self-hosted one.
+
+**Gate: do not add any secret (section 6) until both read-only checks below
+pass.** The default for a new environment is no branch restriction (the
+`staging` environment currently has a null policy, open to any branch), so this
+step is what actually creates the protection. `gh workflow run --ref` cannot be
+used as a pre-merge test: it resolves the workflow file from the default branch,
+where `backup.yml` is still the stub, so it proves nothing.
+
+```
+gh api repos/<owner>/<repo>/environments/backup --jq .deployment_branch_policy
+# must show custom_branch_policies: true (and protected_branches: false)
+gh api repos/<owner>/<repo>/environments/backup/deployment-branch-policies \
+  --jq '.branch_policies[] | {name, type}'
+# must list exactly one entry: name main, type branch (not tag)
+```
+
+If `.deployment_branch_policy` is null, or the policy list has any other name or
+type "tag", fix the policy first. The end-to-end proof that a feature branch is
+refused can only run after the release merge to `main` (see "Testing safely").
+
+### Who can change what lands on `main`
+
+Live state when this was written: there is no CODEOWNERS file, `protect-main` has
+`require_code_owner_review: false`, and the repository Admin bypass is always on.
+So today nothing special stops `.github/workflows/backup.yml` being widened by a
+normal approved release merge, and `main` takes large release merges on a single
+approval, while whatever lands on `main` can read all eight production secrets.
+
+Required before the first production run:
+
+- Add a CODEOWNERS entry for `.github/workflows/backup.yml` naming the backend
+  owner (the owner decides the handle; it is not recorded here).
+- Enable "Require review from Code Owners" on the `protect-main` ruleset, and
+  either remove the Admin bypass or record explicitly that it is accepted.
+- Verify, and keep the output with the run record:
+
+```
+gh api repos/<owner>/<repo>/rules/branches/main
+# the pull_request rule must show require_code_owner_review: true
+```
+
+This is tracked as an acceptance criterion in S-138.
 
 ## 6. Environment secrets
 
 | Secret | Value |
 |---|---|
-| `SESSION_POOLER_URL` | Supabase session pooler URL, user `postgres.<project ref>`, port 5432, **ending in `?sslmode=require`**. The password inside the URL must be URL-encoded. |
+| `SESSION_POOLER_URL` | Supabase session pooler URL, user `postgres.<project ref>`, port 5432. Either omit `sslmode` or end with `?sslmode=require` (or `verify-full`, see below). The password inside the URL must be URL-encoded. |
 | `BACKUP_PUBLIC_KEY` | age public key from section 3. The workflow rejects anything not starting with `age1`. |
 | `HEALTHCHECKS_URL` | ping URL from section 4 |
 | `R2_ACCOUNT_ID` | Cloudflare account id |
 | `R2_BACKUP_ACCESS_KEY_ID` / `R2_BACKUP_SECRET_ACCESS_KEY` | backup key from section 2 |
 | `R2_SLIPS_ACCESS_KEY_ID` / `R2_SLIPS_SECRET_ACCESS_KEY` | slips key from section 2 |
 
-`sslmode=require` is mandatory in the URL. libpq defaults to `prefer`, which
-silently falls back to plaintext if SSL is stripped, and this connection carries
-the entire database: password hashes, MFA secrets, orders, and the pooler
-password itself. The workflow also sets `PGSSLMODE=require` as a second guard.
+TLS. libpq defaults to `sslmode=prefer`, which silently falls back to plaintext,
+and this connection carries the entire database: password hashes, MFA secrets,
+orders, and the pooler password itself. The workflow sets `PGSSLMODE=require` as
+a default, but an `sslmode` written inside the URL OVERRIDES that variable. So
+the step "Check connection string TLS" fails the run unless the URL has no
+`sslmode` or sets `require`, `verify-ca` or `verify-full`. It also rejects a
+percent-encoded query string and any non-URI connection string, and it never
+prints any part of the URL.
+
+`require` encrypts the connection but does not authenticate the server, so an
+attacker in the network path can still present their own certificate and capture
+the pooler password. `verify-full` with the Supabase CA certificate closes that.
+It is NOT used today because it needs the CA file shipped to the runner
+(`sslrootcert`) and the pooler certificate chain checked for the pooler host
+name; the guard accepts it already, so switching later is a secret change plus
+adding the CA file. Decision for the owner: accept `require` for launch, or take
+`verify-full` before the first production run. GitHub-hosted runners reach
+Supabase over the public internet, so the residual risk is real but needs a
+network-path attacker.
 
 ## 7. PostgreSQL client and server version
 
@@ -135,6 +188,10 @@ The schedule runs only from the default branch (`main`), so the nightly starts a
 the release merge. The first positive production run is a `workflow_dispatch`
 from `main` after that merge.
 
+0. Before any production run, run the whole workflow once positively in the
+   `backup-test` environment (see "Testing safely") and read the full log for
+   leaked values. Logs of this repo are public, so inspect before production
+   produces one. An admin can delete a leaked run log, but only after the fact.
 1. Dispatch the workflow from `main`. It must pass every step.
 2. `cs-prod-backups/daily/` has the `.dump.age` file and its `.json` sidecar.
 3. Healthchecks shows a ping.
@@ -143,11 +200,21 @@ from `main` after that merge.
 5. A test slip uploaded to `cs-prod-private/slips/` appears under
    `cs-prod-backups/slips/YYYY-MM-DD/` on the next run.
 6. **Test-decrypt the first real dump with the actual private key**, before
-   relying on backups at all. On an offline machine: fetch the `.dump.age` with
-   the backup key, run `age -d -i <private-key-file> -o test.dump <file>.dump.age`,
-   then `pg_restore --list test.dump`, then delete `test.dump`. The `age1` prefix
-   check does not prove the public and private keys match; without this step
-   S-123 would be the first time anyone finds out.
+   relying on backups at all. The `age1` prefix check does not prove the public
+   and private keys match; without this step S-123 would be the first time anyone
+   finds out. Fetch the `.dump.age` with the backup key (this needs the network, so
+   an offline machine is not possible), into a directory that is NOT cloud-synced.
+   Stream it so no plaintext database ever touches disk:
+
+   ```
+   age -d -i <private-key-file> <file>.dump.age | pg_restore --list > /dev/null && echo OK
+   ```
+
+   Unwrap a passphrase-protected key first (`age -d key.txt.age > key.txt`) on an
+   encrypted volume and delete it afterwards. Also compare the recipient the dump
+   was encrypted to with the fingerprint recorded in section 3: the private key
+   file's `# public key:` line must equal the recorded `age1...` string and the
+   value currently in `BACKUP_PUBLIC_KEY`.
 7. Look at the encrypted size. Set `MIN_BACKUP_BYTES` in the workflow from it
    (see section 9).
 8. Check Supabase egress for the day (see section 9).
@@ -174,11 +241,6 @@ from `main` after that merge.
   usage monthly.
 - **If a legitimate large deletion trips the 50% check**, dispatch once with
   `skip_size_check` set to true. Otherwise no new baseline is ever written.
-- **Slips retention gap (REQUIRED, open until S-116 ships).** Nothing expires
-  `slips/` in `cs-prod-backups`. The S-116 retention windows cover only `daily/`,
-  `weekly/` and `monthly/`. Copied slips would live forever, which breaks the Q72
-  purge and deletion-request rules. S-116 must add a lifecycle expiry rule on the
-  `slips/` prefix.
 - **Slips backfill and its limit.** The daily path copies each object with its
   own `aws` call and a time window (`slips_hours`, default 48). That is fine for
   a daily delta but would take hours for about 10,000 objects and exceed the
@@ -190,23 +252,33 @@ from `main` after that merge.
   R2 cannot copy across buckets with two different keys, so it is two stages
   through a local directory, run from a trusted machine:
 
+  Do not type the keys on the command line (they land in shell history). Read
+  them with `read -s`, and work in a temporary directory that is not cloud-synced:
+
   ```
   export AWS_ENDPOINT_URL=https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
   export AWS_DEFAULT_REGION=auto
   export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
   export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
-  mkdir slips-backfill
+  work="$(mktemp -d)"; cd "$work"
 
   # Stage 1: download with the SLIPS read key
-  AWS_ACCESS_KEY_ID=<slips key id> AWS_SECRET_ACCESS_KEY=<slips secret> \
-    aws s3 sync s3://cs-prod-private/slips/ ./slips-backfill/ --only-show-errors
+  read -rs -p "slips key id: " AWS_ACCESS_KEY_ID; echo
+  read -rs -p "slips secret: " AWS_SECRET_ACCESS_KEY; echo
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  aws s3 sync s3://cs-prod-private/slips/ ./slips-backfill/ --only-show-errors
 
   # Stage 2: upload with the BACKUP write key (never use --delete)
-  AWS_ACCESS_KEY_ID=<backup key id> AWS_SECRET_ACCESS_KEY=<backup secret> \
-    aws s3 sync ./slips-backfill/ s3://cs-prod-backups/slips/<YYYY-MM-DD>/ --only-show-errors
+  read -rs -p "backup key id: " AWS_ACCESS_KEY_ID; echo
+  read -rs -p "backup secret: " AWS_SECRET_ACCESS_KEY; echo
+  aws s3 sync ./slips-backfill/ s3://cs-prod-backups/slips/<YYYY-MM-DD>/ --only-show-errors
 
-  rm -rf slips-backfill   # these are personal financial documents
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  cd - && rm -rf "$work"
   ```
+
+  These are personal financial documents. `rm -rf` is not secure deletion; use an
+  encrypted volume for the working directory if that matters.
 - Slips are copied in plaintext (design 7.2, AC6); both buckets are private.
   Whether to encrypt them is an open owner decision, not part of this story.
 - Do not use R2 object lock on the `daily/` prefix without reading section 10's
@@ -233,8 +305,13 @@ before turning the lock on.
   heartbeat) use a SEPARATE environment named `backup-test` with throwaway
   secrets: a staging database, its own bucket and its own R2 keys. Point a copy
   of the workflow at it from a test branch.
-- The positive production run happens from `main` after the release merge
-  (section 8).
+- The full positive run happens in `backup-test` first (section 8 step 0), so
+  the log is inspected for leaks before any production log is public.
+- After the release merge to `main`, run the end-to-end refusal test once:
+  `gh workflow run backup.yml --ref <feature-branch>` must be REFUSED at the
+  environment gate, with no step executing. This cannot be tested earlier,
+  because `--ref` resolves the workflow from the default branch.
+- The first positive production run happens from `main` (section 8).
 
 ## 11. If the runner, a key, or the age key is compromised
 
@@ -263,11 +340,11 @@ What each credential can do:
 - Encrypting to several `-r` recipients (one key per holder) would allow
   revoking a holder going forward. It does not help backups already written.
 
-Response: follow the rotation table in section 10 ("Secrets and configuration")
-and the incident basics in section 11 ("Security operations") of the
-infrastructure design,
+Response: follow the rotation table in "infra design section 10, Secrets and
+configuration" and the incident basics in "infra design section 11, Security
+operations", in
 `docs/superpowers/specs/2026-10-17-ceylonsafety-infrastructure-operations-design.md`
-(note: that is section 10 of the infrastructure design, not of this document).
+(those numbers are sections of that design, not of this document).
 For the backup key pair: generate a new pair, put the new public key into
 `BACKUP_PUBLIC_KEY`, and keep old private keys until the old copies expire (400
 days). Rotate the leaked secret first, then review the Actions run history for
