@@ -80,6 +80,8 @@ jobs:
 
       - name: Compute dates and routing
         id: dates
+        # BACKUP_DATE is a test-only override. Nothing in this workflow sets it,
+        # so in a real run the date is always today (UTC).
         run: |
           set -euo pipefail
           d="${BACKUP_DATE:-$(date -u +%F)}"
@@ -109,6 +111,9 @@ jobs:
         env:
           SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
           PGCONNECT_TIMEOUT: "30"
+          # libpq defaults to sslmode=prefer, which silently falls back to
+          # plaintext. This connection carries the whole database.
+          PGSSLMODE: require
         run: |
           set -euo pipefail
           num="$("$PG_BIN/psql" "$SESSION_POOLER_URL" -tAc "SHOW server_version_num" 2>pg_version.err)" || {
@@ -138,6 +143,9 @@ jobs:
         env:
           SESSION_POOLER_URL: ${{ secrets.SESSION_POOLER_URL }}
           PGCONNECT_TIMEOUT: "30"
+          # libpq defaults to sslmode=prefer, which silently falls back to
+          # plaintext. This connection carries the whole database.
+          PGSSLMODE: require
         run: |
           set -euo pipefail
           "$PG_BIN/pg_dump" -Fc "$SESSION_POOLER_URL" -f db.dump 2>pg_dump.err || {
@@ -251,7 +259,10 @@ jobs:
       - name: Download new slips
         # Uses only the slips read key. R2 cannot copy between buckets with
         # two different keys, so slips are staged on the runner. Object keys
-        # are never logged (--only-show-errors, counts only).
+        # are kept out of the log by dropping aws stderr (2>/dev/null) on every
+        # copy, because aws prints the key when a copy fails, even with
+        # --only-show-errors. Only counts are logged. Keys that could escape
+        # slips-staging/ (".." , a leading "/", a newline) are skipped.
         env:
           SLIPS_HOURS: ${{ inputs.slips_hours || '48' }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_SLIPS_ACCESS_KEY_ID }}
@@ -266,14 +277,21 @@ jobs:
           mkdir -p slips-staging
           listing="$(aws s3api list-objects-v2 --bucket "$SLIPS_BUCKET" --prefix slips/)"
           keys_file="$(mktemp)"
-          printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" \
-            '(.Contents // [])[]
-             | select((.LastModified | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) >= (now - ($h * 3600)))
-             | .Key' > "$keys_file"
+          defs='def recent: (.LastModified | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) >= (now - ($h * 3600));'
+          printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
+            (.Contents // [])[] | select(recent) | select(.Key | contains("\n") | not) | .Key' > "$keys_file"
+          skipped="$(printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
+            [(.Contents // [])[] | select(recent) | select(.Key | contains("\n"))] | length')"
           count=0
           while IFS= read -r key; do
             rel="${key#slips/}"
             case "$rel" in "" | */) continue ;; esac
+            case "$key" in
+              *..*) skipped=$((skipped + 1)); continue ;;
+            esac
+            case "$rel" in
+              /* | *..*) skipped=$((skipped + 1)); continue ;;
+            esac
             # aws prints the object key on failure, so its stderr is dropped.
             if ! aws s3 cp "s3://$SLIPS_BUCKET/$key" "slips-staging/$rel" --only-show-errors 2>/dev/null; then
               echo "Slip download failed after $count objects (details suppressed to keep object keys out of the log)" >&2
@@ -283,6 +301,7 @@ jobs:
           done < "$keys_file"
           rm -f "$keys_file"
           echo "New slips downloaded: $count"
+          echo "Skipped unsafe keys: $skipped"
 
       - name: Upload slips
         # Uses only the backup write key. Never deletes anything.

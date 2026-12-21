@@ -20,12 +20,12 @@ S-115 produces a new encrypted backup every night. This story adds a cleanup ste
 
 ## Acceptance criteria
 
-- [ ] AC1: A cleanup step in `backup.yml` (runs after upload) deletes `daily/` objects older than 15 days from `cs-prod-backups`
+- [ ] AC1: A cleanup step in `backup.yml` (runs after upload and BEFORE the heartbeat, which must stay the last step per S-115 AC7) deletes `daily/` objects older than 15 days from `cs-prod-backups`
 - [ ] AC2: `weekly/` objects older than 63 days are deleted; `monthly/` objects older than 400 days are deleted
 - [ ] AC3: R2 bucket lifecycle rule on `cs-prod-backups` matches the same windows as a safety net (configured via the R2 API or Terraform/manual; documented in the run book)
 - [ ] AC4: `docs/ops/backup-key.md` (gitignored) template describes where the age private key is stored and names the three key holders; the template (with names redacted) is committed
-- [ ] AC6: `slips/` objects in `cs-prod-backups` expire on an agreed window (lifecycle rule on the `slips/` prefix). Raised by the S-115 security review: S-115 copies bank slips into `cs-prod-backups/slips/YYYY-MM-DD/`, and the daily/weekly/monthly windows do not cover that prefix, so copied slips would live forever and the Q72 purge and deletion-request rules would be broken. See `docs/ops/backup-setup.md`.
-- [ ] AC5: Healthchecks.io check documented in `docs/ops/monitoring.md`: period 24 h, grace 2 h; alert email + Sentry if missed
+- [ ] AC5: Healthchecks.io settings (period 24 h, grace 2 h; alert email + Sentry if missed) are documented in `docs/ops/backup-setup.md` section 4. That is the single home; do NOT create a separate `docs/ops/monitoring.md`, which would duplicate it
+- [ ] AC6: `slips/` objects in `cs-prod-backups` expire on an agreed window (lifecycle rule on the `slips/` prefix). Raised by the S-115 security review: S-115 copies bank slips into `cs-prod-backups/slips/YYYY-MM-DD/`, and the daily/weekly/monthly windows do not cover that prefix, so copied slips would live forever and the Q72 purge and deletion-request rules would be broken. See `docs/ops/backup-setup.md`
 
 ## Edge cases
 
@@ -62,11 +62,11 @@ Types added or changed in `types/` by this story:
 Prior art: infrastructure design section 8.1 and 7.2 (retention numbers, R2 lifecycle).
 
 Steps:
-1. Add cleanup step to `backup.yml` after the heartbeat ping (so a cleanup failure doesn't block the backup)
+1. Add the cleanup step to `backup.yml` after the upload steps and BEFORE the heartbeat. The heartbeat stays the last step with no `if:` (S-115 AC7 and its structural test), so it keeps meaning "everything succeeded". A cleanup failure fails the job and silences the heartbeat; the backup itself is already uploaded, so no data is lost (EC1). Note the cleanup needs delete rights, which the S-115 backup key already has
 2. List `cs-prod-backups/daily/` objects; delete those with key dates older than today − 15
 3. Same for `weekly/` (63 days) and `monthly/` (400 days)
 4. Set R2 lifecycle rules via `wrangler` or AWS SDK call in a one-off script; document result in run book
-5. Write `docs/ops/monitoring.md` with Healthchecks.io setup steps
+5. Healthchecks.io setup is already written in `docs/ops/backup-setup.md` section 4; only adjust it there if the settings change. No new monitoring doc
 6. Commit `docs/ops/backup-key.md.template` (redacted names, instructions)
 
 ## Evidence

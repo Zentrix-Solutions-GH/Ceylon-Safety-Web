@@ -44,6 +44,7 @@ import {
 } from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
+import { createHash } from "crypto";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 
@@ -264,6 +265,97 @@ describe("backup.yml structure", () => {
     );
   });
 
+  // Review item 1: TLS on the pooler connection
+  test("review 1: PGSSLMODE=require on both steps that connect to Postgres", () => {
+    for (const name of ["Check server version", "Dump database"]) {
+      expect(stepByName(name).env?.PGSSLMODE, name).toBe("require");
+    }
+  });
+
+  // Test-quality 1: the P0 fix must not regress to another client major
+  test("quality 1: install step installs postgresql-client-15, the PGDG repo and age", () => {
+    const run = stepByName("Install age and PostgreSQL client").run as string;
+    expect(run).toMatch(/apt\.postgresql\.org/);
+    expect(run).toMatch(/apt-get install[^\n]*\bpostgresql-client-15\b/);
+    expect(run).toMatch(/apt-get install[^\n]*\bage\b/);
+    expect(run).not.toMatch(/postgresql-client-(?!15\b)\d+/);
+  });
+
+  // Test-quality 2: the real floor must be meaningful
+  test("quality 2: MIN_BACKUP_BYTES is defined in the workflow and is at least 10000", () => {
+    const vals = [job?.env, ...steps.map((x) => x.env)]
+      .map((e) => e?.MIN_BACKUP_BYTES)
+      .filter((v) => v !== undefined);
+    expect(vals.length).toBeGreaterThan(0);
+    for (const v of vals) expect(Number(v)).toBeGreaterThanOrEqual(10000);
+  });
+
+  // Test-quality 3: step-to-step wiring (typos here silently disable features)
+  const DATES = "${{ steps.dates.outputs.date }}";
+  const ENDPOINT =
+    "https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com";
+  const BACKUP_KEY = {
+    AWS_ACCESS_KEY_ID: "${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}",
+    AWS_SECRET_ACCESS_KEY: "${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}",
+    AWS_ENDPOINT_URL: ENDPOINT,
+  };
+  const WIRING: Record<string, Record<string, string>> = {
+    "Check server version": {
+      SESSION_POOLER_URL: "${{ secrets.SESSION_POOLER_URL }}",
+    },
+    "Dump database": {
+      SESSION_POOLER_URL: "${{ secrets.SESSION_POOLER_URL }}",
+    },
+    "Encrypt dump": { BACKUP_PUBLIC_KEY: "${{ secrets.BACKUP_PUBLIC_KEY }}" },
+    "Check dump size": {
+      BACKUP_DATE: DATES,
+      SKIP_SIZE_CHECK: "${{ inputs.skip_size_check }}",
+      ...BACKUP_KEY,
+    },
+    "Upload and verify": {
+      BACKUP_DATE: DATES,
+      IS_WEEKLY: "${{ steps.dates.outputs.is_weekly }}",
+      IS_MONTHLY: "${{ steps.dates.outputs.is_monthly }}",
+      ...BACKUP_KEY,
+    },
+    "Download new slips": {
+      SLIPS_HOURS: "${{ inputs.slips_hours || '48' }}",
+      AWS_ACCESS_KEY_ID: "${{ secrets.R2_SLIPS_ACCESS_KEY_ID }}",
+      AWS_SECRET_ACCESS_KEY: "${{ secrets.R2_SLIPS_SECRET_ACCESS_KEY }}",
+      AWS_ENDPOINT_URL: ENDPOINT,
+    },
+    "Upload slips": { BACKUP_DATE: DATES, ...BACKUP_KEY },
+    Heartbeat: { HEALTHCHECKS_URL: "${{ secrets.HEALTHCHECKS_URL }}" },
+  };
+  test.each(Object.keys(WIRING))(
+    "quality 3: step '%s' env wiring is exact",
+    (name) => {
+      const env = stepByName(name).env ?? {};
+      for (const [k, v] of Object.entries(WIRING[name])) {
+        expect(env[k], `${name}.${k}`).toBe(v);
+      }
+    },
+  );
+
+  // Test-quality 3
+  test("quality 3: the dates step has id 'dates' and the job constants are the bucket names", () => {
+    expect(stepByName("Compute dates and routing")).toMatchObject({
+      id: "dates",
+    });
+    expect(job?.env?.BACKUP_BUCKET).toBe("cs-prod-backups");
+    expect(job?.env?.SLIPS_BUCKET).toBe("cs-prod-private");
+  });
+
+  // Test-quality 4: failure semantics (EC1, EC3)
+  test("quality 4: no continue-on-error and no if: on the job or any step", () => {
+    expect(job).not.toHaveProperty("continue-on-error");
+    expect(job).not.toHaveProperty("if");
+    for (const x of steps) {
+      expect(x, `step ${x.name}`).not.toHaveProperty("continue-on-error");
+      expect(x, `step ${x.name}`).not.toHaveProperty("if");
+    }
+  });
+
   // AC6
   test("AC6: no --delete flag anywhere (slips are never mirrored/deleted)", () => {
     expect(stripComments(raw)).not.toMatch(/--delete\b/);
@@ -306,6 +398,7 @@ const [svc, cmd] = pos;
 if (svc === 's3' && cmd === 'cp') {
   const [src, dst] = [pos[2], pos[3]];
   if (fail.includes('slipread') && isS3(src) && src.includes('cs-prod-private')) die('download failed: ' + src + ' to ' + dst + ' An error occurred (AccessDenied) when calling the GetObject operation', 1);
+  for (const f of fail) if (f.startsWith('cpfail:') && isS3(dst) && dst.includes(f.slice(7))) die('copy failed: injected', 1);
   if (fail.includes('slipwrite') && isS3(dst) && dst.includes('/slips/')) die('upload failed: ' + src + ' to ' + dst + ' An error occurred (AccessDenied) when calling the PutObject operation', 1);
   let data;
   if (src === '-') data = fs.readFileSync(0);
@@ -324,12 +417,15 @@ if (svc === 's3' && cmd === 'cp') {
   process.exit(0);
 }
 if (svc === 's3api' && cmd === 'list-objects-v2') {
+  if (process.env.FAKE_LIST_EMPTY) process.exit(0);
   if (fail.includes('list')) die('An error occurred (AccessDenied) when calling the ListObjectsV2 operation', 254);
   const b = opt['--bucket']; const prefix = opt['--prefix'] || '';
   const bdir = path.join(root, b);
   const keys = walk(bdir, bdir).filter((k) => k.startsWith(prefix)).sort();
-  if (!keys.length) { console.log('{}'); process.exit(0); }
+  const extras = JSON.parse(process.env.FAKE_EXTRA_KEYS || '[]');
+  if (!keys.length && !extras.length) { console.log('{}'); process.exit(0); }
   const Contents = keys.map((Key) => { const st = fs.statSync(path.join(bdir, Key)); return { Key, Size: st.size, LastModified: lm(st.mtimeMs) }; });
+  for (const Key of extras) Contents.push({ Key, Size: 1, LastModified: lm(Date.now()) });
   console.log(JSON.stringify({ Contents })); process.exit(0);
 }
 if (svc === 's3api' && cmd === 'head-object') {
@@ -377,12 +473,23 @@ if [ -n "$FAKE_PG_FAIL" ]; then echo 'connection to server at "leakyhost-FRAGMEN
 n="$FAKE_PG_SERVER_NUM"; [ -z "$n" ] && n=150004
 echo " $n"
 `;
+const PG_RESTORE_STUB = `#!/usr/bin/env bash
+if [ -n "$FAKE_PG_RESTORE_FAIL" ]; then echo "pg_restore: error: could not read archive" >&2; exit 1; fi
+exit 0
+`;
+const CURL_STUB = `#!/usr/bin/env bash
+echo "$@" >> "$FAKE_CURL_LOG"
+if [ -n "$FAKE_CURL_FAIL" ]; then echo "curl: (22) The requested URL returned error: 500" >&2; exit 22; fi
+exit 0
+`;
 const AGE_STUB = `#!/usr/bin/env bash
 out=""; in=""
 while [ $# -gt 0 ]; do
   case "$1" in -r) shift ;; -o) out="$2"; shift ;; *) in="$1" ;; esac
   shift
 done
+if [ -n "$FAKE_AGE_FAIL" ]; then echo "age: error: injected failure" >&2; exit 1; fi
+if [ -n "$FAKE_AGE_EMPTY" ]; then : > "$out"; exit 0; fi
 cp "$in" "$out"
 `;
 
@@ -392,6 +499,7 @@ class Sandbox {
   bucketRoot = join(this.root, "bucket");
   work = join(this.root, "work");
   pgBin = join(this.root, "pgbin");
+  curlLog = join(this.root, "curl.log");
   ghOutput = join(this.root, "gh_output");
   awsLog = join(this.root, "aws.log");
 
@@ -401,13 +509,15 @@ class Sandbox {
     for (const [n, c] of [
       ["pg_dump", PG_DUMP_STUB],
       ["psql", PSQL_STUB],
-      ["pg_restore", "#!/usr/bin/env bash\nexit 0\n"],
+      ["pg_restore", PG_RESTORE_STUB],
     ]) {
       writeFileSync(join(this.pgBin, n), c);
       chmodSync(join(this.pgBin, n), 0o755);
     }
     writeFileSync(join(this.bin, "age"), AGE_STUB);
     chmodSync(join(this.bin, "age"), 0o755);
+    writeFileSync(join(this.bin, "curl"), CURL_STUB);
+    chmodSync(join(this.bin, "curl"), 0o755);
     for (const d of [this.bin, this.bucketRoot, this.work])
       mkdirSync(d, { recursive: true });
     for (const [n, c] of [
@@ -475,6 +585,7 @@ class Sandbox {
       HOME: this.root,
       NODE_ENV: "test",
       PG_BIN: this.pgBin,
+      FAKE_CURL_LOG: this.curlLog,
       GITHUB_OUTPUT: this.ghOutput,
       FAKE_BUCKET_ROOT: this.bucketRoot,
       FAKE_AWS_LOG: this.awsLog,
@@ -503,6 +614,15 @@ beforeEach(() => {
 });
 afterEach(() => sb.cleanup());
 
+// Asserts a step failed for the RIGHT reason: non-zero, not "command not found",
+// and the expected message is in the output.
+const failed = (r: { code: number | null; out: string }, re: RegExp) => {
+  expect(r.code).not.toBe(0);
+  expect(r.code).not.toBe(127);
+  expect(r.out).not.toMatch(/unsupported command|command not found/);
+  expect(r.out).toMatch(re);
+};
+
 const BK = "cs-prod-backups";
 const TODAY = "2026-12-22"; // a Tuesday, not the 1st
 const sidecar = (n: number) => JSON.stringify({ age_bytes: n, sha256: "x" });
@@ -525,14 +645,14 @@ describe('step "Check dump size" (behavioural)', () => {
   // EC2 (first run, floor)
   test("EC2: no previous sidecar still enforces the absolute floor", () => {
     sb.dumpFile(500);
-    expect(sb.run(STEP, sizeEnv()).code).not.toBe(0);
+    failed(sb.run(STEP, sizeEnv()), /absolute floor/);
   });
 
   // EC2
   test("EC2: new file under 50% of the previous run fails", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(4000);
-    expect(sb.run(STEP, sizeEnv()).code).not.toBe(0);
+    failed(sb.run(STEP, sizeEnv()), /under 50%/);
   });
 
   // EC2
@@ -546,7 +666,7 @@ describe('step "Check dump size" (behavioural)', () => {
   test("EC2: new file under the absolute floor fails even if the ratio is fine", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(600));
     sb.dumpFile(500);
-    expect(sb.run(STEP, sizeEnv()).code).not.toBe(0);
+    failed(sb.run(STEP, sizeEnv()), /absolute floor/);
   });
 
   // EC2
@@ -577,7 +697,7 @@ describe('step "Check dump size" (behavioural)', () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(9000);
     const r = sb.run(STEP, sizeEnv({ FAKE_AWS_FAIL: "list" }));
-    expect(r.code).not.toBe(0);
+    failed(r, /ListObjectsV2/);
   });
 
   // EC2
@@ -585,7 +705,15 @@ describe('step "Check dump size" (behavioural)', () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(9000);
     const r = sb.run(STEP, sizeEnv({ FAKE_AWS_FAIL: "read" }));
-    expect(r.code).not.toBe(0);
+    failed(r, /GetObject/);
+  });
+
+  // Test-quality 9: real awscli may print nothing at all for an empty listing
+  test("EC2: an empty (no output at all) listing is treated as the first run", () => {
+    sb.dumpFile(2000);
+    const r = sb.run(STEP, sizeEnv({ FAKE_LIST_EMPTY: "1" }));
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/first run/);
   });
 
   // Review item 5
@@ -593,7 +721,7 @@ describe('step "Check dump size" (behavioural)', () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(600));
     sb.dumpFile(500);
     const r = sb.run(STEP, sizeEnv({ SKIP_SIZE_CHECK: "true" }));
-    expect(r.code).not.toBe(0);
+    failed(r, /absolute floor/);
   });
 
   // Review item 7: schedule path, inputs.* are empty strings
@@ -601,7 +729,7 @@ describe('step "Check dump size" (behavioural)', () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(2000);
     const r = sb.run(STEP, sizeEnv({ SKIP_SIZE_CHECK: "" }));
-    expect(r.code).not.toBe(0);
+    failed(r, /under 50%/);
   });
 
   // EC2
@@ -627,6 +755,22 @@ describe('step "Compute dates and routing" (behavioural)', () => {
     expect(o.date).toBe("2026-12-22");
     expect(o.is_weekly).toBe("false");
     expect(o.is_monthly).toBe("false");
+  });
+
+  // Test-quality 9: the default (no BACKUP_DATE) path uses today's UTC date
+  test("AC5: with no BACKUP_DATE the date defaults to today (UTC)", () => {
+    const before = new Date().toISOString().slice(0, 10);
+    expect(sb.run(STEP).code).toBe(0);
+    const after = new Date().toISOString().slice(0, 10);
+    expect([before, after]).toContain(sb.outputs().date);
+  });
+
+  // Test-quality 9
+  test("AC5: a malformed BACKUP_DATE is rejected", () => {
+    failed(
+      sb.run(STEP, { BACKUP_DATE: "22-12-2026" }),
+      /Bad BACKUP_DATE format/,
+    );
   });
 
   // AC5
@@ -741,14 +885,58 @@ describe('step "Upload and verify" (behavioural)', () => {
   // EC3 / AC5
   test("EC3: upload failure fails the step and writes no sidecar", () => {
     const r = upload(TODAY, false, false, { FAKE_AWS_FAIL: "upload" });
-    expect(r.code).not.toBe(0);
+    failed(r, /upload failed/);
     expect(sb.has(BK, `daily/${TODAY}.json`)).toBe(false);
   });
+
+  // Test-quality 6: S-123 relies on the sha256 in the sidecar
+  test("AC5: sidecar sha256 is the real SHA-256 of db.dump.age", () => {
+    expect(upload(TODAY, false, false).code).toBe(0);
+    const side = JSON.parse(sb.read(BK, `daily/${TODAY}.json`).toString());
+    const expected = createHash("sha256")
+      .update(Buffer.alloc(3000, 1))
+      .digest("hex");
+    expect(side.sha256).toBe(expected);
+  });
+
+  // Test-quality 8: the sidecar PUT can fail
+  test("EC3: a failed sidecar upload fails the step", () => {
+    failed(
+      upload(TODAY, false, false, {
+        FAKE_AWS_FAIL: `cpfail:daily/${TODAY}.json`,
+      }),
+      /copy failed/,
+    );
+  });
+
+  // Test-quality 8: tier copies can fail
+  test.each([
+    ["weekly object", "weekly/2026-12-20.dump.age", "2026-12-20", true, false],
+    ["weekly sidecar", "weekly/2026-12-20.json", "2026-12-20", true, false],
+    [
+      "monthly object",
+      "monthly/2026-12-01.dump.age",
+      "2026-12-01",
+      false,
+      true,
+    ],
+    ["monthly sidecar", "monthly/2026-12-01.json", "2026-12-01", false, true],
+  ])(
+    "EC3: a failed %s server-side copy fails the step",
+    (_n, frag, date, w, m) => {
+      failed(
+        upload(date as string, w as boolean, m as boolean, {
+          FAKE_AWS_FAIL: `cpfail:${frag}`,
+        }),
+        /copy failed/,
+      );
+    },
+  );
 
   // EC3 / AC5
   test("EC3: failed verification (head-object) fails the step and writes no sidecar", () => {
     const r = upload(TODAY, false, false, { FAKE_AWS_FAIL: "head" });
-    expect(r.code).not.toBe(0);
+    failed(r, /head failed/);
     expect(sb.has(BK, `daily/${TODAY}.json`)).toBe(false);
   });
 });
@@ -767,7 +955,7 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
     const r = sb.run("Assert PostgreSQL client 15", {
       FAKE_PG_CLIENT_VERSION: "16.3",
     });
-    expect(r.code).not.toBe(0);
+    failed(r, /Expected pg_dump 15/);
     expect(r.out).toMatch(/15/);
   });
 
@@ -783,7 +971,7 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_SERVER_NUM: "170002",
     });
-    expect(r.code).not.toBe(0);
+    failed(r, /PostgreSQL 17/);
     expect(r.out).toMatch(/PostgreSQL 17/);
     expect(r.out).toMatch(/postgresql-client-15/);
   });
@@ -794,7 +982,7 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_FAIL: "1",
     });
-    expect(r.code).not.toBe(0);
+    failed(r, /Could not read the server version/);
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret|leakyhost/);
   });
 
@@ -811,9 +999,51 @@ describe("PostgreSQL client and server steps (behavioural)", () => {
       SESSION_POOLER_URL: POOLER,
       FAKE_PG_FAIL: "1",
     });
-    expect(r.code).not.toBe(0);
+    failed(r, /pg_dump failed/);
     expect(r.out).toMatch(/pg_dump failed \(output suppressed\)/);
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret|leakyhost/);
+  });
+});
+
+describe("environment preconditions", () => {
+  // Test-quality 10: jq is a real dependency of the steps under test
+  test("quality 10: jq is on PATH", () => {
+    expect(spawnSync("jq", ["--version"]).status).toBe(0);
+  });
+});
+
+describe("step Validate dump (behavioural)", () => {
+  // AC3
+  test("AC3: a readable archive passes validation", () => {
+    expect(sb.run("Validate dump").code).toBe(0);
+  });
+
+  // AC3
+  test("AC3: pg_restore --list failure fails the job", () => {
+    failed(
+      sb.run("Validate dump", { FAKE_PG_RESTORE_FAIL: "1" }),
+      /pg_restore: error/,
+    );
+  });
+});
+
+describe("step Heartbeat (behavioural)", () => {
+  const URL_ = "https://hc.example.test/ping/abc-123";
+
+  // AC7
+  test("AC7: success calls the healthchecks URL with fail-fast flags", () => {
+    expect(sb.run("Heartbeat", { HEALTHCHECKS_URL: URL_ }).code).toBe(0);
+    const log = readFileSync(sb.curlLog, "utf8");
+    expect(log).toContain(URL_);
+    expect(log).toMatch(/-fsS/);
+  });
+
+  // AC7
+  test("AC7: curl failure fails the step", () => {
+    failed(
+      sb.run("Heartbeat", { HEALTHCHECKS_URL: URL_, FAKE_CURL_FAIL: "1" }),
+      /curl: \(22\)/,
+    );
   });
 });
 
@@ -831,11 +1061,36 @@ describe("step Encrypt dump (behavioural)", () => {
     expect(existsSync(join(sb.work, "db.dump"))).toBe(false);
   });
 
+  // Test-quality 5: age itself failing
+  test("AC4: age exiting non-zero fails the step", () => {
+    withDump();
+    failed(
+      sb.run(STEP, {
+        BACKUP_PUBLIC_KEY: "age1examplepublickey",
+        FAKE_AGE_FAIL: "1",
+      }),
+      /age: error/,
+    );
+  });
+
+  // Test-quality 5: the empty-output guard
+  test("AC4: an empty db.dump.age fails the step and keeps db.dump", () => {
+    withDump();
+    failed(
+      sb.run(STEP, {
+        BACKUP_PUBLIC_KEY: "age1examplepublickey",
+        FAKE_AGE_EMPTY: "1",
+      }),
+      /Encrypted file is empty/,
+    );
+    expect(existsSync(join(sb.work, "db.dump"))).toBe(true);
+  });
+
   // Review item 6
   test("review 6: a pasted AGE-SECRET-KEY private key fails early, without echoing it", () => {
     withDump();
     const r = sb.run(STEP, { BACKUP_PUBLIC_KEY: "AGE-SECRET-KEY-1QQQEXAMPLE" });
-    expect(r.code).not.toBe(0);
+    failed(r, /must be an age public key/);
     expect(existsSync(join(sb.work, "db.dump.age"))).toBe(false);
     expect(r.out).not.toMatch(/AGE-SECRET-KEY/);
   });
@@ -843,7 +1098,10 @@ describe("step Encrypt dump (behavioural)", () => {
   // Review item 6
   test("review 6: an empty BACKUP_PUBLIC_KEY fails", () => {
     withDump();
-    expect(sb.run(STEP, { BACKUP_PUBLIC_KEY: "" }).code).not.toBe(0);
+    failed(
+      sb.run(STEP, { BACKUP_PUBLIC_KEY: "" }),
+      /must be an age public key/,
+    );
   });
 });
 
@@ -936,7 +1194,7 @@ describe("slips steps (behavioural)", () => {
   test("AC6/security: download failure fails the step and logs no object key", () => {
     seed();
     const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_AWS_FAIL: "slipread" });
-    expect(r.code).not.toBe(0);
+    failed(r, /Slip download failed/);
     expect(r.out).not.toMatch(/secret-slip|slips\/|s3:\/\/|cs-prod-private/);
   });
 
@@ -945,21 +1203,64 @@ describe("slips steps (behavioural)", () => {
     seed();
     expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
     const r = sb.run(UL, { BACKUP_DATE: TODAY, FAKE_AWS_FAIL: "slipwrite" });
-    expect(r.code).not.toBe(0);
+    failed(r, /Slip upload failed/);
     expect(r.out).not.toMatch(/secret-slip|slips\/|s3:\/\/|cs-prod-backups/);
+  });
+
+  // Test-quality 11: directory placeholders and awkward names
+  test("AC6: directory placeholder keys are skipped silently, spaces and unicode survive", () => {
+    sb.put(PRIV, "slips/my slip \u00fc-\u20ac.jpg", "uni", 1);
+    const r = sb.run(DL, {
+      SLIPS_HOURS: "48",
+      FAKE_EXTRA_KEYS: JSON.stringify(["slips/", "slips/sub/"]),
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/New slips downloaded: 1/);
+    expect(r.out).toMatch(/Skipped unsafe keys: 0/);
+    expect(sb.log().join("\n")).not.toMatch(
+      /cp s3:\/\/cs-prod-private\/slips\/(sub\/)? /,
+    );
+    expect(sb.run(UL, { BACKUP_DATE: TODAY }).code).toBe(0);
+    expect(sb.list(BK)).toEqual([`slips/${TODAY}/my slip \u00fc-\u20ac.jpg`]);
+  });
+
+  // Test-quality 9: no output at all from list-objects-v2
+  test("AC6: an empty (no output) source listing exits 0", () => {
+    const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_LIST_EMPTY: "1" });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/New slips downloaded: 0/);
+  });
+
+  // Review item 2: path-traversal guard on object keys
+  test("AC6/security: keys with .., a leading / or a newline are skipped, counted and never fetched", () => {
+    seed();
+    const extras = JSON.stringify([
+      "slips/../../../evil.txt",
+      "slips//abs.txt",
+      "slips/a\nb.jpg",
+    ]);
+    const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_EXTRA_KEYS: extras });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/Skipped unsafe keys: 3/);
+    expect(r.out).toMatch(/New slips downloaded: 2/);
+    const log = sb.log().join("\n");
+    expect(log).not.toMatch(/evil\.txt|abs\.txt|b\.jpg/);
+    expect(existsSync(join(sb.root, "evil.txt"))).toBe(false);
+    expect(existsSync(join(sb.work, "evil.txt"))).toBe(false);
   });
 
   // Review item 7: schedule path, inputs.slips_hours is empty
   test("review 7: an empty SLIPS_HOURS fails loudly (default must come from the expression)", () => {
     seed();
-    expect(sb.run(DL, { SLIPS_HOURS: "" }).code).not.toBe(0);
+    failed(sb.run(DL, { SLIPS_HOURS: "" }), /slips_hours must be a number/);
   });
 
   // AC6
   test("AC6: a failing slips download fails the step", () => {
     seed();
-    expect(
-      sb.run(DL, { SLIPS_HOURS: "48", FAKE_AWS_FAIL: "list" }).code,
-    ).not.toBe(0);
+    failed(
+      sb.run(DL, { SLIPS_HOURS: "48", FAKE_AWS_FAIL: "list" }),
+      /ListObjectsV2/,
+    );
   });
 });

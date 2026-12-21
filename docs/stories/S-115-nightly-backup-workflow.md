@@ -66,7 +66,7 @@ Types added or changed in `types/` by this story:
 | Dump validates with pg_restore --list | manual | run workflow_dispatch against staging DB |
 | Encrypted file appears in cs-prod-backups | manual | check R2 after workflow_dispatch |
 | Heartbeat fires on success | manual | check Healthchecks.io |
-| Job fails and no heartbeat when DB URL is wrong | manual | set wrong secret in backup env, dispatch |
+| Job fails and no heartbeat when DB URL is wrong | manual | `backup-test` environment only (throwaway secrets), never the production `backup` environment; dispatch with a wrong URL |
 | slips/ objects copied | manual | upload a test slip, trigger workflow, check R2 |
 
 ## Progress
@@ -95,6 +95,8 @@ Reviewed by story-analyst (SAFE TO PLAN, no OPEN blockers) and architect (round 
 - `.github/workflows/backup.yml` — replaces the TODO stub entirely (the stub carries a UTF-8 BOM, so the file is rewritten, not edited)
 - `__tests__/backup-workflow.test.ts` — Vitest, alongside the existing `__tests__/workflows.test.ts`
 - `docs/ops/backup-setup.md` — run book for the manual prerequisites
+- `package.json`, `package-lock.json` — `yaml` added as a devDependency. The test needs a real YAML parser; `yaml` was already in the lockfile transitively (via tailwind), so no new package is pulled in, it is just declared instead of relied on by accident
+- `docs/stories/S-116-backup-retention-heartbeat.md`, `docs/stories/S-138-backup-workflow-hardening.md` — follow-ups raised by the review rounds (retention ordering, `slips/` expiry, hardening items)
 - this story file — progress and evidence
 
 ### Workflow shape
@@ -121,7 +123,11 @@ R2 has no write-only token. The backup key is **Object Read & Write on `cs-prod-
 ### Testing
 The ACs that are structural (cron, dispatch, `environment: backup`, `permissions`, `set -euo pipefail` everywhere, no secret interpolated into a `run:` body, no `set -x`/`-v`, heartbeat last with no `if:`, SHA pinning) are asserted by parsing the YAML. The ACs that are *behaviour* (size check, daily/weekly/monthly routing, slips filter) are tested by extracting each step's `run:` text from the parsed YAML and **executing it under bash** against stub `aws`/`pg_dump`/`pg_restore`/`age`/`curl` shims on `PATH` and a fake bucket directory. Date and routing values are computed in one early step and passed on via `GITHUB_OUTPUT`, so tests can override them. Cases: no previous sidecar; under 50%; under the floor; list error; Sunday; the 1st; zero new slips; `skip_size_check`.
 
-The manual rows in the Test plan remain the real evidence for AC2 and AC7 and for EC1/EC3/EC4, and are run **before** merge.
+The manual rows in the Test plan remain the real evidence for AC2 and AC7 and for EC1/EC3/EC4. Negative tests and pre-merge runs use the separate `backup-test` environment with throwaway secrets (a staging database, its own bucket and R2 keys); the production `backup` environment is never edited or widened for testing. The positive production run is a `workflow_dispatch` from `main` after the release merge.
+
+**Not covered by automated tests:** real `apt` install behaviour on a runner (the install step is only checked for its text), real R2 and pooler connectivity (all of `aws`, `pg_dump`, `psql`, `age` and `curl` are stubs), and the `backup` environment's branch policy (manual, per the run book). Everything else in the workflow is asserted structurally or executed under bash against stubs.
+
+Bucket names (`cs-prod-backups`, `cs-prod-private`) are workflow-level constants. That is an accepted exception to the no-hardcoded-config rule, which is about application code, not CI workflow definitions.
 
 ### Re-baseline / added scope
 - `docs/ops/backup-setup.md` was not in the original story. The workflow cannot run without manual prerequisites (bucket, two R2 keys, the `backup` environment and its branch restriction, the Healthchecks check, the age keypair and its three holders). Shipping the workflow without that list would be a producer nobody can switch on.
@@ -142,7 +148,7 @@ The manual rows in the Test plan remain the real evidence for AC2 and AC7 and fo
 
 ## Evidence
 
-`supabase start` was run first, so the pgTAP suites and the types-freshness check really executed (they are skipped when Supabase is down).
+Final run after all review fix rounds, the independent review panel fixes and the test-quality round. `supabase start` was running, so the pgTAP suites and the types-freshness check really executed.
 
 ```
 $ bash scripts/check.sh
@@ -151,8 +157,11 @@ $ bash scripts/check.sh
 ── TypeScript ──
 ✓ TypeScript passed
 ── Vitest (unit) ──
+ Test Files  351 passed | 15 skipped (366)
+      Tests  3794 passed | 60 skipped (3854)
 ✓ Vitest (unit) passed
 ── pgTAP RLS suite ──
+# Failed test 105: "AC6e: superuser trigger blocks last-super-admin deletion"
 ✗ pgTAP RLS suite FAILED
 ── pgTAP seed suite ──
 ✓ pgTAP seed suite passed
@@ -163,6 +172,7 @@ $ bash scripts/check.sh
 ── Types file freshness ──
 ✓ Types file freshness passed
 ── Public pages session check (AC11) ──
+check-public-pages: OK — checked 33 file(s), no violations.
 ✓ Public pages session check (AC11) passed
 ── Google Fonts check (AC5) ──
 ⚠ No build output found — skipping Google Fonts check (run npm run build first)
@@ -175,29 +185,22 @@ $ bash scripts/check.sh
 ════════════════════════════════
 ```
 
-**The one failure is a pre-existing `dev` baseline failure, not caused by this branch.** pgTAP RLS test 105, "AC6e: superuser trigger blocks last-super-admin deletion", is about the super-admin deletion trigger. `git diff --name-only dev -- supabase/ types/` returns zero files: this branch changes no SQL, no schema and no types, so it cannot have caused it. Per the baseline rule it is recorded, not fixed.
+**The one failure is the pre-existing `dev` baseline failure, not caused by this branch:** pgTAP RLS test 105, "AC6e: superuser trigger blocks last-super-admin deletion". This branch changes no SQL, schema or types, so it cannot have caused it. Per the baseline rule it is recorded, not fixed.
 
-Everything else passed: ESLint, TypeScript, Vitest (unit), the pgTAP seed and dev-seed suites, the EC3 dev-seed guard, types freshness, the public-pages session check and the dev-seed guard. The Google Fonts and PayHere bundle checks skip themselves without a build output, as they do on `dev`.
-
-Targeted run of the new tests:
+Targeted run of the new tests (current count):
 
 ```
 $ npx vitest run __tests__/backup-workflow.test.ts
  Test Files  1 passed (1)
-      Tests  48 passed (48)
+      Tests  103 passed (103)
 ```
 
-Red phase, before `backup.yml` was written (same 48 tests against the TODO stub):
-
-```
- Test Files  1 failed (1)
-      Tests  42 failed | 6 passed (48)
-```
+History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the test-quality round (8 of 30 mutations were uncaught before it; the four spot-checked mutations are now caught: client-16, MIN_BACKUP_BYTES=0, a typo in the weekly output name, continue-on-error on the dump step).
 
 ### Still to run before merge (manual, from the Test plan)
 These cover AC2 and AC7 and EC1/EC3/EC4, which no local test can reach. They need the manual prerequisites in `docs/ops/backup-setup.md` to exist first:
-- [ ] one real `workflow_dispatch` against the production pooler
-- [ ] a wrong-secret run: job fails, no heartbeat
+- [ ] one real `workflow_dispatch` in the `backup-test` environment (staging database, throwaway secrets); the positive production run happens from `main` after the release merge
+- [ ] a wrong-secret run in the `backup-test` environment: job fails, no heartbeat (never edit a production secret for this)
 - [ ] Healthchecks shows the correct last ping
 - [ ] grep the run log for the connection string and for "password" — expect no match
 - [ ] a test slip uploaded, then copied by the workflow
