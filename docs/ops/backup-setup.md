@@ -54,7 +54,7 @@ keep a copy in a password manager or folder that syncs to a cloud service. Delet
 the plaintext `key.txt` after wrapping (deleting is not secure erasure; generate
 the key on an encrypted volume where you can).
 
-**Record the public key fingerprint here.** The age public key is not a secret.
+**Record the recipient string here.** The age public key is not a secret.
 Write the full `age1...` recipient string in your offline record, next to the
 holders' names. Anyone who can edit environment secrets can swap in their own
 recipient with no git trail, and the workflow's `age1` prefix check cannot catch
@@ -95,9 +95,8 @@ Repo Settings, Environments, New environment named `backup`.
 **Gate: do not add any secret (section 6) until both read-only checks below
 pass.** The default for a new environment is no branch restriction (the
 `staging` environment currently has a null policy, open to any branch), so this
-step is what actually creates the protection. `gh workflow run --ref` cannot be
-used as a pre-merge test: it resolves the workflow file from the default branch,
-where `backup.yml` is still the stub, so it proves nothing.
+step is what actually creates the protection. These two checks read the policy
+directly and are true whichever workflow file a dispatch would run.
 
 ```
 gh api repos/<owner>/<repo>/environments/backup --jq .deployment_branch_policy
@@ -108,8 +107,16 @@ gh api repos/<owner>/<repo>/environments/backup/deployment-branch-policies \
 ```
 
 If `.deployment_branch_policy` is null, or the policy list has any other name or
-type "tag", fix the policy first. The end-to-end proof that a feature branch is
-refused can only run after the release merge to `main` (see "Testing safely").
+type "tag", fix the policy first.
+
+NOT VERIFIED: whether `gh workflow run backup.yml --ref <feature-branch>`
+dispatches the feature branch's copy of the workflow or the default branch's
+copy (today `main` carries a stub). Nothing in this run book depends on the
+answer. To find out for yourself, dispatch in the `backup-test` environment (see
+"Testing safely") and run
+`gh run view <run-id> --json headSha,workflowName,jobs`: if `headSha` equals the
+branch tip and the job list matches the branch's file, `--ref` uses the branch's
+version. Write down what you saw.
 
 ### Who can change what lands on `main`
 
@@ -150,9 +157,12 @@ and this connection carries the entire database: password hashes, MFA secrets,
 orders, and the pooler password itself. The workflow sets `PGSSLMODE=require` as
 a default, but an `sslmode` written inside the URL OVERRIDES that variable. So
 the step "Check connection string TLS" fails the run unless the URL has no
-`sslmode` or sets `require`, `verify-ca` or `verify-full`. It also rejects a
-percent-encoded query string and any non-URI connection string, and it never
-prints any part of the URL.
+`sslmode` or sets `require`, `verify-ca` or `verify-full`. It rejects the whole URL if it contains
+whitespace or a newline, `#` or `;` (libpq's URI parser does not treat `#` as a
+fragment, and a multiline secret hides later lines from the guard). It also
+rejects a percent-encoded query string and any non-URI connection string, and it
+never prints any part of the URL. A password with special characters must be
+percent-encoded, which never needs those characters.
 
 `require` encrypts the connection but does not authenticate the server, so an
 attacker in the network path can still present their own certificate and capture
@@ -188,6 +198,10 @@ The schedule runs only from the default branch (`main`), so the nightly starts a
 the release merge. The first positive production run is a `workflow_dispatch`
 from `main` after that merge.
 
+0a. CODEOWNERS and `protect-main` (section 5, "Who can change what lands on
+   `main`") are done, and the `gh api repos/<owner>/<repo>/rules/branches/main`
+   output showing `require_code_owner_review: true` is kept with the run record.
+   This is a launch gate (S-138 AC7).
 0. Before any production run, run the whole workflow once positively in the
    `backup-test` environment (see "Testing safely") and read the full log for
    leaked values. Logs of this repo are public, so inspect before production
@@ -212,11 +226,13 @@ from `main` after that merge.
 
    Unwrap a passphrase-protected key first (`age -d key.txt.age > key.txt`) on an
    encrypted volume and delete it afterwards. Also compare the recipient the dump
-   was encrypted to with the fingerprint recorded in section 3: the private key
+   was encrypted to with the recipient string in your offline record (section 3): the private key
    file's `# public key:` line must equal the recorded `age1...` string and the
    value currently in `BACKUP_PUBLIC_KEY`.
 7. Look at the encrypted size. Set `MIN_BACKUP_BYTES` in the workflow from it
-   (see section 9).
+   (see section 9). This is a code change: it needs a pull request that reaches
+   `main` (feature branch, `dev`, then a release merge), so the nightly keeps the
+   conservative starting value until that merge.
 8. Check Supabase egress for the day (see section 9).
 
 ---
@@ -253,7 +269,9 @@ from `main` after that merge.
   through a local directory, run from a trusted machine:
 
   Do not type the keys on the command line (they land in shell history). Read
-  them with `read -s`, and work in a temporary directory that is not cloud-synced:
+  them with the prompts below (they work in bash and zsh; do NOT use `read -p`,
+  which means something else in zsh), and work in a temporary directory that is
+  not cloud-synced:
 
   ```
   export AWS_ENDPOINT_URL=https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
@@ -263,14 +281,14 @@ from `main` after that merge.
   work="$(mktemp -d)"; cd "$work"
 
   # Stage 1: download with the SLIPS read key
-  read -rs -p "slips key id: " AWS_ACCESS_KEY_ID; echo
-  read -rs -p "slips secret: " AWS_SECRET_ACCESS_KEY; echo
+  printf "slips key id: "; read -rs AWS_ACCESS_KEY_ID; echo
+  printf "slips secret: "; read -rs AWS_SECRET_ACCESS_KEY; echo
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
   aws s3 sync s3://cs-prod-private/slips/ ./slips-backfill/ --only-show-errors
 
   # Stage 2: upload with the BACKUP write key (never use --delete)
-  read -rs -p "backup key id: " AWS_ACCESS_KEY_ID; echo
-  read -rs -p "backup secret: " AWS_SECRET_ACCESS_KEY; echo
+  printf "backup key id: "; read -rs AWS_ACCESS_KEY_ID; echo
+  printf "backup secret: "; read -rs AWS_SECRET_ACCESS_KEY; echo
   aws s3 sync ./slips-backfill/ s3://cs-prod-backups/slips/<YYYY-MM-DD>/ --only-show-errors
 
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
@@ -303,14 +321,30 @@ before turning the lock on.
   holds all eight production secrets.
 - Pre-merge testing and negative tests (wrong pooler URL, failing upload, missing
   heartbeat) use a SEPARATE environment named `backup-test` with throwaway
-  secrets: a staging database, its own bucket and its own R2 keys. Point a copy
-  of the workflow at it from a test branch.
+  secrets: a staging database, its own bucket and its own R2 keys.
+  - Create it like `backup` (section 5), but with deployment branches set to
+    "Selected branches" containing ONLY one throwaway test branch name (for
+    example `backup-test-run`), type `branch`. Never `main`, never a wildcard.
+    Check it with the same two `gh api` commands, using `backup-test` and that
+    branch name.
+  - On that test branch, copy `backup.yml` to `.github/workflows/backup-test.yml`,
+    change `environment: backup` to `environment: backup-test`, remove the
+    `schedule:` trigger and keep only `workflow_dispatch`. Point `BACKUP_BUCKET`
+    and `SLIPS_BUCKET` at the throwaway buckets.
+  - Dispatch it: `gh workflow run backup-test.yml --ref backup-test-run`, then
+    `gh run watch`. If GitHub reports that the workflow cannot be found, it may
+    need to exist on the default branch before it can be dispatched (NOT
+    VERIFIED); in that case merge a dispatch-only copy with no schedule that uses
+    only the `backup-test` environment.
+  - Production secrets are environment secrets and are not visible to
+    `backup-test`. Still make sure no repository-level secret with a production
+    name exists (section 5).
 - The full positive run happens in `backup-test` first (section 8 step 0), so
   the log is inspected for leaks before any production log is public.
 - After the release merge to `main`, run the end-to-end refusal test once:
   `gh workflow run backup.yml --ref <feature-branch>` must be REFUSED at the
-  environment gate, with no step executing. This cannot be tested earlier,
-  because `--ref` resolves the workflow from the default branch.
+  environment gate, with no step executing. If it is not refused, fix the branch
+  policy before anything else.
 - The first positive production run happens from `main` (section 8).
 
 ## 11. If the runner, a key, or the age key is compromised

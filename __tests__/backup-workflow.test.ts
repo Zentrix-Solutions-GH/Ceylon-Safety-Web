@@ -29,6 +29,8 @@
  *   "Upload and verify"                  BACKUP_BUCKET, BACKUP_DATE, IS_WEEKLY, IS_MONTHLY
  *   "Download new slips"                 SLIPS_BUCKET, SLIPS_HOURS; writes ./slips-staging/
  *   "Upload slips"                       BACKUP_BUCKET, BACKUP_DATE; reads ./slips-staging/
+ *   "Fail on rejected slips"             reads ./slips-rejected.txt (written by Download new
+ *                                        slips, counts only); runs before Heartbeat
  *   "Heartbeat"                          HEALTHCHECKS_URL; last step, no if:
  *
  * aws CLI surface the stub supports (the workflow must stay inside it):
@@ -39,7 +41,8 @@
  *   aws s3api head-object --bucket B --key K
  *
  * FAKE_* switches (all passed through the env argument of sb.run):
- *   FAKE_AWS_FAIL       comma list: list, read, upload, head (daily upload or head-object),
+ *   FAKE_AWS_FAIL       comma list: list, read, upload (the daily object PUT only),
+ *                       head (head-object only),
  *                       slipread, slipwrite (slip copies, with the real
  *                       "download failed: s3://..." text), cpfail:<substring> (any cp
  *                       whose destination contains the substring)
@@ -141,7 +144,7 @@ describe("backup.yml structure", () => {
   });
 
   // A hung job must not hold the runner for the GitHub default of 6 hours
-  test("AC10: job timeout-minutes is a number no larger than 60", () => {
+  test("job timeout-minutes is a number no larger than 60", () => {
     expect(typeof job?.["timeout-minutes"]).toBe("number");
     expect(job["timeout-minutes"]).toBeLessThanOrEqual(60);
   });
@@ -198,6 +201,7 @@ describe("backup.yml structure", () => {
       "Upload and verify",
       "Download new slips",
       "Upload slips",
+      "Fail on rejected slips",
       "Heartbeat",
     ]);
   });
@@ -800,6 +804,19 @@ describe('step "Check dump size" (behavioural)', () => {
     failed(sb.run(STEP, sizeEnv()), /under 50%/);
   });
 
+  // The encrypted file exists only on the runner, so the failure message is the
+  // operator's only evidence for deciding whether to re-run with skip_size_check
+  test("EC2: the ratio failure prints the new and previous byte counts", () => {
+    sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
+    sb.dumpFile(4000);
+    failed(sb.run(STEP, sizeEnv()), /4000 bytes, previous 10000 bytes/);
+  });
+
+  test("EC2: the floor failure prints the new size and the floor", () => {
+    sb.dumpFile(500);
+    failed(sb.run(STEP, sizeEnv()), /500 bytes, floor 1000 bytes/);
+  });
+
   // EC2
   test("EC2: new file at exactly 50% of the previous run passes", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
@@ -886,7 +903,7 @@ describe('step "Check dump size" (behavioural)', () => {
   });
 
   // The repo is public: the dump size tracks customer growth and must not be logged
-  test("security: the size check logs no byte counts", () => {
+  test("security: the size check SUCCESS path logs no byte counts", () => {
     sb.put(BK, "daily/2026-12-21.json", sidecar(10000));
     sb.dumpFile(9000);
     const r = sb.run(STEP, sizeEnv());
@@ -1183,6 +1200,33 @@ describe("step Check connection string TLS (behavioural)", () => {
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret|host:5432/);
   });
 
+  // libpq's URI parser does not treat "#" as a fragment, a newline hides later
+  // lines from the parser the guard uses, and ";" may separate parameters
+  test.each([
+    [
+      "a # fragment hiding sslmode=disable",
+      `${base}?application_name=x#&sslmode=disable`,
+    ],
+    [
+      "a # with a percent-encoded sslmode",
+      `${base}?application_name=x#&%73slmode=disable`,
+    ],
+    ["a # in the path", `${base}#?sslmode=require`],
+    [
+      "a newline carrying sslmode=disable",
+      `${base}?sslmode=require\nsslmode=disable`,
+    ],
+    ["a carriage return", `${base}?sslmode=require\rsslmode=disable`],
+    ["a trailing newline", `${base}?sslmode=require\n`],
+    ["a space", `${base}?sslmode=require sslmode=disable`],
+    ["a tab", `${base}?sslmode=require\tx=1`],
+    ["a semicolon separator", `${base}?sslmode=require;sslmode=disable`],
+  ])("rejects the whole URL for %s, echoing nothing", (_n, url) => {
+    const r = sb.run(STEP, { SESSION_POOLER_URL: url });
+    failed(r, /character that is not allowed/);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret|host:5432|sslmode|disable/);
+  });
+
   // libpq percent-decodes parameter names, so ssl%6Dmode=prefer would bypass a plain match
   test("rejects a percent-encoded query string", () => {
     const r = sb.run(STEP, { SESSION_POOLER_URL: `${base}?ssl%6Dmode=prefer` });
@@ -1190,13 +1234,25 @@ describe("step Check connection string TLS (behavioural)", () => {
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
   });
 
-  // keyword/value connection strings could carry sslmode in forms the guard does not parse
-  test("rejects a non-URI connection string", () => {
+  // keyword/value connection strings could carry sslmode in forms the guard does
+  // not parse. This one has no space, so it reaches the scheme check rather
+  // than the forbidden-character check that runs first.
+  test("rejects a non-URI connection string at the scheme check", () => {
+    const r = sb.run(STEP, {
+      SESSION_POOLER_URL: "host=h:user=u:password=pw-secret-FRAGMENT",
+    });
+    failed(r, /must be a postgresql:\/\/ URI/);
+    expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
+  });
+
+  // the space-separated keyword/value form is rejected one check earlier, by
+  // the forbidden-character case; either way it fails closed and leaks nothing
+  test("rejects a space-separated keyword/value connection string", () => {
     const r = sb.run(STEP, {
       SESSION_POOLER_URL:
         "host=h user=u password=pw-secret-FRAGMENT sslmode=prefer",
     });
-    failed(r, /must be a postgresql:\/\/ URI/);
+    failed(r, /not allowed \(whitespace, # or ;\)/);
     expect(r.out).not.toMatch(/FRAGMENT|pw-secret/);
   });
 });
@@ -1543,17 +1599,35 @@ describe("slips steps (behavioural)", () => {
     expect(r.out.trim()).toBe("Slips download step finished");
   });
 
-  // A rejected key is unrecoverable data, so the step must fail, not just log
-  test("AC6/security: keys with .., a leading / or a newline fail the step and are never fetched", () => {
+  const BADKEYS = JSON.stringify([
+    "slips/../../../evil.txt",
+    "slips//abs.txt",
+    "slips/a\nb.jpg",
+  ]);
+  const GOOD = [
+    `slips/${TODAY}/secret-slip-abc123.jpg`,
+    `slips/${TODAY}/sub/secret-slip-def456.pdf`,
+  ];
+
+  // A rejected key must not discard the same night's good slips, and must still
+  // fail the job (in the final step) so the heartbeat stays silent
+  test("AC6/security: a run with bad keys uploads the good slips AND still fails the job", () => {
     seed();
-    const extras = JSON.stringify([
-      "slips/../../../evil.txt",
-      "slips//abs.txt",
-      "slips/a\nb.jpg",
-    ]);
-    const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_EXTRA_KEYS: extras });
-    failed(r, /rejected as unsafe/);
-    expect(r.out).not.toMatch(/evil|abs\.txt|b\.jpg/);
+    const d = sb.run(DL, { SLIPS_HOURS: "48", FAKE_EXTRA_KEYS: BADKEYS });
+    expect(d.code).toBe(0);
+    expect(d.out).not.toMatch(/evil|abs\.txt|b\.jpg/);
+    const u = sb.run(UL, { BACKUP_DATE: TODAY });
+    expect(u.code).toBe(0);
+    expect(sb.list(BK)).toEqual(GOOD);
+    const f = sb.run("Fail on rejected slips");
+    failed(f, /rejected as unsafe/);
+    expect(f.out).toMatch(/2 traversal, 1 newline/);
+    expect(f.out).not.toMatch(/evil|abs\.txt|b\.jpg|secret-slip/);
+  });
+
+  test("AC6/security: rejected keys are never fetched or written outside slips-staging", () => {
+    seed();
+    sb.run(DL, { SLIPS_HOURS: "48", FAKE_EXTRA_KEYS: BADKEYS });
     const log = sb.log().join("\n");
     expect(log).not.toMatch(/evil\.txt|abs\.txt|b\.jpg/);
     expect(existsSync(join(sb.root, "evil.txt"))).toBe(false);
@@ -1561,10 +1635,19 @@ describe("slips steps (behavioural)", () => {
   });
 
   // The guard is deliberately broader than a traversal: a legitimate ".." name
-  // is dropped, and that must fail the run rather than silently lose the slip
-  test("AC6/security: a legitimate key containing .. also fails the step instead of being dropped silently", () => {
+  // is not copied, and that must fail the run rather than silently lose the slip
+  test("AC6/security: a legitimate key containing .. is not copied and fails the final step", () => {
     sb.put(PRIV, "slips/order-1/receipt..final.jpg", "x", 1);
-    failed(sb.run(DL, { SLIPS_HOURS: "48" }), /rejected as unsafe/);
+    expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
+    failed(sb.run("Fail on rejected slips"), /1 traversal, 0 newline/);
+  });
+
+  test("AC6: with no rejected key the final step passes", () => {
+    seed();
+    expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
+    const f = sb.run("Fail on rejected slips");
+    expect(f.code).toBe(0);
+    expect(f.out).toMatch(/No slip keys were rejected/);
   });
 
   // An empty listing makes jq print nothing, so the skip counter must default to 0
@@ -1572,6 +1655,7 @@ describe("slips steps (behavioural)", () => {
     const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_LIST_EMPTY: "1" });
     expect(r.code).toBe(0);
     expect(r.out).not.toMatch(/integer expression|unbound variable/);
+    expect(sb.run("Fail on rejected slips").code).toBe(0);
   });
 
   // The repo is public: logs must not leak daily volumes
@@ -1580,7 +1664,15 @@ describe("slips steps (behavioural)", () => {
     const a = sb.run(DL, { SLIPS_HOURS: "48" });
     const b = sb.run(UL, { BACKUP_DATE: TODAY });
     expect(a.out.trim()).toBe("Slips download step finished");
-    expect(b.out.trim()).toBe("Slips upload step finished");
+    expect(b.out.trim()).toBe("Slips copied: yes");
+  });
+
+  // A working backup and a silently empty one must not read identically
+  test("Upload slips says whether anything was copied (no when the window is empty)", () => {
+    expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
+    expect(sb.run(UL, { BACKUP_DATE: TODAY }).out.trim()).toBe(
+      "Slips copied: no",
+    );
   });
 
   // On the cron path inputs.slips_hours is empty, so the default must come from the expression

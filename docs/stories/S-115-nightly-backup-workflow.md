@@ -79,7 +79,7 @@ Types added or changed in `types/` by this story:
 - [x] 7 implement
 - [x] 8 tests green
 - [x] 9 check gate
-- [x] 10 review rounds (0 findings)
+- [x] 10 review rounds (round 1: 15 findings, all fixed; later rounds in Review notes)
 - [ ] 11 commit + open PR
 - [ ] 12 conflict + CI green
 - [ ] 13 independent review (0 findings) + approve
@@ -148,7 +148,7 @@ Bucket names (`cs-prod-backups`, `cs-prod-private`) are workflow-level constants
 
 ## Evidence
 
-Final gate run after all three independent-review fix rounds, with Supabase running so the pgTAP suites and the types-freshness check really executed.
+Gate run after independent-review round 3, with Supabase running so the pgTAP suites and the types-freshness check really executed. This is the output of the tree that was committed as the round-3 commit on `feature/S-115-nightly-backup-workflow`.
 
 ```
 $ bash scripts/check.sh
@@ -158,7 +158,7 @@ $ bash scripts/check.sh
 ✓ TypeScript passed
 ── Vitest (unit) ──
  Test Files  351 passed | 15 skipped (366)
-      Tests  3832 passed | 60 skipped (3892)
+      Tests  3847 passed | 60 skipped (3907)
 ✓ Vitest (unit) passed
 ── pgTAP RLS suite ──
 # Failed test 105: "AC6e: superuser trigger blocks last-super-admin deletion"
@@ -186,7 +186,7 @@ check-public-pages: OK — checked 33 file(s), no violations.
 ════════════════════════════════
 ```
 
-The one failure, pgTAP RLS test 105 ("AC6e: superuser trigger blocks last-super-admin deletion"), is a pre-existing `dev` baseline failure, not caused by this branch: `git diff --name-only dev -- supabase/ types/` returns no files, so this branch changes no SQL, no migration and no generated type. Under the baseline rule it is recorded, not fixed.
+The one failure, pgTAP RLS test 105 ("AC6e: superuser trigger blocks last-super-admin deletion"), is a pre-existing `dev` baseline failure, not caused by this branch: `git diff --name-only dev -- supabase/ types/` returns no files, so this branch changes no SQL, no migration and no generated type. Under the baseline rule it is recorded, not fixed. Proof that it is not this branch: `supabase/tests/zz-schema-verification.test.sql`, which contains the failing test 105, is byte-identical to the copy on `origin/dev` (`git diff origin/dev -- supabase/tests/zz-schema-verification.test.sql` is empty), and `git diff --name-only origin/dev...HEAD -- supabase/ types/` returns zero files. An identical test file plus an identical schema means the failure cannot come from this branch.
 
 The two ⚠ skips need a production build (`npm run build`) and are skipped on `dev` in the same way.
 
@@ -195,10 +195,10 @@ Targeted run of this story's tests:
 ```
 $ npx vitest run __tests__/backup-workflow.test.ts
  Test Files  1 passed (1)
-      Tests  141 passed (141)
+      Tests  156 passed (156)
 ```
 
-History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the first test-quality round; 122 after independent review round 2 (TLS guard, fail-on-skipped-slip, no-metrics-in-log); 141 after the round-2 test-quality round (full step-order assertion, upload size-mismatch, pg argv and success-path leak checks, trigger restriction, job wiring, PATH isolation).
+History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the first test-quality round; 122 after independent review round 2 (TLS guard, fail-on-skipped-slip, no-metrics-in-log); 141 after the round-2 test-quality round (full step-order assertion, upload size-mismatch, pg argv and success-path leak checks, trigger restriction, job wiring, PATH isolation); 156 after round 3 (TLS guard character rejection, slips rejected-but-not-discarded behaviour, failure-path diagnostics).
 
 ### Still to run before merge (manual, from the Test plan)
 These cover AC2 and AC7 and EC1/EC3/EC4, which no local test can reach. They need the manual prerequisites in `docs/ops/backup-setup.md` to exist first:
