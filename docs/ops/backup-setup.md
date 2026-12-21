@@ -58,8 +58,9 @@ the key on an encrypted volume where you can).
 Write the full `age1...` recipient string in your offline record, next to the
 holders' names. Anyone who can edit environment secrets can swap in their own
 recipient with no git trail, and the workflow's `age1` prefix check cannot catch
-that. The restore drill (section 8 step 6) compares the recipient the dump was
-encrypted to against this record.
+that. The test-decrypt of the first dump (section 8 step 8) compares the private
+key's `# public key:` line against this record. (The restore drill itself is
+S-123.)
 
 Consider encrypting to several recipients (`-r` once per holder, one key per
 holder). That would allow revoking one holder's key going forward. The workflow
@@ -94,7 +95,7 @@ Repo Settings, Environments, New environment named `backup`.
 
 **Gate: do not add any secret (section 6) until both read-only checks below
 pass.** The default for a new environment is no branch restriction (the
-`staging` environment currently has a null policy, open to any branch), so this
+`staging` environment had a null policy, open to any branch, on 2026-12-21), so this
 step is what actually creates the protection. These two checks read the policy
 directly and are true whichever workflow file a dispatch would run.
 
@@ -111,16 +112,17 @@ type "tag", fix the policy first.
 
 NOT VERIFIED: whether `gh workflow run backup.yml --ref <feature-branch>`
 dispatches the feature branch's copy of the workflow or the default branch's
-copy (today `main` carries a stub). Nothing in this run book depends on the
-answer. To find out for yourself, dispatch in the `backup-test` environment (see
-"Testing safely") and run
+copy (on 2026-12-21, read with `gh api`, `main` carried a stub). Nothing in this run
+book depends on the answer. To find out for yourself, dispatch in the
+`backup-test` environment (see "Testing safely") and run
 `gh run view <run-id> --json headSha,workflowName,jobs`: if `headSha` equals the
 branch tip and the job list matches the branch's file, `--ref` uses the branch's
 version. Write down what you saw.
 
 ### Who can change what lands on `main`
 
-Live state when this was written: there is no CODEOWNERS file, `protect-main` has
+Live state on 2026-12-21, read with `gh api` (the repository file listing, the
+`protect-main` ruleset and the environment policies): there is no CODEOWNERS file, `protect-main` has
 `require_code_owner_review: false`, and the repository Admin bypass is always on.
 So today nothing special stops `.github/workflows/backup.yml` being widened by a
 normal approved release merge, and `main` takes large release merges on a single
@@ -151,6 +153,10 @@ This is tracked as an acceptance criterion in S-138.
 | `R2_ACCOUNT_ID` | Cloudflare account id |
 | `R2_BACKUP_ACCESS_KEY_ID` / `R2_BACKUP_SECRET_ACCESS_KEY` | backup key from section 2 |
 | `R2_SLIPS_ACCESS_KEY_ID` / `R2_SLIPS_SECRET_ACCESS_KEY` | slips key from section 2 |
+
+When creating each secret, do not paste a trailing newline (a common copy-paste
+slip). The URL guards reject whitespace, so a trailing newline fails the run
+loudly; that is correct, but easy to avoid.
 
 TLS. libpq defaults to `sslmode=prefer`, which silently falls back to plaintext,
 and this connection carries the entire database: password hashes, MFA secrets,
@@ -198,22 +204,22 @@ The schedule runs only from the default branch (`main`), so the nightly starts a
 the release merge. The first positive production run is a `workflow_dispatch`
 from `main` after that merge.
 
-0a. CODEOWNERS and `protect-main` (section 5, "Who can change what lands on
+1. CODEOWNERS and `protect-main` (section 5, "Who can change what lands on
    `main`") are done, and the `gh api repos/<owner>/<repo>/rules/branches/main`
    output showing `require_code_owner_review: true` is kept with the run record.
    This is a launch gate (S-138 AC7).
-0. Before any production run, run the whole workflow once positively in the
+2. Before any production run, run the whole workflow once positively in the
    `backup-test` environment (see "Testing safely") and read the full log for
    leaked values. Logs of this repo are public, so inspect before production
    produces one. An admin can delete a leaked run log, but only after the fact.
-1. Dispatch the workflow from `main`. It must pass every step.
-2. `cs-prod-backups/daily/` has the `.dump.age` file and its `.json` sidecar.
-3. Healthchecks shows a ping.
-4. Search the run log for the connection string, "password" and any R2 key: no
+3. Dispatch the workflow from `main`. It must pass every step.
+4. `cs-prod-backups/daily/` has the `.dump.age` file and its `.json` sidecar.
+5. Healthchecks shows a ping.
+6. Search the run log for the connection string, "password" and any R2 key: no
    match.
-5. A test slip uploaded to `cs-prod-private/slips/` appears under
+7. A test slip uploaded to `cs-prod-private/slips/` appears under
    `cs-prod-backups/slips/YYYY-MM-DD/` on the next run.
-6. **Test-decrypt the first real dump with the actual private key**, before
+8. **Test-decrypt the first real dump with the actual private key**, before
    relying on backups at all. The `age1` prefix check does not prove the public
    and private keys match; without this step S-123 would be the first time anyone
    finds out. Fetch the `.dump.age` with the backup key (this needs the network, so
@@ -225,15 +231,15 @@ from `main` after that merge.
    ```
 
    Unwrap a passphrase-protected key first (`age -d key.txt.age > key.txt`) on an
-   encrypted volume and delete it afterwards. Also compare the recipient the dump
-   was encrypted to with the recipient string in your offline record (section 3): the private key
-   file's `# public key:` line must equal the recorded `age1...` string and the
-   value currently in `BACKUP_PUBLIC_KEY`.
-7. Look at the encrypted size. Set `MIN_BACKUP_BYTES` in the workflow from it
+   encrypted volume and delete it afterwards. Also check the key itself (the
+   recipient cannot be read out of a `.age` file): the private key file's
+   `# public key:` line must equal the `age1...` string in your offline record
+   (section 3) and the value currently in the `BACKUP_PUBLIC_KEY` secret.
+9. Look at the encrypted size. Set `MIN_BACKUP_BYTES` in the workflow from it
    (see section 9). This is a code change: it needs a pull request that reaches
    `main` (feature branch, `dev`, then a release merge), so the nightly keeps the
    conservative starting value until that merge.
-8. Check Supabase egress for the day (see section 9).
+10. Check Supabase egress for the day (see section 9).
 
 ---
 
@@ -333,18 +339,23 @@ before turning the lock on.
     and `SLIPS_BUCKET` at the throwaway buckets.
   - Dispatch it: `gh workflow run backup-test.yml --ref backup-test-run`, then
     `gh run watch`. If GitHub reports that the workflow cannot be found, it may
-    need to exist on the default branch before it can be dispatched (NOT
-    VERIFIED); in that case merge a dispatch-only copy with no schedule that uses
-    only the `backup-test` environment.
+    need to exist on the default branch before it can be dispatched. NOT VERIFIED,
+    and open: which `--ref` to use in that case, and how the `backup-test`
+    branch policy (only the throwaway branch) would then admit a run that was
+    dispatched from `main`. Settle this with the owner before relying on any
+    fallback; do not widen the policy to make it work.
   - Production secrets are environment secrets and are not visible to
     `backup-test`. Still make sure no repository-level secret with a production
     name exists (section 5).
-- The full positive run happens in `backup-test` first (section 8 step 0), so
+- The full positive run happens in `backup-test` first (section 8 step 2), so
   the log is inspected for leaks before any production log is public.
-- After the release merge to `main`, run the end-to-end refusal test once:
-  `gh workflow run backup.yml --ref <feature-branch>` must be REFUSED at the
-  environment gate, with no step executing. If it is not refused, fix the branch
-  policy before anything else.
+- OPTIONAL, only after the two read-only `gh api` checks in section 5 pass: after
+  the release merge to `main`, an end-to-end refusal test can be run once:
+  `gh workflow run backup.yml --ref <feature-branch>` should be REFUSED at the
+  environment gate, with no step executing. It dispatches against PRODUCTION, so
+  if the policy were wrong it would expose all eight production secrets to that
+  branch. The two `gh api` checks already prove the policy; skip this if in doubt.
+  If it is not refused, fix the branch policy before anything else.
 - The first positive production run happens from `main` (section 8).
 
 ## 11. If the runner, a key, or the age key is compromised

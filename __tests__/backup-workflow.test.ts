@@ -788,7 +788,9 @@ describe('step "Check dump size" (behavioural)', () => {
   // EC2 (first run)
   test("EC2: no previous sidecar (first run) passes when above the floor", () => {
     sb.dumpFile(2000);
-    expect(sb.run(STEP, sizeEnv()).code).toBe(0);
+    const r = sb.run(STEP, sizeEnv());
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/\d{3,}|bytes/);
   });
 
   // EC2 (first run, floor)
@@ -917,6 +919,7 @@ describe('step "Check dump size" (behavioural)', () => {
     const r = sb.run(STEP, sizeEnv({ FAKE_LIST_EMPTY: "1" }));
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/first run/);
+    expect(r.out).not.toMatch(/\d{3,}|bytes/);
   });
 
   // skip_size_check must skip only the ratio check, never the absolute floor
@@ -942,6 +945,7 @@ describe('step "Check dump size" (behavioural)', () => {
     const r = sb.run(STEP, sizeEnv({ SKIP_SIZE_CHECK: "true" }));
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/overrid/i);
+    expect(r.out).not.toMatch(/\d{3,}|bytes/);
   });
 });
 
@@ -1673,6 +1677,39 @@ describe("slips steps (behavioural)", () => {
     expect(sb.run(UL, { BACKUP_DATE: TODAY }).out.trim()).toBe(
       "Slips copied: no",
     );
+  });
+
+  // A leading zero is not valid JSON; the step's own check must reject it
+  // with its own message, before jq's --argjson sees it
+  test("slips_hours with a leading zero (048) is rejected by the step's own message, not jq", () => {
+    seed();
+    const r = sb.run(DL, { SLIPS_HOURS: "048" });
+    failed(r, /slips_hours must be a number/);
+    expect(r.out).not.toMatch(/Invalid numeric literal|jq:/);
+  });
+
+  // Pins the stale-marker defence: a marker left in the work dir by an earlier
+  // run must not fail a clean run
+  test("a stale slips-rejected.txt from an earlier run does not fail a clean run", () => {
+    writeFileSync(join(sb.work, "slips-rejected.txt"), "9 traversal, 9 newline");
+    seed();
+    expect(sb.run(DL, { SLIPS_HOURS: "48" }).code).toBe(0);
+    const f = sb.run("Fail on rejected slips");
+    expect(f.code).toBe(0);
+    expect(f.out).toMatch(/No slip keys were rejected/);
+  });
+
+  // The marker must be written for a newline-only rejection too
+  test("AC6/security: a newline-only bad key writes the marker and fails the final step", () => {
+    seed();
+    const d = sb.run(DL, {
+      SLIPS_HOURS: "48",
+      FAKE_EXTRA_KEYS: JSON.stringify(["slips/a\nb.jpg"]),
+    });
+    expect(d.code).toBe(0);
+    const f = sb.run("Fail on rejected slips");
+    failed(f, /rejected as unsafe/);
+    expect(f.out).toMatch(/0 traversal, 1 newline/);
   });
 
   // On the cron path inputs.slips_hours is empty, so the default must come from the expression

@@ -78,11 +78,11 @@ Types added or changed in `types/` by this story:
 - [x] 6 TDD red
 - [x] 7 implement
 - [x] 8 tests green
-- [x] 9 check gate
+- [x] 9 check gate (check.sh reports 1 failed: the pre-existing `dev` baseline pgTAP test 105, proven in Evidence; not a clean run)
 - [x] 10 review rounds (round 1: 15 findings, all fixed; later rounds in Review notes)
 - [ ] 11 commit + open PR
 - [ ] 12 conflict + CI green
-- [ ] 13 independent review (0 findings) + approve
+- [ ] 13 independent review (rounds 1 to 4 done, no P0/P1 at round 4; approve pending)
 - [ ] 14 merge + close
 
 ## Plan
@@ -100,19 +100,28 @@ Reviewed by story-analyst (SAFE TO PLAN, no OPEN blockers) and architect (round 
 - this story file — progress and evidence
 
 ### Workflow shape
+The workflow has 14 steps in one job. Why each exists:
+
 1. `on: schedule: "0 20 * * *"` (= 01:30 Sri Lanka, not 02:00 — see Corrections) plus `workflow_dispatch` with inputs `skip_size_check` (bool, default false) and `slips_hours` (default 48).
 2. Top-level `permissions: contents: read`; `concurrency: {group: backup, cancel-in-progress: false}`.
 3. One job `backup`: `runs-on: ubuntu-latest`, `environment: backup`, `timeout-minutes: 30`, `defaults.run.shell: bash`, `set -euo pipefail` in every `run:`.
 4. **No `uses:` anywhere** — no checkout, no third-party Actions. AC9 holds vacuously; the Vitest test enforces that any future `uses:` is a 40-char SHA.
-5. Install `age` and `postgresql-client-15` (PGDG apt). awscli v2 is preinstalled on ubuntu-latest — not installed.
-6. `pg_dump -Fc "$SESSION_POOLER_URL" -f db.dump` with `PGCONNECT_TIMEOUT=30`. Secret reaches the step only through step-level `env:`, never interpolated into the script. No `-v`, no `set -x`.
-7. `pg_restore --list db.dump > /dev/null`. **Plain `-Fc` of the whole database, no `--schema` / `--no-owner` / `--no-privileges`** — dump-time filtering would lose the `anon`/`authenticated` grants that RLS depends on and drop the auth schema. Ownership is stripped at restore time instead (noted for S-123).
-8. `age -r "$BACKUP_PUBLIC_KEY" -o db.dump.age db.dump`; assert non-empty; `rm -f db.dump`.
-9. Size check: read the newest `daily/*.json` sidecar (excluding today's own key) from `cs-prod-backups`; require new ciphertext bytes >= 50% of the previous run's **and** >= an absolute floor. No sidecar = first run, floor only. A list/read error fails the job. `skip_size_check` overrides and logs that it was overridden.
-10. Upload `daily/YYYY-MM-DD.dump.age` (UTC date), verify with `head-object`, then write the sidecar `{age_bytes, sha256}` **after** the upload is verified, so a failed run never becomes the baseline. `weekly/` (UTC day-of-week 7) and `monthly/` (UTC day 01) are **server-side copies** of the verified daily object plus its sidecar, not re-uploads.
-11. Slips: objects under `slips/` of `cs-prod-private` modified within `slips_hours` are downloaded with the **slips read key** in one step, then uploaded to `cs-prod-backups/slips/YYYY-MM-DD/` with the **backup write key** in a separate step. A cross-bucket server-side copy is impossible with two different keys. No `--delete`. Zero new objects exits 0. Object keys are never logged — counts only.
-12. Heartbeat is the last step, `curl -fsS -m 20 --retry 3 "$HEALTHCHECKS_URL"`, with no `if:`, so it runs only when everything before it succeeded.
-13. R2 env: `AWS_DEFAULT_REGION=auto`, `AWS_ENDPOINT_URL=https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com`, `AWS_PAGER=""`, `AWS_EC2_METADATA_DISABLED=true`, and `AWS_REQUEST_CHECKSUM_CALCULATION`/`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` (awscli v2 default checksums are rejected by R2).
+5. The 14 steps, in order:
+   1. **Install age and PostgreSQL client** — `age` and `postgresql-client-15` from PGDG apt. awscli v2 is preinstalled on ubuntu-latest, so it is not installed.
+   2. **Assert PostgreSQL client 15** — installing `postgresql-client-15` does not make `pg_dump` version 15 (Ubuntu's `pg_wrapper` picks the newest client). Every tool is called by full path under `PG_BIN=/usr/lib/postgresql/15/bin` and this step fails if that binary is not 15, because a newer client's archive cannot be read by a PG15 `pg_restore`.
+   3. **Compute dates and routing** — UTC date, weekly (day-of-week 7) and monthly (day 01) flags, written once to `GITHUB_OUTPUT` so tests can override them.
+   4. **Check connection string TLS** — an `sslmode` inside the URI overrides `PGSSLMODE` in libpq, so a secret ending in `?sslmode=prefer` would send the database in plaintext. Fails unless sslmode is absent, `require`, `verify-ca` or `verify-full`; also rejects whitespace, `#` and `;` in the URL. Nothing from the URL is echoed.
+   5. **Check server version** — `SHOW server_version_num` against the real production server (`supabase/config.toml` describes only the local stack); fails with an actionable message if the major is not 15. stderr goes to a file that is never printed.
+   6. **Dump database** — `pg_dump -Fc "$SESSION_POOLER_URL" -f db.dump` with `PGCONNECT_TIMEOUT=30`. The secret reaches the step only through step-level `env:`. No `-v`, no `set -x`. Plain `-Fc` of the whole database, no `--schema` / `--no-owner` / `--no-privileges` (dump-time filtering would lose the `anon`/`authenticated` grants RLS depends on and drop the auth schema; ownership is stripped at restore time, noted for S-123).
+   7. **Validate dump** — `pg_restore --list db.dump > /dev/null`. Proves the archive is readable, not that it restores (S-123).
+   8. **Encrypt dump** — `age -r "$BACKUP_PUBLIC_KEY" -o db.dump.age db.dump`; the key must start with `age1`; assert non-empty; `rm -f db.dump`.
+   9. **Check dump size** — read the newest `daily/*.json` sidecar (excluding today's own key); require new ciphertext bytes >= 50% of the previous run's **and** >= an absolute floor. No sidecar = first run, floor only. A list/read error fails the job. `skip_size_check` skips the ratio only, never the floor, and logs that it did. Success output carries no byte counts (public repo).
+   10. **Upload and verify** — upload `daily/YYYY-MM-DD.dump.age`, verify with `head-object`, then write the sidecar `{age_bytes, sha256}` **after** the upload is verified, so a failed run never becomes the baseline. `weekly/` and `monthly/` are **server-side copies** of the verified daily object plus its sidecar, not re-uploads.
+   11. **Download new slips** — objects under `slips/` of `cs-prod-private` modified within `slips_hours` are downloaded with the **slips read key** (a cross-bucket server-side copy is impossible with two keys). `slips_hours` must match `^(0|[1-9][0-9]*)(\.[0-9]+)?$`. Keys containing `..`, starting `slips//`, or containing a newline are NOT downloaded and do not fail this step: it writes `slips-rejected.txt` with counts only (never keys), so the same night's good slips are not discarded. aws stderr is dropped (`2>/dev/null`) because aws prints the object key on failure. A stale marker from an earlier run is deleted first.
+   12. **Upload slips** — uploads the staged files to `cs-prod-backups/slips/YYYY-MM-DD/` with the **backup write key**. No `--delete`. Zero new objects exits 0 and logs only `Slips copied: yes|no`.
+   13. **Fail on rejected slips** — after the safe slips are uploaded and before the heartbeat: fails the run if the marker exists, so a skipped slip (unrecoverable once the window moves on) silences the heartbeat.
+   14. **Heartbeat** — last step, `curl -fsS -m 20 --retry 3 "$HEALTHCHECKS_URL"`, no `if:`, so it runs only when everything before it succeeded.
+6. R2 env: `AWS_DEFAULT_REGION=auto`, `AWS_ENDPOINT_URL=https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com`, `AWS_PAGER=""`, `AWS_EC2_METADATA_DISABLED=true`, and `AWS_REQUEST_CHECKSUM_CALCULATION`/`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` (awscli v2 default checksums are rejected by R2).
 
 ### Secrets (all environment secrets of the protected `backup` environment)
 `SESSION_POOLER_URL`, `BACKUP_PUBLIC_KEY`, `HEALTHCHECKS_URL`, `R2_ACCOUNT_ID`, `R2_BACKUP_ACCESS_KEY_ID`, `R2_BACKUP_SECRET_ACCESS_KEY`, `R2_SLIPS_ACCESS_KEY_ID`, `R2_SLIPS_SECRET_ACCESS_KEY`.
@@ -148,7 +157,7 @@ Bucket names (`cs-prod-backups`, `cs-prod-private`) are workflow-level constants
 
 ## Evidence
 
-Gate run after independent-review round 3, with Supabase running so the pgTAP suites and the types-freshness check really executed. This is the output of the tree that was committed as the round-3 commit on `feature/S-115-nightly-backup-workflow`.
+Gate run after the independent-review round-4 polish, with Supabase running so the pgTAP suites and the types-freshness check really executed. This is the output of the final commit on `feature/S-115-nightly-backup-workflow`.
 
 ```
 $ bash scripts/check.sh
@@ -158,7 +167,7 @@ $ bash scripts/check.sh
 ✓ TypeScript passed
 ── Vitest (unit) ──
  Test Files  351 passed | 15 skipped (366)
-      Tests  3847 passed | 60 skipped (3907)
+      Tests  3850 passed | 60 skipped (3910)
 ✓ Vitest (unit) passed
 ── pgTAP RLS suite ──
 # Failed test 105: "AC6e: superuser trigger blocks last-super-admin deletion"
@@ -198,6 +207,8 @@ $ npx vitest run __tests__/backup-workflow.test.ts
       Tests  156 passed (156)
 ```
 
+(159 after the final polish round; see Review notes.)
+
 History: red phase was 42 failed | 6 passed (48) against the TODO stub; 48 passed after the first green phase; 71 after review round 1; 73 after the independent review panel fixes; 103 after the first test-quality round; 122 after independent review round 2 (TLS guard, fail-on-skipped-slip, no-metrics-in-log); 141 after the round-2 test-quality round (full step-order assertion, upload size-mismatch, pg argv and success-path leak checks, trigger restriction, job wiring, PATH isolation); 156 after round 3 (TLS guard character rejection, slips rejected-but-not-discarded behaviour, failure-path diagnostics).
 
 ### Still to run before merge (manual, from the Test plan)
@@ -232,13 +243,24 @@ The developer ran a mutation check on the slips fix: removing `2>/dev/null` made
 
 Each round-1 finding was verified fixed. No new blocking findings. Test count went from 48 to 71.
 
-### P2 deferred (explicitly, with a follow-up story)
+### P2 deferred at round 2 (with a follow-up story)
 
 Three findings were triaged real but not fixed here. They are **S-138** (`docs/stories/S-138-backup-workflow-hardening.md`), created with this PR:
 
 - aws exit code is not logged on a slip copy failure — diagnosability only; the job still fails correctly and no heartbeat is sent
 - the PGDG signing key is not fingerprint-pinned — the security reviewer explicitly ruled this hardening, not a merge blocker
 - the slips window is time-based, not a watermark, so an outage longer than 48 h needs a manual backfill — now a documented limitation in the run book
+
+### Step 13 — independent review (four lenses, rounds 1 to 4)
+
+Four lenses per round: correctness, security, quality, test adequacy. S-138 now holds nine ACs (AC1 to AC9) and five edge cases, so the "three findings deferred" above is the round-2 count only; later rounds added the rest (code-owner review gate, read-only dump role, safe failure diagnosability, slips on earlier-step failure, PGDG install scoping, `verify-full`).
+
+- **Round 1** (commit 8d816ad): findings on TLS, the traversal guard and test wiring, all fixed. Tests 122 baseline at the start of round 2.
+- **Round 2** (06521e1): `PGSSLMODE` was not a guard because an `sslmode` in the URI overrides it, so a "Check connection string TLS" step was added; a rejected slip key now fails the run; business metrics removed from the public log; 24 surviving mutants closed. Tests 103 to 141.
+- **Round 3** (e294881): two round-2 fixes had over-rotated and were corrected, found independently by the correctness and security lenses. (a) Failing the slips step on a rejected key discarded the same night's good slips; it now writes a marker, uploads the safe files and fails in the separate "Fail on rejected slips" step before the heartbeat. (b) Removing all numeric logging went too far; counts are back on failure paths, the success path still prints none. The TLS guard also had two bypasses (`#` in the URL, multiline secret), now rejected. Tests 141 to 156.
+- **Round 4:** no P0 and no P1 from any of the four lenses. Security: zero findings at every level. Quality score 84, then 83, then 89 across the rounds. The test lens caught 56 of 61 mutations. Remaining small items were fixed in the final polish: `slips_hours` regex tightened so `048` is rejected by the step's own message, comment wording for the slips patterns, three surviving mutants pinned by new tests (stale marker, newline-only marker, no-digits on the first-run and override branches), the run book wording fixes, and this section. Tests 156 to 159.
+
+Over-rejection of a harmless key such as `receipt..final.jpg` is deliberate (it fails loudly; under-rejecting would let a traversal through). Tracked for narrowing as S-138 AC10.
 
 ### Deliberated and rejected
 

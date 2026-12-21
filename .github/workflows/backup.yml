@@ -318,8 +318,12 @@ jobs:
         # are kept out of the log by dropping aws stderr (2>/dev/null) on every
         # copy, because aws prints the key when a copy fails, even with
         # --only-show-errors. No key or count of copied objects is logged.
-        # Keys that could escape slips-staging/ (".." , a leading "/", a
-        # newline) are NOT downloaded. They do not fail this step: instead a
+        # Keys that could escape slips-staging/ (".." anywhere, an empty first
+        # path segment "slips//...", a newline) are NOT downloaded. The "*..*"
+        # pattern deliberately rejects any key containing ".." anywhere,
+        # including a harmless name like receipt..final.jpg, because
+        # over-rejecting fails loudly while under-rejecting would let a
+        # traversal through. They do not fail this step: instead a
         # marker file slips-rejected.txt records how many and why (never the
         # keys), "Upload slips" still uploads the safe files, and the step
         # "Fail on rejected slips" then fails the run before the heartbeat.
@@ -332,7 +336,7 @@ jobs:
           AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
           set -euo pipefail
-          if ! [[ "$SLIPS_HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+          if ! [[ "$SLIPS_HOURS" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]]; then
             echo "slips_hours must be a number" >&2
             exit 1
           fi
