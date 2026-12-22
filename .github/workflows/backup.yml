@@ -342,13 +342,24 @@ jobs:
           fi
           rm -f slips-rejected.txt
           mkdir -p slips-staging
-          listing="$(aws s3api list-objects-v2 --bucket "$SLIPS_BUCKET" --prefix slips/)"
+          combined='[]'
+          token=""
+          while true; do
+            if [ -z "$token" ]; then
+              page="$(aws s3api list-objects-v2 --bucket "$SLIPS_BUCKET" --prefix slips/)"
+            else
+              page="$(aws s3api list-objects-v2 --bucket "$SLIPS_BUCKET" --prefix slips/ --continuation-token "$token")"
+            fi
+            combined="$(printf '%s\n%s' "$combined" "$(printf '%s' "$page" | jq -c '.Contents // []' )" | jq -s '.[0] + .[1]')"
+            if [ "$(printf '%s' "$page" | jq -r '.IsTruncated')" != "true" ]; then break; fi
+            token="$(printf '%s' "$page" | jq -r '.NextContinuationToken')"
+          done
           keys_file="$(mktemp)"
           defs='def recent: (.LastModified | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) >= (now - ($h * 3600));'
-          printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
-            (.Contents // [])[] | select(recent) | select(.Key | contains("\n") | not) | .Key' > "$keys_file"
-          newline="$(printf '%s' "$listing" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
-            [(.Contents // [])[] | select(recent) | select(.Key | contains("\n"))] | length')"
+          printf '%s' "$combined" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
+            .[] | select(recent) | select(.Key | contains("\n") | not) | .Key' > "$keys_file"
+          newline="$(printf '%s' "$combined" | jq -r --argjson h "$SLIPS_HOURS" "$defs"'
+            [.[] | select(recent) | select(.Key | contains("\n"))] | length')"
           newline="${newline:-0}"
           traversal=0
           while IFS= read -r key; do
@@ -411,4 +422,9 @@ jobs:
           HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL }}
         run: |
           set -euo pipefail
+          case "$HEALTHCHECKS_URL" in
+            *[[:space:]]*)
+              echo "HEALTHCHECKS_URL contains whitespace; check for a trailing newline in the secret" >&2
+              exit 1 ;;
+          esac
           curl -fsS -m 20 --retry 3 "$HEALTHCHECKS_URL"

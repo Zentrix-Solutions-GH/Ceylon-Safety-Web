@@ -482,7 +482,7 @@ const root = process.env.FAKE_BUCKET_ROOT;
 const fail = (process.env.FAKE_AWS_FAIL || '').split(',').filter(Boolean);
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_AWS_LOG, args.join(' ') + '\n');
-const VALUE = new Set(['--content-type','--metadata','--endpoint-url','--region','--profile','--exclude','--include','--cache-control','--bucket','--key','--prefix','--query','--output','--max-items']);
+const VALUE = new Set(['--content-type','--metadata','--endpoint-url','--region','--profile','--exclude','--include','--cache-control','--bucket','--key','--prefix','--query','--output','--max-items','--continuation-token']);
 const pos = []; const opt = {}; let quiet = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -527,6 +527,16 @@ if (svc === 's3api' && cmd === 'list-objects-v2') {
   if (!keys.length && !extras.length) { console.log('{}'); process.exit(0); }
   const Contents = keys.map((Key) => { const st = fs.statSync(path.join(bdir, Key)); return { Key, Size: st.size, LastModified: lm(st.mtimeMs) }; });
   for (const Key of extras) Contents.push({ Key, Size: 1, LastModified: lm(Date.now()) });
+  if (process.env.FAKE_PAGINATED_SLIPS) {
+    const token = opt['--continuation-token'];
+    const page = token ? parseInt(token.replace('page', ''), 10) : 0;
+    const pageSize = 2;
+    const slice = Contents.slice(page * pageSize, (page + 1) * pageSize);
+    const hasMore = (page + 1) * pageSize < Contents.length;
+    const resp = { Contents: slice, IsTruncated: hasMore };
+    if (hasMore) resp.NextContinuationToken = 'page' + (page + 1);
+    console.log(JSON.stringify(resp)); process.exit(0);
+  }
   console.log(JSON.stringify({ Contents })); process.exit(0);
 }
 if (svc === 's3api' && cmd === 'head-object') {
@@ -1418,6 +1428,14 @@ describe("step Heartbeat (behavioural)", () => {
       /curl: \(22\)/,
     );
   });
+
+  // P2 fix: trailing newline in HEALTHCHECKS_URL secret is caught early
+  test("HEALTHCHECKS_URL with trailing newline is rejected before curl", () => {
+    failed(
+      sb.run("Heartbeat", { HEALTHCHECKS_URL: URL_ + "\n" }),
+      /HEALTHCHECKS_URL contains whitespace/,
+    );
+  });
 });
 
 describe("step Encrypt dump (behavioural)", () => {
@@ -1725,5 +1743,20 @@ describe("slips steps (behavioural)", () => {
       sb.run(DL, { SLIPS_HOURS: "48", FAKE_AWS_FAIL: "list" }),
       /ListObjectsV2/,
     );
+  });
+
+  // P2 fix: pagination — >1000 objects
+  test("paginated listing: all slips across two pages are staged", () => {
+    // 5 slip files; stub returns 2 per page so the loop fires 3 times
+    const PRIV_ = "cs-prod-private";
+    for (let i = 1; i <= 5; i++) {
+      sb.put(PRIV_, `slips/order-${i}.pdf`, `slip-${i}`, 1);
+    }
+    const r = sb.run(DL, { SLIPS_HOURS: "48", FAKE_PAGINATED_SLIPS: "1" });
+    expect(r.code).toBe(0);
+    for (let i = 1; i <= 5; i++) {
+      expect(existsSync(join(sb.work, `slips-staging/order-${i}.pdf`)),
+        `order-${i}.pdf staged`).toBe(true);
+    }
   });
 });
