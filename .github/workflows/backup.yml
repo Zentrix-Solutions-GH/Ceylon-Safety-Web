@@ -416,6 +416,56 @@ jobs:
           fi
           echo "No slip keys were rejected"
 
+      - name: Prune old backups
+        # Retention: 15 daily, 9 weekly and 13-14 monthly copies (15, 63 and
+        # 400 days). Age comes from the DATE IN THE KEY, not LastModified: weekly
+        # and monthly objects are server-side copies, and a same-day re-run
+        # rewrites the time. The .json sidecars go with their dump, or the
+        # size check's baseline rots. The allowlist ends in \z because jq's $
+        # also matches before a trailing newline, which would let one key be
+        # matched and a different one deleted. The newest dump dated on or
+        # before today is never deleted, so a long gap or a wrong date cannot
+        # empty a tier. slips/ is deliberately not listed or touched (S-139).
+        # Only counts are logged, never a key name: these logs are public.
+        env:
+          BACKUP_DATE: ${{ steps.dates.outputs.date }}
+          DAILY_DAYS: "15"
+          WEEKLY_DAYS: "63"
+          MONTHLY_DAYS: "400"
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if ! [[ "$BACKUP_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "Bad BACKUP_DATE format" >&2
+            exit 1
+          fi
+          prune_tier() {
+            local tier="$1" days="$2" listing cutoff allowed listed skipped doomed key deleted=0
+            listing="$(aws s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix "$tier/")"
+            cutoff="$(jq -rn --arg d "$BACKUP_DATE" --argjson n "$days" \
+              '($d + "T00:00:00Z" | fromdateiso8601) - $n * 86400 | strftime("%Y-%m-%d")')"
+            # An empty listing may be no output at all, so jq -s wraps it.
+            allowed="$(printf '%s' "$listing" | jq -cs --arg re "^$tier/[0-9]{4}-[0-9]{2}-[0-9]{2}\\.(dump\\.age|json)\\z" \
+              '[.[] | (.Contents // [])[].Key] | {all: length, keys: map(select(test($re)))}')"
+            listed="$(printf '%s' "$allowed" | jq -r '.all')"
+            skipped="$(printf '%s' "$allowed" | jq -r '.all - (.keys | length)')"
+            doomed="$(printf '%s' "$allowed" | jq -r --arg cutoff "$cutoff" --arg today "$BACKUP_DATE" '
+              def day: split("/")[1][0:10];
+              ([.keys[] | select(endswith(".dump.age")) | day | select(. <= $today)] | max) as $newest
+              | .keys[] | select(day <= $cutoff and day != $newest)')"
+            while IFS= read -r key; do
+              if [ -z "$key" ]; then continue; fi
+              aws s3api delete-object --bucket "$BACKUP_BUCKET" --key "$key"
+              deleted=$((deleted + 1))
+            done <<< "$doomed"
+            echo "Pruned $tier/: listed $listed, deleted $deleted, skipped $skipped unrecognised"
+          }
+          prune_tier daily "$DAILY_DAYS"
+          prune_tier weekly "$WEEKLY_DAYS"
+          prune_tier monthly "$MONTHLY_DAYS"
+
       - name: Heartbeat
         # Last step, no `if:`, so it runs only when every earlier step passed.
         env:

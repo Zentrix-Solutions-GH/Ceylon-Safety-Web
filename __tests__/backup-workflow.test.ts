@@ -31,6 +31,15 @@
  *   "Upload slips"                       BACKUP_BUCKET, BACKUP_DATE; reads ./slips-staging/
  *   "Fail on rejected slips"             reads ./slips-rejected.txt (written by Download new
  *                                        slips, counts only); runs before Heartbeat
+ *   "Prune old backups"  (S-116)         BACKUP_BUCKET, BACKUP_DATE, DAILY_DAYS="15",
+ *                                        WEEKLY_DAYS="63", MONTHLY_DAYS="400" (quoted
+ *                                        strings), backup key pair; lists daily/, weekly/,
+ *                                        monthly/ only; deletes per key when
+ *                                        key date <= BACKUP_DATE - N days, never the newest
+ *                                        .dump.age date <= BACKUP_DATE; logs per tier the
+ *                                        counts listed, deleted and skipped on one line,
+ *                                        never key names; after "Fail on rejected slips",
+ *                                        before "Heartbeat"
  *   "Heartbeat"                          HEALTHCHECKS_URL; last step, no if:
  *
  * aws CLI surface the stub supports (the workflow must stay inside it):
@@ -39,10 +48,11 @@
  *                              --output; no matches prints "{}" or, with
  *                              FAKE_LIST_EMPTY, nothing at all)
  *   aws s3api head-object --bucket B --key K
+ *   aws s3api delete-object --bucket B --key K   (missing key succeeds, as in S3)
  *
  * FAKE_* switches (all passed through the env argument of sb.run):
  *   FAKE_AWS_FAIL       comma list: list, read, upload (the daily object PUT only),
- *                       head (head-object only),
+ *                       head (head-object only), delete (delete-object only),
  *                       slipread, slipwrite (slip copies, with the real
  *                       "download failed: s3://..." text), cpfail:<substring> (any cp
  *                       whose destination contains the substring)
@@ -202,6 +212,7 @@ describe("backup.yml structure", () => {
       "Download new slips",
       "Upload slips",
       "Fail on rejected slips",
+      "Prune old backups",
       "Heartbeat",
     ]);
   });
@@ -426,6 +437,13 @@ describe("backup.yml structure", () => {
       AWS_ENDPOINT_URL: ENDPOINT,
     },
     "Upload slips": { BACKUP_DATE: DATES, ...BACKUP_KEY },
+    "Prune old backups": {
+      BACKUP_DATE: DATES,
+      DAILY_DAYS: "15",
+      WEEKLY_DAYS: "63",
+      MONTHLY_DAYS: "400",
+      ...BACKUP_KEY,
+    },
     "Check connection string TLS": {
       SESSION_POOLER_URL: "${{ secrets.SESSION_POOLER_URL }}",
     },
@@ -460,6 +478,52 @@ describe("backup.yml structure", () => {
   // AC6
   test("AC6: no --delete flag anywhere (slips are never mirrored/deleted)", () => {
     expect(stripComments(raw)).not.toMatch(/--delete\b/);
+  });
+
+  // S-116: a prune failure must not hide the rejected-slips warning, and must silence the heartbeat
+  test("S-116: \"Prune old backups\" sits between \"Fail on rejected slips\" and \"Heartbeat\" with no if: or continue-on-error", () => {
+    const i = steps.findIndex((x) => x.name === "Prune old backups");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(steps[i - 1]?.name).toBe("Fail on rejected slips");
+    expect(steps[i + 1]?.name).toBe("Heartbeat");
+    expect(steps[i]).not.toHaveProperty("if");
+    expect(steps[i]).not.toHaveProperty("continue-on-error");
+  });
+
+  // The windows are constants, so this replaces a runtime integer check
+  test("S-116: retention windows are the literals 15, 63 and 400 days", () => {
+    const env = stepByName("Prune old backups").env ?? {};
+    expect(env.DAILY_DAYS).toBe("15");
+    expect(env.WEEKLY_DAYS).toBe("63");
+    expect(env.MONTHLY_DAYS).toBe("400");
+  });
+
+  test("S-116: the prune step env holds only the date, the windows and the backup key", () => {
+    expect(
+      Object.keys(stepByName("Prune old backups").env ?? {}).sort(),
+    ).toEqual([
+      "AWS_ACCESS_KEY_ID",
+      "AWS_ENDPOINT_URL",
+      "AWS_SECRET_ACCESS_KEY",
+      "BACKUP_DATE",
+      "DAILY_DAYS",
+      "MONTHLY_DAYS",
+      "WEEKLY_DAYS",
+    ]);
+  });
+
+  // jq's `$` also matches before a trailing newline; `\z` does not
+  test("S-116: the key allowlist regex ends with \\z, not $", () => {
+    const body = stripComments(stepByName("Prune old backups").run as string);
+    expect(body).toContain("\\z");
+    expect(body).not.toMatch(/(json|age)\)*\$["']/);
+  });
+
+  // A jq error inside a process substitution or a pipe into while can leave the step green
+  test("S-116: jq output is not fed to the loop by process substitution or a pipe", () => {
+    const body = stripComments(stepByName("Prune old backups").run as string);
+    expect(body).not.toMatch(/done\s*<\s*<\(/);
+    expect(body).not.toMatch(/\|\s*(IFS=\S*\s+)?while\b/);
   });
 
   // AC6
@@ -545,6 +609,11 @@ if (svc === 's3api' && cmd === 'head-object') {
   const f = path.join(root, opt['--bucket'], opt['--key']);
   if (!fs.existsSync(f)) die('An error occurred (404) when calling the HeadObject operation: Not Found', 254);
   console.log(JSON.stringify({ ContentLength: fs.statSync(f).size })); process.exit(0);
+}
+if (svc === 's3api' && cmd === 'delete-object') {
+  if (fail.includes('delete')) die('An error occurred (AccessDenied) when calling the DeleteObject operation', 254);
+  fs.rmSync(path.join(root, opt['--bucket'], opt['--key']), { force: true });
+  process.exit(0);
 }
 die('stub aws: unsupported command: ' + args.join(' '), 2);
 `;
@@ -1758,5 +1827,376 @@ describe("slips steps (behavioural)", () => {
       expect(existsSync(join(sb.work, `slips-staging/order-${i}.pdf`)),
         `order-${i}.pdf staged`).toBe(true);
     }
+  });
+});
+
+describe('step "Prune old backups" (S-116, behavioural)', () => {
+  const STEP = "Prune old backups";
+
+  const prune = (date = TODAY, extra: Record<string, string> = {}) =>
+    sb.run(STEP, {
+      BACKUP_DATE: date,
+      DAILY_DAYS: "15",
+      WEEKLY_DAYS: "63",
+      MONTHLY_DAYS: "400",
+      ...extra,
+    });
+
+  // A dump and its sidecar
+  const pair = (tier: string, date: string) => [
+    `${tier}/${date}.dump.age`,
+    `${tier}/${date}.json`,
+  ];
+  const seedKeys = (...keys: string[]) => {
+    for (const k of keys) sb.put(BK, k, "x");
+  };
+  const seedPairs = (tier: string, ...dates: string[]) => {
+    for (const d of dates) seedKeys(...pair(tier, d));
+  };
+  const calls = (cmd: string) =>
+    sb.log().filter((l) => l.startsWith(`s3api ${cmd} `));
+  const deletedKeys = () =>
+    calls("delete-object")
+      .map((l) => /--key (.*?)(?= --|$)/.exec(l)?.[1] ?? "")
+      .sort();
+  const listedPrefixes = () =>
+    calls("list-objects-v2").map(
+      (l) => /--prefix (\S+)/.exec(l)?.[1] ?? "(no prefix)",
+    );
+  const succeeded = (r: { code: number | null; out: string }) =>
+    expect(r.code, r.out).toBe(0);
+  const crashed = (r: { code: number | null; out: string }) => {
+    expect(r.code).not.toBe(0);
+    expect(r.code).not.toBe(127);
+    expect(r.out).not.toMatch(/unsupported command|command not found/);
+  };
+
+  // AC1, AC2: delete when key date <= BACKUP_DATE - N days (N dates are kept)
+  test.each([
+    ["AC1", "daily", 15, 15, "2026-12-08", "2026-12-07", "2026-12-06"],
+    ["AC2", "weekly", 9, 63, "2026-10-21", "2026-10-20", "2026-10-19"],
+    ["AC2", "monthly", 13, 400, "2025-11-18", "2025-11-17", "2025-11-16"],
+  ])(
+    "%s: %s/ keeps %i copies: an object exactly %i days old is deleted, a newer one is kept",
+    (_ac, tier, _copies, _days, kept, atCutoff, older) => {
+      seedPairs(tier, TODAY, kept, atCutoff, older);
+      succeeded(prune());
+      expect(sb.list(BK)).toEqual(
+        [...pair(tier, kept), ...pair(tier, TODAY)].sort(),
+      );
+      expect(deletedKeys()).toEqual(
+        [...pair(tier, older), ...pair(tier, atCutoff)].sort(),
+      );
+    },
+  );
+
+  // AC1: the sidecar goes with its dump
+  test("AC1: the .json sidecar is deleted together with its .dump.age", () => {
+    seedPairs("daily", TODAY, "2026-11-01");
+    succeeded(prune());
+    expect(sb.has(BK, "daily/2026-11-01.dump.age")).toBe(false);
+    expect(sb.has(BK, "daily/2026-11-01.json")).toBe(false);
+    expect(sb.list(BK)).toEqual(pair("daily", TODAY).sort());
+  });
+
+  test("allowlist: unrecognised keys, a junk date and newline keys are left alone and the step succeeds", () => {
+    const others = [
+      "daily/README.txt",
+      "daily/2026-13-45.json",
+      "daily/notes/2026-01-01.dump.age",
+      "daily/2000-01-03.dump.age.bak",
+      "daily/2000-01-01.json\n",
+      "daily/junk\ndaily/2000-01-02.dump.age",
+    ];
+    seedKeys(...others);
+    seedPairs("daily", TODAY, "2026-11-01");
+    succeeded(prune());
+    for (const k of others) expect(sb.has(BK, k), JSON.stringify(k)).toBe(true);
+    expect(deletedKeys()).toEqual(pair("daily", "2026-11-01").sort());
+  });
+
+  // Repo logs are public and a stray object name could carry personal data
+  test("security: skipped keys are reported as a count, never by name", () => {
+    seedKeys(
+      "daily/PRIVATE-a.txt",
+      "daily/PRIVATE-b.txt",
+      "daily/PRIVATE-c.txt",
+      "daily/PRIVATE-d.txt",
+      "daily/notes/PRIVATE-e.dump.age",
+      "daily/2000-01-01-PRIVATE-f.json",
+      "daily/PRIVATE-g\nPRIVATE-h",
+    );
+    seedPairs("daily", TODAY);
+    const r = prune();
+    succeeded(r);
+    expect(r.out).not.toMatch(/PRIVATE/);
+    expect(r.out).toMatch(/^(?=.*skip)(?=.*\b7\b).*$/im);
+  });
+
+  // slips/ belongs to S-139
+  test("security: slips/ objects survive, including a decoy that contains daily/", () => {
+    const slips = [
+      "slips/2026-01-01/a.jpg",
+      "slips/2000-01-01/daily/2000-01-01.dump.age",
+    ];
+    seedKeys(...slips);
+    seedPairs("daily", TODAY, "2026-11-01");
+    succeeded(prune());
+    for (const k of slips) expect(sb.has(BK, k), k).toBe(true);
+    expect(deletedKeys()).toEqual(pair("daily", "2026-11-01").sort());
+  });
+
+  test("security: slips/ keys that appear in a tier listing are never passed to delete-object", () => {
+    seedPairs("daily", TODAY, "2026-11-01");
+    succeeded(
+      prune(TODAY, {
+        FAKE_EXTRA_KEYS: JSON.stringify([
+          "slips/2000-01-01/a.jpg",
+          "slips/2000-01-01.dump.age",
+          "slips/2000-01-01/daily/2000-01-01.dump.age",
+        ]),
+      }),
+    );
+    expect(deletedKeys()).toEqual(pair("daily", "2026-11-01").sort());
+  });
+
+  test("security: exactly the daily/, weekly/ and monthly/ prefixes are listed, never slips/", () => {
+    seedKeys("slips/2000-01-01/a.jpg");
+    succeeded(prune());
+    expect(listedPrefixes().sort()).toEqual(["daily/", "monthly/", "weekly/"]);
+    for (const l of calls("list-objects-v2"))
+      expect(l).toContain(`--bucket ${BK}`);
+  });
+
+  test.each(["daily", "weekly", "monthly"])(
+    "guard: the newest dump in %s/ is never deleted, even when every object is past the window",
+    (tier) => {
+      seedPairs(tier, "2024-01-01", "2024-02-01");
+      succeeded(prune());
+      expect(sb.list(BK)).toEqual(pair(tier, "2024-02-01").sort());
+    },
+  );
+
+  test("guard: an orphan .json sidecar does not become the protected date", () => {
+    seedPairs("daily", "2026-01-01", "2026-02-01");
+    seedKeys("daily/2026-12-20.json");
+    succeeded(prune());
+    expect(sb.list(BK)).toEqual(
+      [...pair("daily", "2026-02-01"), "daily/2026-12-20.json"].sort(),
+    );
+  });
+
+  test("guard: a future-dated dump does not absorb the protection", () => {
+    seedPairs("daily", "2026-01-01", "2026-02-01");
+    seedKeys("daily/2099-01-01.dump.age");
+    succeeded(prune());
+    expect(sb.list(BK)).toEqual(
+      [...pair("daily", "2026-02-01"), "daily/2099-01-01.dump.age"].sort(),
+    );
+  });
+
+  test("EC1: a list error fails the step and deletes nothing", () => {
+    seedPairs("daily", TODAY, "2026-11-01");
+    crashed(prune(TODAY, { FAKE_AWS_FAIL: "list" }));
+    expect(calls("list-objects-v2").length).toBeGreaterThan(0);
+    expect(calls("delete-object")).toEqual([]);
+  });
+
+  test("EC1: a delete error fails the step", () => {
+    seedPairs("daily", TODAY, "2026-11-01");
+    crashed(prune(TODAY, { FAKE_AWS_FAIL: "delete" }));
+    expect(calls("delete-object").length).toBeGreaterThan(0);
+  });
+
+  test.each(["", "2026-13-01", "notadate"])(
+    "fail closed: BACKUP_DATE %j fails the step and deletes nothing",
+    (date) => {
+      seedPairs("daily", "2020-01-01", "2020-02-01");
+      crashed(prune(date));
+      expect(calls("delete-object")).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["{}", {}],
+    ["no output at all", { FAKE_LIST_EMPTY: "1" }],
+  ] as [string, Record<string, string>][])(
+    "an empty listing (%s) succeeds and deletes nothing",
+    (_label, env) => {
+      succeeded(prune(TODAY, env));
+      expect(calls("list-objects-v2")).toHaveLength(3);
+      expect(calls("delete-object")).toEqual([]);
+    },
+  );
+
+  test("EC2: the daily copy of a date is deleted and its weekly copy survives", () => {
+    seedPairs("daily", TODAY, "2026-11-29");
+    seedPairs("weekly", "2026-12-20", "2026-11-29");
+    succeeded(prune());
+    expect(sb.list(BK, "daily/")).toEqual(pair("daily", TODAY).sort());
+    expect(sb.list(BK, "weekly/")).toEqual(
+      [...pair("weekly", "2026-11-29"), ...pair("weekly", "2026-12-20")].sort(),
+    );
+  });
+
+  test("EC2: the weekly copy of a date is deleted and its monthly copy survives", () => {
+    seedPairs("weekly", "2026-12-20", "2026-03-01");
+    seedPairs("monthly", "2026-12-01", "2026-03-01");
+    succeeded(prune());
+    expect(sb.list(BK, "weekly/")).toEqual(pair("weekly", "2026-12-20").sort());
+    expect(sb.list(BK, "monthly/")).toEqual(
+      [...pair("monthly", "2026-03-01"), ...pair("monthly", "2026-12-01")].sort(),
+    );
+  });
+
+  test.each([
+    ["a month boundary", "2027-03-10", "2027-02-23", "2027-02-24"],
+    ["a year boundary", "2027-01-05", "2026-12-21", "2026-12-22"],
+    ["a leap day", "2028-03-15", "2028-02-29", "2028-03-01"],
+  ])("AC1: the cutoff is correct across %s", (_label, today, gone, kept) => {
+    seedPairs("daily", today, kept, gone);
+    succeeded(prune(today));
+    expect(sb.list(BK)).toEqual(
+      [...pair("daily", kept), ...pair("daily", today)].sort(),
+    );
+  });
+});
+
+describe('step "Prune old backups" (S-116, counts and monthly retention)', () => {
+  const prune = (date: string) =>
+    sb.run("Prune old backups", {
+      BACKUP_DATE: date,
+      DAILY_DAYS: "15",
+      WEEKLY_DAYS: "63",
+      MONTHLY_DAYS: "400",
+    });
+  const seed = (...keys: string[]) => {
+    for (const k of keys) sb.put(BK, k, "x");
+  };
+
+  // Without counts, a night that prunes nothing looks the same as a correct one
+  test("each tier logs how many keys were listed, deleted and skipped, and no key name", () => {
+    seed(
+      `daily/${TODAY}.dump.age`,
+      `daily/${TODAY}.json`,
+      "daily/2026-11-01.dump.age",
+      "daily/2026-11-01.json",
+      "daily/README.txt",
+      `weekly/${TODAY}.dump.age`,
+      `weekly/${TODAY}.json`,
+    );
+    const r = prune(TODAY);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.trim().split("\n")).toEqual([
+      "Pruned daily/: listed 5, deleted 2, skipped 1 unrecognised",
+      "Pruned weekly/: listed 2, deleted 0, skipped 0 unrecognised",
+      "Pruned monthly/: listed 0, deleted 0, skipped 0 unrecognised",
+    ]);
+    expect(r.out).not.toMatch(/README|\.dump|\.json|\d{4}-\d{2}-\d{2}/);
+  });
+
+  // A 400-day window can hold 14 first-of-months, not only 13
+  test("AC2: monthly/ keeps 14 first-of-months when today is 2027-01-01", () => {
+    // 2025-10-01 to 2027-01-01
+    const series = Array.from({ length: 16 }, (_, i) =>
+      new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 10),
+    );
+    seed(...series.map((d) => `monthly/${d}.dump.age`));
+    const r = prune("2027-01-01");
+    expect(r.code, r.out).toBe(0);
+    const kept = sb.list(BK, "monthly/");
+    expect(kept).toHaveLength(14);
+    expect(kept).toEqual(series.slice(2).map((d) => `monthly/${d}.dump.age`));
+    expect(kept[0]).toBe("monthly/2025-12-01.dump.age");
+  });
+});
+
+// The lifecycle JSON in the run book is applied by hand to the production bucket,
+// and applying it replaces the whole configuration.
+describe("run book lifecycle configuration (S-116)", () => {
+  type Rule = {
+    Status?: string;
+    Filter?: { Prefix?: string };
+    Expiration?: { Days?: number };
+    AbortIncompleteMultipartUpload?: { DaysAfterInitiation?: number };
+  };
+  const rules = (): Rule[] => {
+    const doc = readFileSync(
+      join(process.cwd(), "docs/ops/backup-setup.md"),
+      "utf8",
+    );
+    const section = /^## 12\.[\s\S]*?(?=^## |$(?![\s\S]))/m.exec(doc)?.[0] ?? "";
+    const blocks = [...section.matchAll(/```json\n([\s\S]*?)```/g)];
+    expect(blocks, "one json block in section 12").toHaveLength(1);
+    return JSON.parse(blocks[0][1]).Rules;
+  };
+  const DATED = ["daily/", "monthly/", "weekly/"];
+
+  test("only daily/, weekly/ and monthly/ expire; the empty prefix only aborts uploads; slips/ is not named", () => {
+    const all = rules();
+    const expiring = all.filter((r) => JSON.stringify(r).includes("Expiration"));
+    expect(expiring.map((r) => r.Filter?.Prefix).sort()).toEqual(DATED);
+    const wholeBucket = all.filter((r) => !DATED.includes(r.Filter?.Prefix ?? ""));
+    expect(wholeBucket).toHaveLength(1);
+    expect(wholeBucket[0].Filter).toEqual({ Prefix: "" });
+    expect(wholeBucket[0]).toHaveProperty("AbortIncompleteMultipartUpload");
+    expect(JSON.stringify(wholeBucket[0])).not.toMatch(/Expiration/);
+    expect(JSON.stringify(all)).not.toMatch(/slips/);
+  });
+
+  // A disabled rule would silently turn that expiry off
+  test("every rule is Enabled", () => {
+    const all = rules();
+    expect(all.length).toBeGreaterThan(0);
+    for (const r of all) expect(r.Status, r.Filter?.Prefix).toBe("Enabled");
+  });
+
+  // S-006 AC7
+  test("the empty-prefix rule aborts incomplete multipart uploads after 1 day", () => {
+    const whole = rules().find((r) => r.Filter?.Prefix === "");
+    expect(whole?.AbortIncompleteMultipartUpload?.DaysAfterInitiation).toBe(1);
+  });
+
+  test("the expiry Days match DAILY_DAYS, WEEKLY_DAYS and MONTHLY_DAYS in backup.yml", () => {
+    const env = stepByName("Prune old backups").env ?? {};
+    const days = Object.fromEntries(
+      rules()
+        .filter((r) => r.Expiration)
+        .map((r) => [r.Filter?.Prefix, r.Expiration?.Days]),
+    );
+    expect(days).toEqual({
+      "daily/": Number(env.DAILY_DAYS),
+      "weekly/": Number(env.WEEKLY_DAYS),
+      "monthly/": Number(env.MONTHLY_DAYS),
+    });
+  });
+});
+
+// The repo is public: filled-in key files must be ignored, the template must not be
+describe("gitignore for backup key files (S-116)", () => {
+  // --no-index resolves paths that do not exist; -v names the file holding the rule,
+  // so a developer's global ignore file cannot make this pass
+  const check = (path: string) =>
+    spawnSync("git", ["check-ignore", "--no-index", "-v", path], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+    });
+
+  test.each([
+    "docs/ops/backup-key.md",
+    "key.txt",
+    "keys.txt",
+    "key.txt.age",
+    "backup.agekey",
+    "age-key1.txt",
+    "backup-key-old.txt",
+  ])("%s is ignored by the repo .gitignore", (path) => {
+    const r = check(path);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^\.gitignore:/);
+  });
+
+  test("the committed template is not ignored", () => {
+    expect(check("docs/ops/backup-key.md.template").status).toBe(1);
   });
 });
