@@ -517,6 +517,51 @@ is non-empty) was also added, though not a finding.
 
 **Zero real findings remain.**
 
+### Step 13 — Independent review (PR #163, HEAD b1bb6e7, 4-agent panel)
+
+Four agents, each a fresh adversarial review with no prior context: Correctness,
+Security, Test Quality, Code Quality. All reviewed the exact pushed PR HEAD in a
+separate detached worktree.
+
+**Verdict: zero P0/P1 across all four lenses.** 7 P2s total, deduplicated to 5
+distinct issues:
+
+| # | Lens | Finding | Disposition |
+|---|---|---|---|
+| 1 | Code quality | `\z` anchor gotcha explained only in the step-level comment, not beside the regex itself | **Fixed** — inline comment added directly above the regex and the `doomed` computation |
+| 2 | Code quality | The two core `jq` pipelines are dense one-liners, slower than 2 min to verify by reading alone | **Fixed** — same comment addition explains the intermediate shape |
+| 3 | Security | One `delete-object` HTTP call per key, no batch `delete-objects` | **Deferred, approved.** At the fixed retention windows (15/9/13-14 per tier) nightly deletions number at most 1-2 keys; batching only helps at a scale this design never reaches. Revisit only if a tier's expected count changes. |
+| 4 | Correctness | `list-objects-v2` is not paginated per tier; a tier past 1000 objects would silently hide keys beyond page 1 from pruning | **Deferred, approved.** The whole point of nightly pruning is that a tier never exceeds ~15 objects; reaching 1000 means the prune step has been broken for roughly two years straight, at which point the Healthchecks alert (26h window) has long since fired. Pagination would be real work to add defensive coverage for a scenario the design's own alerting already catches early. |
+| 5 | Correctness | `jq`'s `max` on an empty array is `null`; a tier with zero `.dump.age` keys (only orphan `.json` sidecars) gets no "protect the newest" guard | **Deferred, approved.** Such a tier is already in a broken state (a sidecar with no matching dump should never occur as a nightly invariant) — the existing "fail closed" / fail-loudly design means an upstream problem shows up as an alert, not as silent data loss, before this corner is ever reached in practice. |
+
+Agents 3 and 4 (security, test-quality) separately reconfirmed from scratch,
+with no prior context, every security property established in earlier rounds:
+the lifecycle JSON cannot reach `slips/` or expire the whole bucket; the prune
+step cannot reach `slips/`; logs carry counts only, never key names; the
+interim procedure cannot touch `cs-prod-private` even on operator error
+(token scope); and `set -euo pipefail` means the step fails loudly, never
+silently, on an AWS or jq error. The test-quality agent ran the suite directly
+(207/207) and spot-checked assertion strength on 3 tests for "passes for the
+wrong reason" risk — found none.
+
+#### Rigor score
+
+```
+Rigor Score: 92/100
+
+Coverage:        100% (every AC and EC has a distinctly named test — test-quality lens)
+Depth:           5/5 (Sandbox harness: real temp dirs, real jq/aws stubs, not shallow mocks)
+Security rigor:  9/10 (all 9 checklist items checked; token-scope claim independently re-derived from R2's own bucket-scoping, not just re-read)
+Adversarial:     5/5 (fail-closed/EC1 paths, boundary dates, leap day, decoy/newline keys all explicitly tested)
+Finding quality: 7/7 real (0 false positives across all 4 agents — every P2 was a genuine, reproducible observation)
+P2 handling:     ✓ (2 fixed, 3 explicitly deferred with reasons above — none silent)
+
+Trend: round 4 (full review loop) found 1 P2; this independent panel found 7
+(deduped to 5), reflecting 4 separate specialized lenses rather than 2 general
+ones — a wider net, not a quality regression in the code itself (0 P0/P1 either way).
+```
+
+
 ## After this merges
 
 - S-123: restore drill
