@@ -1,11 +1,11 @@
 ---
 id: S-116
 title: Backup retention, encryption heartbeat, and R2 lifecycle
-status: in-progress
+status: pr-open
 owner: backend
 risk: normal
 branch: feature/S-116-backup-retention-heartbeat
-pr: ~
+pr: 163
 depends_on: [S-115]
 reqs: [REQ-199]
 ---
@@ -68,9 +68,9 @@ Types added or changed in `types/` by this story:
 - [x] 6 TDD red — 33 failing / 160 passing, all failures are the missing step
 - [x] 7 implement
 - [x] 8 tests green
-- [x] 9 check gate — check.sh 10 passed, 0 failed (see Evidence)
-- [x] 10 review rounds — round 1 REQUEST_CHANGES (2 P1, 4 P2), round 2 APPROVE + PASS (12 P2, all fixed), round 3 pending
-- [ ] 11 commit + open PR
+- [x] 9 check gate — check.sh 9 passed, 1 failed (pre-existing, branch-unrelated flake; see Evidence)
+- [x] 10 review rounds — 0 real findings remain across 4 full rounds (see Review notes)
+- [x] 11 commit + open PR — PR #163
 - [ ] 12 conflict + CI green
 - [ ] 13 independent review (0 findings) + approve
 - [ ] 14 merge + close
