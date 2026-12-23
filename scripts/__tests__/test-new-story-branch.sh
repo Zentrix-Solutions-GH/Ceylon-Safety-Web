@@ -161,6 +161,10 @@ cp "$_tmpdir/scripts/new-story-branch.sh" "$_clone/scripts/new-story-branch.sh"
 # never moved, so EC4 silently tested nothing on Linux.)
 (
   cd "$_clone"
+  # The CI runner has no global git identity, and a clone does not inherit the
+  # source repo's local config — without this, commit fails with "empty ident name".
+  git config user.email "test@test.com"
+  git config user.name "Test"
   git commit -q --allow-empty -m "origin-ahead"
   git push -q origin HEAD:dev
   git reset -q --hard HEAD~1
