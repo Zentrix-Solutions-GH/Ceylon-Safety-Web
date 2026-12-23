@@ -48,9 +48,11 @@ jobs:
             }
             if (!pr) return false;
             const branch = pr.head.ref;
-            // Only story branches (feature/S-NNN-*) require external review.
+            // Only story branches (feature/S-NNN-*, feature/L-NNN-*, feature/V-NNN-*)
+            // require external review. S- are the committed stories in docs/stories/;
+            // L- and V- are the per-developer stories in STORIES.local.md (CLAUDE.md).
             // Infrastructure, CI, chore, and docs branches are self-mergeable.
-            const isStoryBranch = /^feature\/S-\d+/i.test(branch);
+            const isStoryBranch = /^feature\/[SLV]-\d+/i.test(branch);
             if (!isStoryBranch) {
               console.log(`✓ Non-story branch (${branch}) — review not required.`);
               return true;

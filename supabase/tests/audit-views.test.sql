@@ -842,6 +842,97 @@ BEGIN
 END $$;
 SELECT ok(true, 'L-002: report_top_documents excludes chargebacks from units_sold and revenue');
 
+-- L-002: the positive bank_transfer path. Every other block asserts bank_gross_cents
+-- is 0, so a mistake in the bank FILTER would go unnoticed. One paid bank_transfer
+-- order on an otherwise empty Colombo day must raise bank and total gross, not card.
+DO $$
+DECLARE
+  v_id          uuid;
+  v_paid_orders bigint;
+  v_bank_gross  bigint;
+  v_card_gross  bigint;
+  v_total_gross bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-18') THEN
+    RAISE EXCEPTION 'L-002: test day 2027-06-18 is not empty — pick another date';
+  END IF;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-BANK-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    7500, 0, 7500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'bank_transfer', '2027-06-18 06:00:00+00'
+  ) RETURNING id INTO v_id;
+
+  SELECT paid_orders, bank_gross_cents, card_gross_cents, total_gross_cents
+    INTO v_paid_orders, v_bank_gross, v_card_gross, v_total_gross
+  FROM public.report_daily_sales
+  WHERE sale_date = '2027-06-18';
+
+  DELETE FROM public.orders WHERE id = v_id;
+
+  IF v_paid_orders IS DISTINCT FROM 1
+     OR v_bank_gross IS DISTINCT FROM 7500
+     OR v_card_gross IS DISTINCT FROM 0
+     OR v_total_gross IS DISTINCT FROM 7500 THEN
+    RAISE EXCEPTION 'L-002: paid bank_transfer day should be 1 / bank 7500 / card 0 / total 7500, got % / % / % / %',
+      v_paid_orders, v_bank_gross, v_card_gross, v_total_gross;
+  END IF;
+END $$;
+SELECT ok(true, 'L-002: a paid bank_transfer order raises bank_gross_cents and total_gross_cents');
+
+-- L-002: a document whose only order_items are charged back reports 0 units and 0 revenue.
+-- The draft document is used because nothing else sells it.
+DO $$
+DECLARE
+  v_order   uuid;
+  v_doc     uuid := 'e1900001-0000-0000-0000-000000000002';
+  v_units   bigint;
+  v_revenue bigint;
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-CB-ONLY', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-19 06:00:00+00'
+  ) RETURNING id INTO v_order;
+
+  INSERT INTO public.order_items (
+    order_id, item_type, document_id, language,
+    title_snapshot, unit_price_cents, quantity, line_total_cents
+  ) VALUES (v_order, 'document', v_doc, 'en', 'S019 Draft Doc', 500, 1, 500);
+
+  SELECT units_sold, revenue_cents INTO v_units, v_revenue
+  FROM public.report_top_documents WHERE id = v_doc;
+
+  DELETE FROM public.orders WHERE id = v_order;
+
+  IF v_units IS DISTINCT FROM 0 OR v_revenue IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'L-002: a chargeback-only document should report 0 units / 0 revenue, got % / %',
+      v_units, v_revenue;
+  END IF;
+END $$;
+SELECT ok(true, 'L-002: a document whose only order_items are charged back reports 0 units and 0 revenue');
+
+-- L-002: the access rule cuts both ways — service_role must still READ both views
+-- after the replacement, not only anon/authenticated being refused.
+SELECT lives_ok(
+  $$SELECT COUNT(*) FROM public.report_daily_sales$$,
+  'L-002: service_role can still read report_daily_sales after the replacement');
+SELECT lives_ok(
+  $$SELECT COUNT(*) FROM public.report_top_documents$$,
+  'L-002: service_role can still read report_top_documents after the replacement');
+
 -- Anon cannot read report views (SELECT revoked)
 SET ROLE anon;
 SELECT throws_ok(

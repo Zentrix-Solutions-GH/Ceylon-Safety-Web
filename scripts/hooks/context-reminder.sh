@@ -14,11 +14,11 @@ echo "  Hard limit: 230 000 tokens per session"
 echo ""
 echo "  ✓ One story per session — /clear between stories"
 echo "  ✓ Run /compact before spawning agents or at 150k+"
-echo "  ✓ State lives in docs/stories/S-XXX.md, not chat"
+echo "  ✓ State lives in the story file (docs/stories/ or STORIES.local.md), not chat"
 echo "  ✓ Agents are fresh (no history inheritance)"
 echo ""
-if echo "$BRANCH" | grep -qE "^feature/S-"; then
-  STORY_ID="$(echo "$BRANCH" | grep -oE 'S-[0-9]+')"
+if echo "$BRANCH" | grep -qE "^feature/[SLV]-"; then
+  STORY_ID="$(echo "$BRANCH" | grep -oE '[SLV]-[0-9]+')"
   echo "  Current branch: $BRANCH"
   echo "  Resume with: /story-run $STORY_ID"
 else

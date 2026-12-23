@@ -30,6 +30,9 @@ run "TypeScript" npx tsc --noEmit
 # 3. Unit tests
 run "Vitest (unit)" npx vitest run --passWithNoTests
 
+# 3b. Shell script suites (nothing else runs these — L-002)
+run "new-story-branch.sh tests" bash scripts/__tests__/test-new-story-branch.sh
+
 # Detect Supabase CLI (prefer global install, fall back to npx)
 SUPABASE_CMD="supabase"
 if ! command -v supabase &>/dev/null; then
@@ -39,6 +42,7 @@ fi
 # 4. pgTAP RLS suite (skipped when Supabase is not running)
 if $SUPABASE_CMD status --output json 2>/dev/null | grep -q '"DB_URL"'; then
   run "pgTAP RLS suite" $SUPABASE_CMD test db supabase/tests/zz-schema-verification.test.sql
+  run "pgTAP audit/report views" $SUPABASE_CMD test db supabase/tests/audit-views.test.sql
   run "pgTAP seed suite" $SUPABASE_CMD test db supabase/tests/seed.test.sql
   # Apply dev seed (idempotent) then verify AC6 fixture counts
   # Uses docker exec because psql may not be installed on the host

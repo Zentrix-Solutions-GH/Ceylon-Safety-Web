@@ -11,33 +11,7 @@ FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
-assert_exit() {
-  local desc="$1" expected="$2"
-  shift 2
-  local out code
-  out=$(bash "$@" 2>&1; echo "EXIT:$?") || true
-  code="${out##*EXIT:}"
-  if [[ "$code" == "$expected" ]]; then pass "$desc"; else fail "$desc (expected exit $expected, got $code)"; fi
-}
-
-assert_output_contains() {
-  local desc="$1" pattern="$2"
-  shift 2
-  local out
-  out=$(bash "$@" 2>&1) || true
-  if echo "$out" | grep -q "$pattern"; then pass "$desc"; else fail "$desc (pattern '$pattern' not found in output)"; fi
-}
-
 echo "=== new-story-branch.sh tests ==="
-
-# ── EC3: validation ───────────────────────────────────────────────────────────
-assert_exit "EC3a: no args exits 1" 1 "$SCRIPT"
-assert_exit "EC3b: invalid id 'foo' exits 1" 1 "$SCRIPT" "foo"
-assert_exit "EC3c: invalid id 's-123' (lowercase) exits 1" 1 "$SCRIPT" "s-123"
-assert_exit "EC3d: invalid id 'S123' (no hyphen) exits 1" 1 "$SCRIPT" "S123"
-assert_exit "EC3f: invalid prefix 'X-123' exits 1" 1 "$SCRIPT" "X-123"
-assert_exit "EC3g: invalid id 'l-002' (lowercase) exits 1" 1 "$SCRIPT" "l-002"
-assert_output_contains "EC3e: usage message contains script name on no args" "new-story-branch" "$SCRIPT" || true
 
 # ── EC5: outside repo root ────────────────────────────────────────────────────
 _repo_root="$PWD"
@@ -79,6 +53,37 @@ _run_in_tmp() {
 _run_in_tmp_out() {
   cd "$_tmpdir" && bash scripts/new-story-branch.sh "$@" 2>&1 || true
 }
+
+# EC3: validation. These run inside the temp repo on purpose — if the ID regex
+# ever regressed, a rejection case would CREATE a branch and worktree, and in
+# the real checkout that means polluting the developer's repo. Here the damage
+# is confined to $_tmpdir, which is removed on exit.
+assert_rejected() {
+  local desc="$1"
+  shift
+  local code
+  code=$(_run_in_tmp "$@")
+  if [[ "$code" -eq 1 ]]; then pass "$desc"; else fail "$desc (expected exit 1, got $code)"; fi
+}
+
+assert_rejected "EC3a: no args exits 1"
+assert_rejected "EC3b: invalid id 'foo' exits 1" "foo"
+assert_rejected "EC3c: invalid id 's-123' (lowercase) exits 1" "s-123"
+assert_rejected "EC3d: invalid id 'S123' (no hyphen) exits 1" "S123"
+assert_rejected "EC3f: invalid prefix 'X-123' exits 1" "X-123"
+assert_rejected "EC3g: invalid id 'l-002' (lowercase) exits 1" "l-002"
+
+_usage_out=$(_run_in_tmp_out)
+echo "$_usage_out" | grep -q "new-story-branch" \
+  && pass "EC3e: usage message contains script name on no args" \
+  || fail "EC3e: usage message does not contain script name"
+
+# EC3h: the rejection cases above must not have created anything.
+if [[ -z "$(cd "$_tmpdir" && git for-each-ref --format='%(refname)' 'refs/heads/feature/*' | grep -v -E 'feature/(S-800|S-801)' || true)" ]]; then
+  pass "EC3h: rejected IDs created no branches"
+else
+  fail "EC3h: rejected IDs created branches in the temp repo"
+fi
 
 # Happy path: creates branch and worktree
 _happy_code=$(_run_in_tmp S-800 happy-path)
