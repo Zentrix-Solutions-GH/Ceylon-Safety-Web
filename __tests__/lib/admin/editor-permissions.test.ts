@@ -23,11 +23,16 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
     expect(editorPerms).toHaveLength(15);
   });
 
-  it("EC2: admin has all 18 permissions including the three excluded from editor", () => {
+  it("EC2: admin has all 19 permissions including the three excluded from editor", () => {
     const adminPerms = PERMISSION_MAP.admin;
     expect(adminPerms).toContain("users.read");
     expect(adminPerms).toContain("users.suspend");
     expect(adminPerms).toContain("settings.site");
-    expect(adminPerms).toHaveLength(18);
+    // L-004: 19 = 18 + orders.export, which was seeded but missing from the map.
+    expect(adminPerms).toHaveLength(19);
+  });
+
+  it("EC2: editor still does not get orders.export (L-004)", () => {
+    expect(editorPerms).not.toContain("orders.export");
   });
 });

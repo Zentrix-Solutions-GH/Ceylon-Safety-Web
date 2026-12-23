@@ -29,6 +29,9 @@ const ADMIN_PERMISSIONS = [
   "orders.read",
   "users.read",
   "users.suspend",
+  // Seeded for admin by 20261125000001_orders_export_permission.sql.
+  // Gates the Insights group in AdminSidebar; deliberately not an editor row.
+  "orders.export",
 ] as const;
 
 /**
