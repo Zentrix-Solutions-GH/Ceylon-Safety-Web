@@ -9,7 +9,7 @@
 // "EC3 — customer accessing /admin returns 404 not 403"), and app/admin/layout.tsx
 // re-checks the staff allowlist before rendering the shell.
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import * as React from "react";
 import AdminSidebar from "@/app/admin/AdminSidebar";
@@ -33,26 +33,37 @@ function renderAs(role: UserRole) {
   );
 }
 
+// Scope every assertion to the sidebar's own nav landmark. An unscoped
+// getByText("Insights") would also match a heading or badge rendered elsewhere
+// on the page, so the test could pass on the wrong node.
+function nav(): HTMLElement {
+  return screen.getByRole("navigation", { name: /admin navigation/i });
+}
+
+function insightsGroup(): HTMLElement | null {
+  return within(nav()).queryByText("Insights");
+}
+
 function exportLink(): HTMLElement | null {
-  return screen.queryByRole("link", { name: /orders export/i });
+  return within(nav()).queryByRole("link", { name: /orders export/i });
 }
 
 describe("L-004: Insights group visibility, one case per role", () => {
   it("super_admin sees the Insights group and the Orders export link", () => {
     renderAs("super_admin");
-    expect(screen.getByText("Insights")).toBeInTheDocument();
+    expect(insightsGroup()).toBeInTheDocument();
     expect(exportLink()).toHaveAttribute("href", "/admin/reports");
   });
 
   it("admin sees the Insights group and the Orders export link", () => {
     renderAs("admin");
-    expect(screen.getByText("Insights")).toBeInTheDocument();
+    expect(insightsGroup()).toBeInTheDocument();
     expect(exportLink()).toHaveAttribute("href", "/admin/reports");
   });
 
   it("editor does not see the Insights group", () => {
     renderAs("editor");
-    expect(screen.queryByText("Insights")).not.toBeInTheDocument();
+    expect(insightsGroup()).not.toBeInTheDocument();
     expect(exportLink()).toBeNull();
   });
 });

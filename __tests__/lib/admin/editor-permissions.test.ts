@@ -20,6 +20,9 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
   });
 
   it("EC2: editor has all other admin permissions (15 rows)", () => {
+    // Drift guard, same contract as the admin count below: this number and the
+    // seeded editor rows in seed.test.sql must move together. Adding an editor
+    // permission without updating both is the L-004 defect in miniature.
     expect(editorPerms).toHaveLength(15);
   });
 
