@@ -50,3 +50,6 @@ backup-key*.txt
 
 # Local story file — new stories (L-###, V-###). Never committed.
 STORIES.local.md
+
+# Supabase CLI local branch marker — machine state, not project state
+supabase/.branches/
