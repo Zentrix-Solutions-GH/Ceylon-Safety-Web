@@ -14,6 +14,20 @@ SELECT * FROM no_plan();
 -- Seed
 -- ─────────────────────────────────────────────────────────────────────────────
 
+-- Baselines, taken before any fixture so the assertions below can state exactly
+-- what each fixture adds, whatever the dev seed already holds.
+CREATE TEMP TABLE base_monthly AS SELECT * FROM public.admin_dashboard_monthly;
+CREATE TEMP TABLE base_counters AS SELECT * FROM public.admin_dashboard_counters;
+
+-- Instants at Asia/Colombo midnight on the 1st: of this month, and of the month
+-- that opens the 12-month window.
+CREATE TEMP TABLE bounds AS
+SELECT
+  date_trunc('month', now() AT TIME ZONE 'Asia/Colombo') AT TIME ZONE 'Asia/Colombo'
+    AS this_month,
+  (date_trunc('month', now() AT TIME ZONE 'Asia/Colombo') - interval '11 months')
+    AT TIME ZONE 'Asia/Colombo' AS window_open;
+
 -- Pages + revisions (required FKs for orders)
 INSERT INTO public.pages (id, slug, title)
 VALUES
@@ -69,6 +83,135 @@ INSERT INTO public.orders (
    'd0000011-0000-0000-0000-000000000001', 'd0000011-0000-0000-0000-000000000002', now(),
    'bank_transfer', now())
 ON CONFLICT (id) DO NOTHING;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Fixtures with edges: other months, Colombo month boundaries, rows that must
+-- not be counted
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Paid orders around the boundaries. One second before Colombo midnight is still
+-- the previous month, although in UTC both instants fall in the previous month.
+INSERT INTO public.orders (
+  id, order_number, user_id, status,
+  subtotal_cents, discount_cents, total_cents,
+  terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+  payment_provider, paid_at
+)
+SELECT
+  f.id::uuid, f.num, 'd0000001-0000-0000-0000-000000000004', 'paid',
+  f.cents, 0, f.cents,
+  'd0000011-0000-0000-0000-000000000001', 'd0000011-0000-0000-0000-000000000002', now(),
+  'payhere', f.paid_at
+FROM bounds b
+CROSS JOIN LATERAL (VALUES
+  -- outside the window by one second
+  ('d0000008-0000-0000-0000-000000000011', 'CS-L001-00011', 111, b.window_open - interval '1 second'),
+  -- the first instant inside the window
+  ('d0000008-0000-0000-0000-000000000012', 'CS-L001-00012', 100, b.window_open),
+  -- a month in the middle
+  ('d0000008-0000-0000-0000-000000000013', 'CS-L001-00013', 400,
+     (date_trunc('month', now() AT TIME ZONE 'Asia/Colombo') - interval '3 months' + interval '14 days')
+       AT TIME ZONE 'Asia/Colombo'),
+  -- last second of the previous month, first instant of this one
+  ('d0000008-0000-0000-0000-000000000014', 'CS-L001-00014', 200, b.this_month - interval '1 second'),
+  ('d0000008-0000-0000-0000-000000000015', 'CS-L001-00015', 800, b.this_month)
+) AS f(id, num, cents, paid_at);
+
+-- Users: one from before the window, one on each side of this month's boundary,
+-- and a soft-deleted one that must never be counted.
+INSERT INTO public.profiles (id, display_name, email, status, created_at, deleted_at)
+SELECT f.id::uuid, f.name, f.email, 'active', f.created_at, f.deleted_at
+FROM bounds b
+CROSS JOIN LATERAL (VALUES
+  ('d0000001-0000-0000-0000-000000000011', 'L001 Old', 'old.l001@test.invalid',
+     b.window_open - interval '1 day', NULL::timestamptz),
+  ('d0000001-0000-0000-0000-000000000012', 'L001 Prev', 'prev.l001@test.invalid',
+     b.this_month - interval '1 second', NULL),
+  ('d0000001-0000-0000-0000-000000000013', 'L001 Edge', 'edge.l001@test.invalid',
+     b.this_month, NULL),
+  ('d0000001-0000-0000-0000-000000000014', 'L001 Gone', 'gone.l001@test.invalid',
+     b.window_open - interval '1 day', now())
+) AS f(id, name, email, created_at, deleted_at);
+
+-- Content: for each type one live row, one draft, one scheduled, one soft-deleted.
+CREATE TEMP TABLE content_cases (n int, status text, published_at timestamptz, deleted_at timestamptz);
+INSERT INTO content_cases VALUES
+  (1, 'published', now() - interval '1 day',  NULL),
+  (2, 'draft',     now() - interval '1 day',  NULL),
+  (3, 'published', now() + interval '7 days', NULL),
+  (4, 'published', now() - interval '1 day',  now());
+
+INSERT INTO public.documents (
+  id, slug, title, description, doc_kind, file_format, price_cents, category_id,
+  status, published_at, deleted_at
+)
+SELECT
+  ('d0000050-0000-0000-0000-00000000000' || n)::uuid, 'l001-doc-' || n, 'L001 Doc ' || n,
+  'fixture', 'checklist', 'pptx', 1000, (SELECT id FROM public.categories ORDER BY slug LIMIT 1),
+  status, published_at, deleted_at
+FROM content_cases;
+
+INSERT INTO public.articles (
+  id, locale, slug, title, excerpt, category_id, status, published_at, deleted_at,
+  body, body_text, body_version, author_id
+)
+SELECT
+  ('d0000030-0000-0000-0000-00000000000' || n)::uuid, 'en', 'l001-article-' || n, 'L001 Article ' || n,
+  'fixture', (SELECT id FROM public.categories ORDER BY slug LIMIT 1), status, published_at, deleted_at,
+  '{"type":"doc","content":[]}'::jsonb, '', 1, (SELECT id FROM public.authors ORDER BY slug LIMIT 1)
+FROM content_cases;
+
+INSERT INTO public.videos (
+  id, locale, title, description, youtube_id, thumbnail_key, thumbnail_source,
+  category_id, status, published_at, deleted_at
+)
+SELECT
+  ('d0000040-0000-0000-0000-00000000000' || n)::uuid, 'en', 'L001 Video ' || n, 'fixture',
+  'l001video0' || n, 'images/videos/l001/thumb.webp', 'custom',
+  (SELECT id FROM public.categories ORDER BY slug LIMIT 1), status, published_at, deleted_at
+FROM content_cases;
+
+-- Six more documents to download, so the top list has something to cut off.
+INSERT INTO public.documents (
+  id, slug, title, description, doc_kind, file_format, price_cents, category_id, status, published_at
+)
+SELECT
+  ('d0000051-0000-0000-0000-00000000000' || n)::uuid, 'l001-dl-' || n, 'L001 Download ' || n,
+  'fixture', 'checklist', 'pptx', 1000, (SELECT id FROM public.categories ORDER BY slug LIMIT 1),
+  'published', now()
+FROM generate_series(1, 6) n;
+
+INSERT INTO public.document_files (
+  id, document_id, language, kind, format, file_key, size_bytes, version, is_current, status
+)
+SELECT
+  ('d0000052-0000-0000-0000-00000000000' || n)::uuid,
+  ('d0000051-0000-0000-0000-00000000000' || n)::uuid,
+  'en', 'full', 'pptx', 'documents/l001/' || n || '.pptx', 1, 1, true, 'ready'
+FROM generate_series(1, 6) n;
+
+INSERT INTO public.entitlements (id, user_id, item_type, source, document_id, language, download_limit)
+SELECT
+  ('d0000053-0000-0000-0000-00000000000' || n)::uuid, 'd0000001-0000-0000-0000-000000000004',
+  'document', 'purchase', ('d0000051-0000-0000-0000-00000000000' || n)::uuid, 'en', 100
+FROM generate_series(1, 6) n;
+
+-- This month: document 1 four times (one at the boundary instant), document 2
+-- three times, documents 3-6 once. Previous month: document 2 ten more times,
+-- which would put it first if the month boundary were ignored.
+INSERT INTO public.download_logs (entitlement_id, user_id, document_id, document_file_id, downloaded_at)
+SELECT
+  ('d0000053-0000-0000-0000-00000000000' || f.n)::uuid, 'd0000001-0000-0000-0000-000000000004',
+  ('d0000051-0000-0000-0000-00000000000' || f.n)::uuid,
+  ('d0000052-0000-0000-0000-00000000000' || f.n)::uuid, f.at
+FROM bounds b
+CROSS JOIN LATERAL (
+  SELECT 1 AS n, b.this_month AS at
+  UNION ALL SELECT 1, now() FROM generate_series(1, 3)
+  UNION ALL SELECT 2, now() FROM generate_series(1, 3)
+  UNION ALL SELECT g, now() FROM generate_series(3, 6) g
+  UNION ALL SELECT 2, b.this_month - interval '1 second' FROM generate_series(1, 10)
+) f;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §8.1 shape: always 12 rolling Colombo months, newest last
@@ -192,33 +335,87 @@ SELECT ok(
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- §6 counters use the home_counters published definition
+-- Every one of the 12 points: exactly what the fixtures add to each month
+-- (month 1 opens the window, month 12 is the current one)
+-- ─────────────────────────────────────────────────────────────────────────────
+
+CREATE TEMP VIEW monthly_delta AS
+SELECT
+  row_number() OVER (ORDER BY v.month_start)::int AS m,
+  (v.gross_cents - b.gross_cents)::int            AS gross,
+  (v.paid_orders - b.paid_orders)::int            AS orders,
+  (v.users_total - b.users_total)::int            AS users
+FROM public.admin_dashboard_monthly v
+JOIN base_monthly b USING (month_start);
+
+SELECT results_eq(
+  'SELECT gross FROM monthly_delta ORDER BY m',
+  -- month 12: 800 at the boundary, plus the 5000 and 2000 paid orders above
+  ARRAY[100, 0, 0, 0, 0, 0, 0, 0, 400, 0, 200, 7800],
+  'gross sales land in the right Colombo month, boundaries included'
+);
+
+SELECT results_eq(
+  'SELECT orders FROM monthly_delta ORDER BY m',
+  ARRAY[1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 3],
+  'paid order counts land in the right Colombo month, boundaries included'
+);
+
+SELECT results_eq(
+  'SELECT users FROM monthly_delta ORDER BY m',
+  -- old user in every month; prev-boundary from month 11; the boundary user and
+  -- the two customers in month 12. Staff and the soft-deleted user never appear.
+  ARRAY[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 5],
+  'the cumulative user line starts from users before the window and skips deleted ones'
+);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- §6 counters: only live published rows
 -- ─────────────────────────────────────────────────────────────────────────────
 
 SELECT is(
-  (SELECT published_documents FROM public.admin_dashboard_counters),
-  (SELECT COUNT(*) FROM public.documents
-    WHERE status = 'published' AND published_at <= now() AND deleted_at IS NULL),
-  'published_documents uses the home_counters definition'
+  (SELECT c.published_documents - b.published_documents
+     FROM public.admin_dashboard_counters c, base_counters b),
+  7::bigint,
+  'published_documents counts the live fixtures only, not draft, scheduled or deleted'
 );
 
 SELECT is(
-  (SELECT published_articles FROM public.admin_dashboard_counters),
-  (SELECT COUNT(*) FROM public.articles
-    WHERE status = 'published' AND published_at <= now() AND deleted_at IS NULL),
-  'published_articles uses the home_counters definition'
+  (SELECT c.published_articles - b.published_articles
+     FROM public.admin_dashboard_counters c, base_counters b),
+  1::bigint,
+  'published_articles excludes draft, scheduled and soft-deleted rows'
 );
 
 SELECT is(
-  (SELECT published_videos FROM public.admin_dashboard_counters),
-  (SELECT COUNT(*) FROM public.videos
-    WHERE status = 'published' AND published_at <= now() AND deleted_at IS NULL),
-  'published_videos uses the home_counters definition'
+  (SELECT c.published_videos - b.published_videos
+     FROM public.admin_dashboard_counters c, base_counters b),
+  1::bigint,
+  'published_videos excludes draft, scheduled and soft-deleted rows'
 );
 
-SELECT ok(
-  (SELECT COUNT(*) FROM public.admin_dashboard_downloads_month_top) <= 5,
-  'the downloads preview never returns more than 5 rows'
+-- ─────────────────────────────────────────────────────────────────────────────
+-- §6 downloads this month
+-- ─────────────────────────────────────────────────────────────────────────────
+
+SELECT is(
+  (SELECT c.downloads_this_month - b.downloads_this_month
+     FROM public.admin_dashboard_counters c, base_counters b),
+  11::bigint,
+  'downloads_this_month counts from Colombo midnight on the 1st, not the month before'
+);
+
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.admin_dashboard_downloads_month_top),
+  5,
+  'the downloads preview stops at 5 rows when more documents were downloaded'
+);
+
+SELECT results_eq(
+  'SELECT title, downloads::int FROM public.admin_dashboard_downloads_month_top',
+  $$VALUES ('L001 Download 1', 4), ('L001 Download 2', 3), ('L001 Download 3', 1),
+           ('L001 Download 4', 1), ('L001 Download 5', 1)$$,
+  'top downloads are ordered by this month''s count, then title'
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -252,6 +449,28 @@ SELECT is(
 -- The views are REVOKEd from anon and authenticated, so a direct read raises
 -- insufficient_privilege (42501) no matter whose JWT is presented.
 -- ─────────────────────────────────────────────────────────────────────────────
+
+-- service_role is the only reader, so it must still be able to read all three;
+-- otherwise the refusals below would pass on a view nobody can use.
+SET LOCAL ROLE service_role;
+
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.admin_dashboard_monthly),
+  12,
+  'service_role can read admin_dashboard_monthly'
+);
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.admin_dashboard_counters),
+  1,
+  'service_role can read admin_dashboard_counters'
+);
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.admin_dashboard_downloads_month_top),
+  5,
+  'service_role can read admin_dashboard_downloads_month_top'
+);
+
+RESET ROLE;
 
 -- anon
 SET LOCAL ROLE anon;

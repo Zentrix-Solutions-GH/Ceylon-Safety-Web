@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import Link from "next/link";
 
+import { formatCount } from "@/lib/utils/price";
 import { t } from "@/messages/en";
 import type { DashboardPreviewLine } from "@/types/admin";
 
@@ -20,16 +21,34 @@ interface DashboardCardProps {
 }
 
 export default function DashboardCard({ title, value, note, href, children }: DashboardCardProps) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const valueId = `${id}-value`;
+  const noteId = `${id}-note`;
+  const bodyId = `${id}-body`;
+
+  // The link's name is the title and figure; the rest is read as its description.
   return (
     <Link
       href={href}
-      aria-label={t("admin.dashboard.card_link_aria", { area: title })}
+      aria-labelledby={`${titleId} ${valueId}`}
+      aria-describedby={note ? `${noteId} ${bodyId}` : bodyId}
       className="flex h-full flex-col rounded-lg border bg-background p-4 transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      <span className="text-sm font-medium text-muted-foreground">{title}</span>
-      <span className="mt-1 text-3xl font-bold tabular-nums">{value}</span>
-      {note && <span className="text-xs text-muted-foreground">{note}</span>}
-      <div className="mt-auto">{children}</div>
+      <h2 id={titleId} className="text-sm font-medium text-muted-foreground">
+        {title}
+      </h2>
+      <span id={valueId} className="mt-1 text-3xl font-bold tabular-nums">
+        {value}
+      </span>
+      {note && (
+        <span id={noteId} className="text-xs text-muted-foreground">
+          {note}
+        </span>
+      )}
+      <div id={bodyId} className="mt-auto">
+        {children}
+      </div>
     </Link>
   );
 }
@@ -53,7 +72,7 @@ export function DashboardPreview({ lines }: { lines: DashboardPreviewLine[] }) {
           </span>
           {line.value != null && (
             <span className="shrink-0 tabular-nums text-muted-foreground">
-              {line.value.toLocaleString("en-LK")}
+              {formatCount(line.value)}
             </span>
           )}
         </li>

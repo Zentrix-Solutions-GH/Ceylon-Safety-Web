@@ -224,3 +224,21 @@ describe("AC5: no axe violations (WCAG 2.1 AA target)", () => {
     expect(results).toHaveNoViolations();
   });
 });
+
+// ─── Error states (shared with /admin/dashboard; wording must not move) ───────
+
+describe("error states keep the same wording and a way forward", () => {
+  it.each([
+    ["mfa_required", "Enter the code from your authenticator app."],
+    ["reauth_required", "Please sign in again to continue."],
+    ["rate_limited", "Too many requests. Please wait and try again."],
+    ["not_allowed", "Could not load the Today list."],
+    ["unknown", "Could not load the Today list."],
+  ])("%s", async (code, message) => {
+    mockGetAdminToday.mockResolvedValue({ ok: false, code });
+    await renderPage();
+    expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/admin");
+  });
+});

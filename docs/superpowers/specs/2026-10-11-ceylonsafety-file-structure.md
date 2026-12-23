@@ -285,7 +285,8 @@ ceylonsafety/
 │       ├── SlipViewer.tsx
 │       ├── ApprovalActions.tsx         Approve / reject (comments: no reason text in v1, they show "Not published"; requests and transfers keep their reason)
 │       ├── DataTable.tsx
-│       └── StatsCard.tsx
+│       ├── DashboardCard.tsx
+│       └── SparkLine.tsx
 │
 ├── hooks/
 │   ├── useCart.ts

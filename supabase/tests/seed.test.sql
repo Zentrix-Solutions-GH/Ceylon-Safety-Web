@@ -187,7 +187,7 @@ SELECT ok(
 -- Admin permission count
 SELECT is(
   (SELECT count(*)::int FROM public.role_permissions WHERE role = 'admin'),
-  -- 20 since L-001 added dashboard.view (20261223000002_dashboard_view_permission.sql)
+  -- 20 since L-001 added dashboard.view (20261223000004_dashboard_view_permission.sql)
   20,
   'AC4: admin has exactly 20 role_permissions rows'
 );

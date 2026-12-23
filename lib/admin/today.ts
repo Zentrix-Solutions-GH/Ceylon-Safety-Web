@@ -4,6 +4,7 @@ import { unstable_noStore as noStore } from "next/cache";
 
 import { requireStaff } from "@/lib/auth/server";
 import { writeSessionStart } from "@/lib/audit/index";
+import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type { ActionResult, SessionUser } from "@/types/auth";
 import type { AdminTodayResult, QueueLine, BankSlipLine, TodayOrdersLine } from "@/types/admin";
@@ -138,20 +139,18 @@ export async function getSuperAdminIds(): Promise<string[]> {
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────
 
-export type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
 export async function countComments(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
-    if (saIds.length > 0) q = q.not("user_id", "in", `(${saIds.join(",")})`);
-    return q as Promise<{ count: number | null; error: unknown }>;
+    const q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
+    return excludeSuperAdmins(q, saIds) as Promise<{ count: number | null; error: unknown }>;
   }
   function oldestQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
-    if (saIds.length > 0) q = q.not("user_id", "in", `(${saIds.join(",")})`);
-    return q.maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
+    const q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
+    return excludeSuperAdmins(q, saIds).maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
   }
 
   const [artCnt, artOld, vidCnt, vidOld] = await Promise.all([
@@ -160,6 +159,10 @@ export async function countComments(supabase: Supabase, saIds: string[]): Promis
     countQ("video_comments"),
     oldestQ("video_comments"),
   ]);
+
+  for (const res of [artCnt, artOld, vidCnt, vidOld]) {
+    if (res.error) console.error("[countComments] query failed:", res.error);
+  }
 
   const count = (artCnt.count ?? 0) + (vidCnt.count ?? 0);
   const artOldestAt = artOld.data?.created_at ?? null;
@@ -195,17 +198,12 @@ async function countBankSlips(): Promise<BankSlipLine> {
 
 async function countDownloadRequests(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let countQ: any = supabase.from("download_requests").select("id", { count: "exact", head: true }).eq("status", "open");
+  const countQ: any = supabase.from("download_requests").select("id", { count: "exact", head: true }).eq("status", "open");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let oldestQ: any = supabase.from("download_requests").select("requested_at").eq("status", "open").order("requested_at", { ascending: true }).limit(1);
-  if (saIds.length > 0) {
-    const csv = `(${saIds.join(",")})`;
-    countQ = countQ.not("user_id", "in", csv);
-    oldestQ = oldestQ.not("user_id", "in", csv);
-  }
+  const oldestQ: any = supabase.from("download_requests").select("requested_at").eq("status", "open").order("requested_at", { ascending: true }).limit(1);
   const [cntRes, oldRes] = await Promise.all([
-    countQ as Promise<{ count: number | null; error: unknown }>,
-    oldestQ.maybeSingle() as Promise<{ data: { requested_at: string } | null; error: unknown }>,
+    excludeSuperAdmins(countQ, saIds) as Promise<{ count: number | null; error: unknown }>,
+    excludeSuperAdmins(oldestQ, saIds).maybeSingle() as Promise<{ data: { requested_at: string } | null; error: unknown }>,
   ]);
   return { count: cntRes.count ?? 0, oldestAt: oldRes.data?.requested_at ?? null };
 }

@@ -2,7 +2,7 @@
 // Design 2026-12-23 §5.1 (money rule), §8.1 (data layer), §8.5 (access, one test per role).
 // No real DB — mocks Supabase, requireStaff and the today.ts helpers.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/config", () => ({
@@ -49,19 +49,25 @@ function staffUser(role: string) {
   };
 }
 
-/** 12 rolling Colombo months as the view returns them (oldest first). */
-function monthlyRows() {
-  const rows = [];
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(Date.UTC(2026, 11 - i, 1));
-    rows.push({
+/** Every test runs at this instant, so the suite never depends on today's date. */
+const NOW = new Date("2026-12-23T08:00:00.000Z");
+
+/** 12 rolling months ending with the month of `end`, as the view returns them. */
+function monthlyRows(end: Date = new Date()) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (11 - i), 1));
+    return {
       month_start: d.toISOString().slice(0, 10),
-      gross_cents: (12 - i) * 1000,
-      paid_orders: 12 - i,
-      users_total: 100 + (12 - i),
-    });
-  }
-  return rows;
+      gross_cents: (i + 1) * 1000,
+      paid_orders: i + 1,
+      users_total: 101 + i,
+    };
+  });
+}
+
+/** What the view returns for a brand-new site: 12 months, all zero. */
+function zeroMonthlyRows() {
+  return monthlyRows().map((r) => ({ ...r, gross_cents: 0, paid_orders: 0, users_total: 0 }));
 }
 
 const COUNTER_ROW = {
@@ -71,12 +77,19 @@ const COUNTER_ROW = {
   downloads_this_month: 318,
 };
 
+const ZERO_COUNTER_ROW = {
+  published_documents: 0,
+  published_articles: 0,
+  published_videos: 0,
+  downloads_this_month: 0,
+};
+
 /**
  * Minimal chainable query-builder stub. Every chain method returns `this`;
  * awaiting it resolves to { data, count, error }. Records the calls so a test
  * can assert which filters were applied (money rule, §5.1).
  */
-function qb(result: { data?: unknown; count?: number }) {
+function qb(result: { data?: unknown; count?: number; error?: unknown }) {
   const calls: Array<[string, unknown[]]> = [];
   const chain: Record<string, unknown> = { calls };
   for (const m of ["select", "eq", "neq", "in", "not", "is", "gte", "lte", "lt", "order", "limit"]) {
@@ -86,16 +99,29 @@ function qb(result: { data?: unknown; count?: number }) {
     });
   }
   chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: result.data ?? null, count: result.count ?? null, error: null }).then(resolve);
+    Promise.resolve({ data: result.data ?? null, count: result.count ?? null, error: result.error ?? null }).then(resolve);
   chain.maybeSingle = vi.fn(() =>
     Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : result.data ?? null, error: null })
   );
   return chain;
 }
 
-/** Wires every table/view the data layer reads with sensible non-empty data. */
-function wireHappyPath(overrides: Record<string, unknown> = {}) {
-  const builders: Record<string, ReturnType<typeof qb>> = {
+const VIEWS = [
+  "admin_dashboard_monthly",
+  "admin_dashboard_counters",
+  "admin_dashboard_downloads_month_top",
+] as const;
+const PLAIN_TABLES = ["article_comments", "video_comments", "documents", "articles", "videos"] as const;
+
+type Builder = ReturnType<typeof qb>;
+
+/**
+ * Wires the two clients separately: the views exist only on the service-role
+ * stub and the plain tables only on the session stub, so a read through the
+ * wrong client comes back as an error.
+ */
+function wireHappyPath(overrides: Record<string, Builder> = {}) {
+  const builders: Record<string, Builder> = {
     admin_dashboard_monthly: qb({ data: monthlyRows() }),
     admin_dashboard_counters: qb({ data: [COUNTER_ROW] }),
     admin_dashboard_downloads_month_top: qb({
@@ -117,16 +143,36 @@ function wireHappyPath(overrides: Record<string, unknown> = {}) {
     videos: qb({ data: [{ id: "vid-1", title: "PPE Basics" }] }),
     ...overrides,
   };
-  const pick = (table: string) => builders[table] ?? qb({ data: [] });
-  mockFrom.mockImplementation(pick);
-  mockServiceRoleFrom.mockImplementation(pick);
+  const only = (allowed: readonly string[]) => (table: string) =>
+    allowed.includes(table)
+      ? builders[table]
+      : qb({ error: { message: `wrong client for ${table}` } });
+  mockFrom.mockImplementation(only(PLAIN_TABLES));
+  mockServiceRoleFrom.mockImplementation(only(VIEWS));
   return builders;
+}
+
+function callsOf(builder: Builder) {
+  return builder.calls as Array<[string, unknown[]]>;
+}
+
+async function okDashboard() {
+  const res = await getAdminDashboard();
+  if (!res.ok) throw new Error(`expected ok, got ${res.code}`);
+  return res;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   vi.mocked(getSuperAdminIds).mockResolvedValue(["11111111-1111-1111-1111-111111111111"]);
   mockCountComments.mockResolvedValue({ count: 4, oldestAt: "2026-12-01T00:00:00Z" });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 // ─── §8.5 access table — one test per row ─────────────────────────────────────
@@ -244,17 +290,26 @@ describe("§8.1 result shape", () => {
     expect(unstable_noStore).toHaveBeenCalled();
   });
 
-  it("returns 12 points with a label, even when the view returns fewer rows", async () => {
-    wireHappyPath({ admin_dashboard_monthly: qb({ data: monthlyRows().slice(-3) }) });
-    const res = await getAdminDashboard();
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.months).toHaveLength(12);
-    for (const m of res.months) {
-      expect(typeof m.label).toBe("string");
-      expect(m.label.length).toBeGreaterThan(0);
-      expect(m.monthStart).toMatch(/^\d{4}-\d{2}-01$/);
-    }
+  it("takes the 12 months from the view rows, not from the app-server clock", async () => {
+    const rows = monthlyRows();
+    // The database answered in December; the app server has already rolled into January.
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    wireHappyPath({ admin_dashboard_monthly: qb({ data: rows }) });
+    const res = await okDashboard();
+    expect(res.months.map((m) => m.monthStart)).toEqual(rows.map((r) => r.month_start));
+    expect(res.grossCentsThisMonth).toBe(12000);
+    expect(res.paidOrdersThisMonth).toBe(12);
+    expect(res.usersTotal).toBe(112);
+  });
+
+  it("labels a window that crosses a year boundary", async () => {
+    vi.setSystemTime(new Date("2027-01-15T08:00:00Z"));
+    wireHappyPath();
+    const res = await okDashboard();
+    expect(res.months[0].monthStart).toBe("2026-02-01");
+    expect(res.months[0].label).toMatch(/Feb.*26/);
+    expect(res.months[11].monthStart).toBe("2027-01-01");
+    expect(res.months[11].label).toMatch(/Jan.*27/);
   });
 
   it("months are in calendar order, oldest first", async () => {
@@ -275,14 +330,49 @@ describe("§8.1 result shape", () => {
     expect(res.pendingComments).toBe(4);
   });
 
-  it("excludes super-admin-authored comments from the preview too", async () => {
+  it.each(["article_comments", "video_comments"])(
+    "previews only pending, non-super-admin rows of %s, newest 5",
+    async (table) => {
+      const builders = wireHappyPath();
+      await getAdminDashboard();
+      const calls = callsOf(builders[table]);
+      expect(calls).toContainEqual(["eq", ["status", "pending"]]);
+      expect(calls).toContainEqual([
+        "not",
+        ["user_id", "in", "(11111111-1111-1111-1111-111111111111)"],
+      ]);
+      expect(calls).toContainEqual(["order", ["created_at", { ascending: false }]]);
+      expect(calls).toContainEqual(["limit", [5]]);
+    }
+  );
+
+  it.each([
+    ["documents", "purchase_count"],
+    ["articles", "view_count"],
+    ["videos", "published_at"],
+  ])("previews only live published %s, ordered by %s descending", async (table, column) => {
     const builders = wireHappyPath();
     await getAdminDashboard();
-    const notCalls = (builders.article_comments.calls as Array<[string, unknown[]]>).filter(
-      ([m]) => m === "not"
-    );
-    expect(notCalls.length).toBeGreaterThan(0);
-    expect(notCalls[0][1][0]).toBe("user_id");
+    const calls = callsOf(builders[table]);
+    expect(calls).toContainEqual(["eq", ["status", "published"]]);
+    expect(calls).toContainEqual(["is", ["deleted_at", null]]);
+    expect(calls).toContainEqual(["lte", ["published_at", NOW.toISOString()]]);
+    expect(calls).toContainEqual(["order", [column, { ascending: false }]]);
+    expect(calls).toContainEqual(["limit", [5]]);
+  });
+
+  it.each(VIEWS)("reads %s through the service-role client only", async (view) => {
+    wireHappyPath();
+    await getAdminDashboard();
+    expect(mockServiceRoleFrom).toHaveBeenCalledWith(view);
+    expect(mockFrom).not.toHaveBeenCalledWith(view);
+  });
+
+  it.each(PLAIN_TABLES)("reads %s through the session client, so RLS applies", async (table) => {
+    wireHappyPath();
+    await getAdminDashboard();
+    expect(mockFrom).toHaveBeenCalledWith(table);
+    expect(mockServiceRoleFrom).not.toHaveBeenCalledWith(table);
   });
 
   it("truncates comment bodies to 60 characters with an ellipsis", async () => {
@@ -293,6 +383,21 @@ describe("§8.1 result shape", () => {
     const detail = res.commentPreview[0]?.detail ?? "";
     expect(detail.length).toBeLessThanOrEqual(61);
     expect(detail.endsWith("…")).toBe(true);
+  });
+
+  it.each([
+    ["an emoji sequence", "👨‍👩‍👧"],
+    ["a Sinhala letter with vowel sign", "කො"],
+    ["a Sinhala joined conjunct", "ක්\u200Dර"],
+  ])("never cuts %s in half", async (_name, cluster) => {
+    const lead = "a".repeat(59);
+    wireHappyPath({
+      article_comments: qb({
+        data: [{ id: "ac-1", body: `${lead}${cluster}tail`, created_at: "2026-12-20T10:00:00Z", profiles: null }],
+      }),
+    });
+    const res = await okDashboard();
+    expect(res.commentPreview[0].detail).toBe(`${lead}${cluster}…`);
   });
 
   it("keeps short comment bodies whole", async () => {
@@ -340,8 +445,15 @@ describe("edge case: a brand-new site with no data", () => {
   });
 
   it("returns zeros and empty previews, not an error", async () => {
-    mockFrom.mockImplementation(() => qb({ data: [] }));
-    mockServiceRoleFrom.mockImplementation(() => qb({ data: [] }));
+    wireHappyPath({
+      admin_dashboard_monthly: qb({ data: zeroMonthlyRows() }),
+      admin_dashboard_counters: qb({ data: [ZERO_COUNTER_ROW] }),
+      admin_dashboard_downloads_month_top: qb({ data: [] }),
+      article_comments: qb({ data: [] }),
+      documents: qb({ data: [] }),
+      articles: qb({ data: [] }),
+      videos: qb({ data: [] }),
+    });
 
     const res = await getAdminDashboard();
     expect(res.ok).toBe(true);
@@ -362,5 +474,45 @@ describe("edge case: a brand-new site with no data", () => {
     expect(res.topDownloads).toEqual([]);
     expect(res.topArticles).toEqual([]);
     expect(res.recentVideos).toEqual([]);
+  });
+});
+
+// ─── Failures: never show a made-up figure ────────────────────────────────────
+
+describe("query failures", () => {
+  beforeEach(() => {
+    mockRequireStaff.mockResolvedValue({ ok: true, user: staffUser("admin") } as never);
+  });
+
+  it.each(VIEWS)("fails the page when %s errors, instead of reporting zero", async (view) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    wireHappyPath({ [view]: qb({ error: { message: "boom" } }) });
+    expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
+    expect(log).toHaveBeenCalled();
+  });
+
+  it.each(["admin_dashboard_monthly", "admin_dashboard_counters"])(
+    "fails the page when %s returns no rows, which the view can never do",
+    async (view) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      wireHappyPath({ [view]: qb({ data: [] }) });
+      expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
+    }
+  );
+
+  it.each([
+    ["documents", "topDocuments"],
+    ["articles", "topArticles"],
+    ["videos", "recentVideos"],
+    ["article_comments", "commentPreview"],
+    ["video_comments", "commentPreview"],
+  ] as const)("a failed %s preview is logged and leaves the figures intact", async (table, field) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    wireHappyPath({ [table]: qb({ error: { message: "boom" } }) });
+    const res = await okDashboard();
+    if (table !== "video_comments") expect(res[field]).toEqual([]);
+    expect(res.grossCentsThisMonth).toBe(12000);
+    expect(res.publishedDocuments).toBe(28);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(table), { message: "boom" });
   });
 });

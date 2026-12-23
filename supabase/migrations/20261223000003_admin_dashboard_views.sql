@@ -26,11 +26,6 @@ CREATE INDEX IF NOT EXISTS orders_status_paid_at_idx
 CREATE INDEX IF NOT EXISTS download_logs_downloaded_at_idx
   ON public.download_logs (downloaded_at);
 
--- User growth buckets by profiles.created_at over live profiles.
-CREATE INDEX IF NOT EXISTS profiles_created_at_live_idx
-  ON public.profiles (created_at)
-  WHERE deleted_at IS NULL;
-
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. admin_dashboard_monthly
 --    Rolling last 12 Asia/Colombo calendar months, ending with the current
@@ -80,10 +75,13 @@ sales AS (
   SELECT date_trunc('month', (o.paid_at AT TIME ZONE 'Asia/Colombo'))::date AS month_start,
          COALESCE(SUM(o.total_cents), 0)                                    AS gross_cents,
          COUNT(*)                                                           AS paid_orders
-  FROM public.orders o, window_start
+  FROM public.orders o
   WHERE o.status = 'paid'
     AND o.paid_at IS NOT NULL
-    AND (o.paid_at AT TIME ZONE 'Asia/Colombo')::date >= window_start.d
+    -- Colombo midnight of the first month, as an instant. paid_at is left bare
+    -- and compared with a scalar subquery so orders_status_paid_at_idx can use
+    -- the bound; a join against window_start would only filter after the scan.
+    AND o.paid_at >= (SELECT d::timestamp AT TIME ZONE 'Asia/Colombo' FROM window_start)
   GROUP BY 1
 )
 SELECT

@@ -1,3 +1,4 @@
+import { formatCount } from "@/lib/utils/price";
 import { t } from "@/messages/en";
 
 /**
@@ -33,26 +34,23 @@ export default function SparkLine({ points, ariaLabel, formatValue }: SparkLineP
   if (points.length === 0) return null;
 
   const values = points.map((p) => p.value);
-  const min = Math.min(...values);
+  // The axis starts at zero: there are no axis labels, so the height of the line
+  // has to be honest on its own.
   const max = Math.max(...values);
-  const span = max - min;
 
   const stepX = points.length > 1 ? (WIDTH - PAD * 2) / (points.length - 1) : 0;
 
   const coords = points.map((point, i) => {
     const x = PAD + i * stepX;
-    // A flat series (every value equal, including a brand-new site's zeros)
-    // draws a straight line through the middle rather than dividing by zero.
-    const y =
-      span === 0
-        ? HEIGHT / 2
-        : HEIGHT - PAD - ((point.value - min) / span) * (HEIGHT - PAD * 2);
+    // A brand-new site is all zeros: flat on the baseline, no division by zero.
+    const share = max > 0 ? point.value / max : 0;
+    const y = HEIGHT - PAD - share * (HEIGHT - PAD * 2);
     return `${round(x)},${round(y)}`;
   });
 
   const first = points[0];
   const last = points[points.length - 1];
-  const fmt = formatValue ?? ((v: number) => v.toLocaleString("en-LK"));
+  const fmt = formatValue ?? formatCount;
 
   return (
     <div className="mt-3">

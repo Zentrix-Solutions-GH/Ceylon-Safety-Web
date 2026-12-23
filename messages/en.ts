@@ -513,14 +513,15 @@ const en = {
   "admin.badge.orders_needs_review_aria": "orders need review",
 
   // S-102: Admin Today page
+  // Shared by /admin and /admin/dashboard
+  "admin.load_error.mfa_required": "Enter the code from your authenticator app.",
+  "admin.load_error.reauth_required": "Please sign in again to continue.",
+  "admin.load_error.rate_limited": "Too many requests. Please wait and try again.",
+  "admin.load_error.retry": "Try again",
   "admin.today.page_title": "Today",
   "admin.today.heading": "Today",
   "admin.today.empty": "Nothing is waiting. Well done.",
-  "admin.today.error_mfa_required": "Enter the code from your authenticator app.",
-  "admin.today.error_reauth_required": "Please sign in again to continue.",
-  "admin.today.error_rate_limited": "Too many requests. Please wait and try again.",
   "admin.today.error_generic": "Could not load the Today list.",
-  "admin.today.retry": "Try again",
   "admin.today.comments_label": "Comments waiting",
   "admin.today.bank_slips_label": "Bank transfers waiting",
   "admin.today.bank_slips_second_approval": "need second approval",
@@ -539,11 +540,7 @@ const en = {
   "admin.dashboard.page_title": "Dashboard",
   "admin.dashboard.heading": "Dashboard",
   "admin.dashboard.error_not_allowed": "You do not have permission to see the dashboard.",
-  "admin.dashboard.error_mfa_required": "Enter the code from your authenticator app.",
-  "admin.dashboard.error_reauth_required": "Please sign in again to continue.",
-  "admin.dashboard.error_rate_limited": "Too many requests. Please wait and try again.",
   "admin.dashboard.error_generic": "Could not load the dashboard.",
-  "admin.dashboard.retry": "Try again",
 
   "admin.dashboard.gross_sales_title": "Gross sales (LKR)",
   "admin.dashboard.gross_sales_note": "This month, before any costs",
@@ -558,7 +555,6 @@ const en = {
   "admin.dashboard.videos_title": "Published videos",
 
   "admin.dashboard.preview_empty": "Nothing yet",
-  "admin.dashboard.card_link_aria": "Open {area}",
 
   // Chart accessibility (design §8.2: the chart must not be sighted-only)
   "admin.dashboard.chart_aria_gross_sales": "Gross sales for the last 12 months",

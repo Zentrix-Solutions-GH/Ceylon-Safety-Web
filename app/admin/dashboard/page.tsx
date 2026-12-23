@@ -1,12 +1,12 @@
 ﻿// L-001: /admin/dashboard — the eight business cards.
 // Design: docs/superpowers/specs/2026-12-23-ceylonsafety-admin-dashboard-design.md
 import type { Metadata } from "next";
-import Link from "next/link";
 
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import DashboardCard, { DashboardPreview } from "@/components/admin/DashboardCard";
 import SparkLine from "@/components/admin/SparkLine";
 import { getAdminDashboard } from "@/lib/admin/dashboard";
-import { formatPrice } from "@/lib/utils/price";
+import { formatCount, formatPrice } from "@/lib/utils/price";
 import { t } from "@/messages/en";
 import type { AdminDashboardResult } from "@/types/admin";
 
@@ -17,23 +17,6 @@ export const metadata: Metadata = {
 
 // §8.2: the figures are always live.
 export const dynamic = "force-dynamic";
-
-// ─── Error code → plain sentence (§8.5) ───────────────────────────────────────
-//
-// `not_allowed` is the deliberate denial. mfa_required and reauth_required mean
-// "with access, not right now" and must never show the denial sentence.
-
-function mapError(code: string): string {
-  if (code === "not_allowed") return t("admin.dashboard.error_not_allowed");
-  if (code === "mfa_required") return t("admin.dashboard.error_mfa_required");
-  if (code === "reauth_required") return t("admin.dashboard.error_reauth_required");
-  if (code === "rate_limited") return t("admin.dashboard.error_rate_limited");
-  return t("admin.dashboard.error_generic");
-}
-
-function count(n: number): string {
-  return n.toLocaleString("en-LK");
-}
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -54,16 +37,13 @@ export default async function AdminDashboardPage() {
 
   if (errorCode !== null || data === null) {
     return (
-      <div className="max-w-xl">
-        <h1 className="mb-4 text-2xl font-semibold">{t("admin.dashboard.heading")}</h1>
-        <p className="text-destructive">{mapError(errorCode ?? "unknown")}</p>
-        <Link
-          href="/admin/dashboard"
-          className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"
-        >
-          {t("admin.dashboard.retry")}
-        </Link>
-      </div>
+      <AdminLoadError
+        heading={t("admin.dashboard.heading")}
+        code={errorCode ?? "unknown"}
+        genericMessage={t("admin.dashboard.error_generic")}
+        notAllowedMessage={t("admin.dashboard.error_not_allowed")}
+        retryHref="/admin/dashboard"
+      />
     );
   }
 
@@ -93,7 +73,7 @@ export default async function AdminDashboardPage() {
         {/* 2 — Paid orders (chargebacks excluded). */}
         <DashboardCard
           title={t("admin.dashboard.orders_title")}
-          value={count(data.paidOrdersThisMonth)}
+          value={formatCount(data.paidOrdersThisMonth)}
           note={t("admin.dashboard.orders_note")}
           href="/admin/orders"
         >
@@ -103,7 +83,7 @@ export default async function AdminDashboardPage() {
         {/* 3 — Registered users, staff excluded, cumulative line (§8.1.1). */}
         <DashboardCard
           title={t("admin.dashboard.users_title")}
-          value={count(data.usersTotal)}
+          value={formatCount(data.usersTotal)}
           note={t("admin.dashboard.users_note")}
           href="/admin/users"
         >
@@ -113,7 +93,7 @@ export default async function AdminDashboardPage() {
         {/* 4 — Pending comments. Links to a stub page by owner decision (§5). */}
         <DashboardCard
           title={t("admin.dashboard.comments_title")}
-          value={count(data.pendingComments)}
+          value={formatCount(data.pendingComments)}
           href="/admin/comments"
         >
           <DashboardPreview lines={data.commentPreview} />
@@ -122,7 +102,7 @@ export default async function AdminDashboardPage() {
         {/* 5 — Published documents, top 5 by purchases. */}
         <DashboardCard
           title={t("admin.dashboard.documents_title")}
-          value={count(data.publishedDocuments)}
+          value={formatCount(data.publishedDocuments)}
           href="/admin/documents"
         >
           <DashboardPreview lines={data.topDocuments} />
@@ -131,7 +111,7 @@ export default async function AdminDashboardPage() {
         {/* 6 — Downloads this month. Links to documents, not the request queue (§6). */}
         <DashboardCard
           title={t("admin.dashboard.downloads_title")}
-          value={count(data.downloadsThisMonth)}
+          value={formatCount(data.downloadsThisMonth)}
           href="/admin/documents"
         >
           <DashboardPreview lines={data.topDownloads} />
@@ -140,7 +120,7 @@ export default async function AdminDashboardPage() {
         {/* 7 — Published articles, top 5 by views. */}
         <DashboardCard
           title={t("admin.dashboard.articles_title")}
-          value={count(data.publishedArticles)}
+          value={formatCount(data.publishedArticles)}
           href="/admin/articles"
         >
           <DashboardPreview lines={data.topArticles} />
@@ -150,7 +130,7 @@ export default async function AdminDashboardPage() {
             Links to a stub page by owner decision (§5). */}
         <DashboardCard
           title={t("admin.dashboard.videos_title")}
-          value={count(data.publishedVideos)}
+          value={formatCount(data.publishedVideos)}
           href="/admin/videos"
         >
           <DashboardPreview lines={data.recentVideos} />
