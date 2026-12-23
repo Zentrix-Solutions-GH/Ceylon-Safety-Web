@@ -34,8 +34,9 @@ COMMENT ON VIEW public.report_daily_sales IS
   'they are reported separately in the chargebacks column. '
   'No refund lines. Service-role only access (no RLS policy for anon/authenticated).';
 
--- Service-role-only access must hold after this replacement. Do not remove the
--- REVOKE below on the assumption that CREATE OR REPLACE carries the old grants
--- forward: that only holds while no earlier migration drops and recreates the view.
--- Asserting it here keeps the guarantee independent of migration history.
+-- Service-role-only access must hold after this replacement. CREATE OR REPLACE VIEW
+-- does carry the existing grants forward, so the REVOKE in 20261029000001 still
+-- applies; what it would not survive is some later migration doing DROP VIEW +
+-- CREATE VIEW. Re-asserting it here is a cheap no-op (revoking a privilege that is
+-- not held does nothing) that keeps the guarantee independent of migration history.
 REVOKE SELECT ON public.report_daily_sales FROM anon, authenticated;

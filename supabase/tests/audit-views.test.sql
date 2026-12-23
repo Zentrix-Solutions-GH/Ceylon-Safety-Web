@@ -732,6 +732,7 @@ DECLARE
   v_paid_orders bigint;
   v_total_gross bigint;
   v_bank_gross  bigint;
+  v_card_gross  bigint;
   v_chargebacks bigint;
 BEGIN
   IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-16') THEN
@@ -750,8 +751,8 @@ BEGIN
     'bank_transfer', '2027-06-16 06:00:00+00'
   ) RETURNING id INTO v_id;
 
-  SELECT paid_orders, total_gross_cents, bank_gross_cents, chargebacks
-    INTO v_paid_orders, v_total_gross, v_bank_gross, v_chargebacks
+  SELECT paid_orders, total_gross_cents, bank_gross_cents, card_gross_cents, chargebacks
+    INTO v_paid_orders, v_total_gross, v_bank_gross, v_card_gross, v_chargebacks
   FROM public.report_daily_sales
   WHERE sale_date = '2027-06-16';
 
@@ -760,9 +761,10 @@ BEGIN
   IF v_paid_orders IS DISTINCT FROM 0
      OR v_total_gross IS DISTINCT FROM 0
      OR v_bank_gross IS DISTINCT FROM 0
+     OR v_card_gross IS DISTINCT FROM 0
      OR v_chargebacks IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'L-002: chargeback-only day should be 0 paid / 0 gross / 0 bank gross / 1 chargeback, got % / % / % / %',
-      v_paid_orders, v_total_gross, v_bank_gross, v_chargebacks;
+    RAISE EXCEPTION 'L-002: chargeback-only day should be 0 paid / 0 total / 0 bank / 0 card gross / 1 chargeback, got % / % / % / % / %',
+      v_paid_orders, v_total_gross, v_bank_gross, v_card_gross, v_chargebacks;
   END IF;
 END $$;
 SELECT ok(true, 'L-002: chargeback-only day reports 0 paid orders and 0 gross');
