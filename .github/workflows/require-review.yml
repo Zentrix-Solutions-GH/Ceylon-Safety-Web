@@ -65,10 +65,15 @@ jobs:
               pull_number: pr.number,
               per_page: 100,
             });
+            // previous_filename matters: moving a code file INTO docs/ left only a
+            // docs/ path behind, so the PR looked docs-only and skipped review. A
+            // renamed file counts as docs only if BOTH ends are docs. (L-002)
+            const isDocsPath = (f) => !!f && (
+              f.startsWith('docs/') || f === 'CLAUDE.md' || f === 'README.md'
+            );
             const allDocs = files.length > 0 && files.every(f =>
-              f.filename.startsWith('docs/') ||
-              f.filename === 'CLAUDE.md' ||
-              f.filename === 'README.md'
+              isDocsPath(f.filename) &&
+              (!f.previous_filename || isDocsPath(f.previous_filename))
             );
             if (allDocs) {
               console.log(`✓ Docs-only PR (${files.length} file(s)) — review not required.`);
@@ -133,6 +138,15 @@ jobs:
                   return data.permission;
                 })
                 .catch((e) => {
+                  // 404 is an ANSWER: GitHub resolved the request and says this login
+                  // is not a collaborator here. Bots answer this way — `Copilot` 404s
+                  // on this repo and can post reviews — and folding it into `null` gave
+                  // it the unknown-permission fallback, which the approval path reads
+                  // as trusted. Only a genuine failure is unknown. (L-002)
+                  if (e.status === 404) {
+                    console.log(`  ${login}: not a collaborator (404)`);
+                    return 'none';
+                  }
                   console.log(`  ${login}: permission lookup FAILED (${e.status ?? e.message})`);
                   return null;
                 });
@@ -197,10 +211,26 @@ jobs:
               per_page: 100,
             });
 
-            const headReviews = reviews.filter(r =>
-              r.commit_id === headSha &&
-              ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'].includes(r.state)
-            );
+            // GitHub's own rule: only a login's LATEST decisive review counts, and a
+            // COMMENTED review never decides anything. Without this collapse an old
+            // approval outlived a later block from the SAME person — and because the
+            // approval path assumes `true` on a failed permission lookup while the
+            // blocking path assumes `false`, that person was trusted to approve and
+            // not trusted to block, so their block vanished and their stale approval
+            // passed the gate. Reproduced: writer APPROVED then CHANGES_REQUESTED on
+            // one HEAD with the lookup down went from "Changes requested" to
+            // "Formally approved". Collapsing FIRST makes the outcome independent of
+            // what the lookup does, instead of tuning the two fallbacks against each
+            // other. (L-002)
+            const latestByLogin = new Map();
+            for (const r of reviews) {
+              if (r.commit_id !== headSha) continue;
+              if (!['APPROVED', 'CHANGES_REQUESTED'].includes(r.state)) continue;
+              const login = r.user?.login;
+              if (!login) continue;
+              latestByLogin.set(login, r); // listReviews is chronological: last wins
+            }
+            const headReviews = [...latestByLogin.values()];
 
             const blockingReviews = await filterAsync(
               headReviews.filter(r => r.state === 'CHANGES_REQUESTED'),
@@ -248,7 +278,12 @@ jobs:
             // Those go to pulls.listReviews, not issues.listComments.
             const allBodies = [
               ...issueComments.map(c => ({ body: c.body, user: c.user })),
-              ...reviews.map(r => ({ body: r.body, user: r.user })),
+              // DISMISSED excluded: dismissing a review is how a maintainer REVOKES it,
+              // but its body still names the HEAD sha and still says APPROVE, so without
+              // this filter the revoked approval kept passing the gate. (L-002)
+              ...reviews
+                .filter(r => r.state !== 'DISMISSED')
+                .map(r => ({ body: r.body, user: r.user })),
             ];
 
             // Collect all full-review comments that match this HEAD.
