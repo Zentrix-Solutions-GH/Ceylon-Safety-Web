@@ -43,6 +43,8 @@ const AUTHOR = 'author-user';
 
 type Entry = {
   state?: string;
+  submitted_at?: string;
+  id?: number;
   commit_id?: string;
   body?: string;
   user: { login: string } | null;
@@ -55,7 +57,7 @@ function run(opts: {
   permError?: boolean;
   eventName?: string;
   isPullRequest?: boolean;
-}): Promise<{ core: { setFailed: Mock }; calls: string[] }> {
+}): Promise<{ core: { setFailed: Mock }; calls: string[]; logs: string }> {
   const {
     reviews = [], comments = [], perms = {},
     permError = false, eventName = 'pull_request', isPullRequest = true,
@@ -100,13 +102,23 @@ function run(opts: {
     repo: { owner: 'o', repo: 'r' },
     payload: eventName === 'issue_comment'
       ? { issue: { number: 166, ...(isPullRequest ? { pull_request: {} } : {}) } }
-      : { pull_request: { number: 166 } },
+      : eventName === 'workflow_dispatch'
+        ? { inputs: { pr_number: '166' } }
+        : { pull_request: { number: 166 } },
   };
 
   const core = { setFailed: vi.fn() };
   const fn = new Function('github', 'context', 'core', `return (async () => {\n${approvalScript()}\n})();`);
   return fn(github, context, core).then(
-    () => ({ core, calls }) as { core: { setFailed: Mock }; calls: string[] },
+    () => ({
+      core,
+      calls,
+      // What the script printed. Without this the only observable was
+      // `setFailed`, and silence satisfied every "passes" assertion — a script
+      // that returned immediately looked identical to one that checked and
+      // approved. (L-002)
+      logs: logSpy.mock.calls.map((c) => String(c[0])).join('\n'),
+    }) as { core: { setFailed: Mock }; calls: string[]; logs: string },
   );
 }
 
@@ -118,21 +130,32 @@ const fullReview = (login: string, verdict: 'APPROVE' | 'REQUEST CHANGES'): Entr
   body: `## CeylonSafety PR Review\n\n**Reviewed Head:** ${HEAD}\n\n### Recommendation\n**${verdict}**`,
 });
 
+/**
+ * A "passes" case has to prove the gate reached a verdict. Asserting only
+ * `setFailed` was not called let an early return — or any script that did
+ * nothing at all — count as an approval: with `return;` at the top of the
+ * script, 30 of 46 tests still passed. The gate must SAY why it passed. (L-002)
+ */
+function expectApproved(core: { setFailed: Mock }, logs: string) {
+  expect(core.setFailed).not.toHaveBeenCalled();
+  expect(logs).toMatch(/✓ (Formally approved by|Full-review comment approves)/);
+}
+
 describe('Review Guard — approvals', () => {
   test('a trusted non-author approval passes', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('reviewer', 'APPROVED')],
       perms: { reviewer: 'write' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('an admin reviewer is trusted', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('reviewer', 'APPROVED')],
       perms: { reviewer: 'admin' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test("the author's own approval is rejected, and says so", async () => {
@@ -164,11 +187,11 @@ describe('Review Guard — approvals', () => {
   });
 
   test('a full-review comment from a trusted non-author passes', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       comments: [fullReview('reviewer', 'APPROVE')],
       perms: { reviewer: 'write' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test("a full-review comment from the author does not pass", async () => {
@@ -203,20 +226,20 @@ describe('Review Guard — blocking', () => {
   });
 
   test('a read-only outsider cannot block — public repo', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('outsider', 'CHANGES_REQUESTED'), review('reviewer', 'APPROVED')],
       perms: { outsider: 'read', reviewer: 'admin' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('an outsider full-review comment cannot block', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       comments: [fullReview('outsider', 'REQUEST CHANGES')],
       reviews: [review('reviewer', 'APPROVED')],
       perms: { outsider: 'read', reviewer: 'admin' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 });
 
@@ -224,19 +247,19 @@ describe('Review Guard — the permission lookup fails', () => {
   // The two paths need OPPOSITE fallbacks. One shared default silently reopened
   // whichever hole it did not suit.
   test('approval still counts, so a broken endpoint cannot lock dev', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('reviewer', 'APPROVED')],
       permError: true,
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('an outsider still cannot block', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('outsider', 'CHANGES_REQUESTED'), review('reviewer', 'APPROVED')],
       permError: true,
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test("the author's own block still sticks", async () => {
@@ -252,16 +275,19 @@ describe('Review Guard — the permission lookup fails', () => {
 
 describe('Review Guard — robustness', () => {
   test('a comment on a plain issue does not reach pulls.get', async () => {
-    const { core } = await run({ eventName: 'issue_comment', isPullRequest: false });
+    const { core, logs } = await run({ eventName: 'issue_comment', isPullRequest: false });
     expect(core.setFailed).not.toHaveBeenCalled();
+    // This case's pass is a deliberate skip, not an approval — so it asserts its
+    // OWN signal. Without it, a script that simply stopped would look the same.
+    expect(logs).toContain('Comment is on an issue, not a pull request');
   });
 
   test('a review by a deleted account does not throw', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review(null, 'APPROVED'), review('reviewer', 'APPROVED')],
       perms: { reviewer: 'admin' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('one API call per distinct login, even under Promise.all', async () => {
@@ -302,11 +328,11 @@ describe('Review Guard — only the latest decisive review per login counts', ()
   });
 
   test('block-then-approve passes — they changed their mind', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('writer', 'CHANGES_REQUESTED'), review('writer', 'APPROVED')],
       perms: { writer: 'write' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('one login flip-flopping cannot cancel ANOTHER reviewer’s block', async () => {
@@ -345,24 +371,24 @@ describe('Review Guard — a 404 is an answer, not a failed lookup', () => {
   });
 
   test('a 502 still counts as unknown, so dev cannot lock', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       reviews: [review('reviewer', 'APPROVED')],
       perms: { reviewer: 'ERROR' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 });
 
 describe('Review Guard — full-review comments', () => {
   test('APPROVE WITH FOLLOW-UPS is accepted', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       comments: [{
         user: { login: 'reviewer' },
         body: `## CeylonSafety PR Review\n\n**Reviewed Head:** ${HEAD}\n\n### Recommendation\n**APPROVE WITH FOLLOW-UPS**`,
       }],
       perms: { reviewer: 'write' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 
   test('a comment naming a DIFFERENT sha does not approve', async () => {
@@ -404,12 +430,12 @@ describe('Review Guard — full-review comments', () => {
   });
 
   test('a null comment body does not throw', async () => {
-    const { core } = await run({
+    const { core, logs } = await run({
       comments: [{ user: { login: 'someone' }, body: undefined }],
       reviews: [review('reviewer', 'APPROVED')],
       perms: { reviewer: 'admin' },
     });
-    expect(core.setFailed).not.toHaveBeenCalled();
+    expectApproved(core, logs);
   });
 });
 
@@ -423,12 +449,16 @@ describe('Review Guard — the step that decides whether review is required at a
     eventName?: string;
     prMissing?: boolean;
     getThrows?: boolean;
+    changedFiles?: number;
   }): Promise<boolean> {
     const {
       branch = 'feature/L-002-x', files = [], eventName = 'pull_request',
-      prMissing = false, getThrows = false,
+      prMissing = false, getThrows = false, changedFiles,
     } = opts;
-    const prData = { head: { ref: branch }, number: 166 };
+    const prData = {
+      head: { ref: branch }, number: 166,
+      changed_files: changedFiles ?? files.length,
+    };
     const github = {
       rest: {
         pulls: {
@@ -502,6 +532,35 @@ describe('Review Guard — the step that decides whether review is required at a
     expect(await runDocs({ files: [] })).toBe(false);
   });
 
+  test('a truncated file list REQUIRES review', async () => {
+    // listFiles stops at 3000. 3000 docs/ files plus one code file came back as
+    // a docs-only list, so the code file skipped review entirely.
+    expect(
+      await runDocs({ files: [{ filename: 'docs/a.md' }], changedFiles: 3001 }),
+    ).toBe(false);
+  });
+
+  test('a markdown file outside docs/ REQUIRES review', async () => {
+    expect(await runDocs({ files: [{ filename: 'app/notes.md' }] })).toBe(false);
+  });
+
+  test('a path merely containing "docs" is not a docs path', async () => {
+    expect(await runDocs({ files: [{ filename: 'lib/docs-helper.ts' }] })).toBe(false);
+  });
+
+  test('a workflow change REQUIRES review', async () => {
+    // .github/ is infrastructure, not documentation — including this very gate.
+    expect(
+      await runDocs({ files: [{ filename: '.github/workflows/require-review.yml' }] }),
+    ).toBe(false);
+  });
+
+  test('a code file DELETED from docs/ still REQUIRES review', async () => {
+    expect(
+      await runDocs({ files: [{ filename: 'docs/x.md' }, { filename: 'lib/a.ts' }] }),
+    ).toBe(false);
+  });
+
   test('workflow_dispatch always REQUIRES review', async () => {
     expect(await runDocs({ eventName: 'workflow_dispatch', files: docs })).toBe(false);
   });
@@ -551,5 +610,149 @@ describe('Review Guard — workflow wiring', () => {
     );
     const pr = doc.on.pull_request as { types: string[] };
     expect(pr.types).toEqual(expect.arrayContaining(['synchronize']));
+  });
+  test('neither the job nor its steps may swallow a failure', () => {
+    // `continue-on-error: true` anywhere here turns the gate into decoration,
+    // and no behavioural test can see it.
+    const doc = parseYaml(readFileSync(WORKFLOW, 'utf8')) as any;
+    const job = doc.jobs['check-review'];
+    expect(job['continue-on-error']).toBeUndefined();
+    expect(job.if).toBeUndefined();
+    for (const step of job.steps) {
+      expect(step['continue-on-error']).toBeUndefined();
+    }
+  });
+
+  test('the gate runs on dev and on main', () => {
+    const doc = parseYaml(readFileSync(WORKFLOW, 'utf8')) as any;
+    const on = doc.on ?? doc[true];
+    expect(on.pull_request.branches).toEqual(expect.arrayContaining(['dev', 'main']));
+    expect(on.pull_request_review.types).toEqual(expect.arrayContaining(['submitted', 'dismissed']));
+    expect(on.issue_comment).toBeDefined();
+  });
+
+});
+
+describe('Review Guard — defences nothing was testing', () => {
+  // Round 13. Each of these passed 46/46 while the defence was removed, so the
+  // code was right only by luck: the next edit would have reopened it in silence.
+
+  test('a COMMENTED review cannot overwrite a standing block', async () => {
+    // GitHub does not treat COMMENTED as a verdict. If it were allowed into the
+    // collapse it would erase the block, and a second approval would pass.
+    const { core } = await run({
+      reviews: [review('writer', 'CHANGES_REQUESTED'), review('writer', 'COMMENTED')],
+      perms: { writer: 'write' },
+    });
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('Changes requested'));
+  });
+
+  test('dismissing a block does not resurrect that login\'s older approval', async () => {
+    // Dismissal REVOKES a review. Skipping DISMISSED outright left the earlier
+    // APPROVED standing, so the gate passed after the block was waved away.
+    const { core } = await run({
+      reviews: [review('writer', 'APPROVED'), review('writer', 'DISMISSED')],
+      perms: { writer: 'write' },
+    });
+    expect(core.setFailed).toHaveBeenCalled();
+  });
+
+  test('a REQUEST CHANGES comment beats a formal approval', async () => {
+    // This repo's own /full-review skill posts blocks with `gh pr review --comment`.
+    // While approvals returned first, those blocks never ran.
+    const { core } = await run({
+      reviews: [review('r1', 'APPROVED')],
+      comments: [fullReview('r2', 'REQUEST CHANGES')],
+      perms: { r1: 'admin', r2: 'admin' },
+    });
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('Full-review comment requests changes'),
+    );
+  });
+
+  test('a REQUEST CHANGES comment beats an approving comment', async () => {
+    const { core } = await run({
+      comments: [fullReview('r1', 'APPROVE'), fullReview('r2', 'REQUEST CHANGES')],
+      perms: { r1: 'admin', r2: 'admin' },
+    });
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('Full-review comment requests changes'),
+    );
+  });
+
+  describe('every event that can run the gate reaches a real verdict', () => {
+    // Making the step return early on any of these left all 46 tests green while
+    // the gate waved the PR through.
+    for (const eventName of ['pull_request', 'pull_request_review', 'issue_comment']) {
+      test(`${eventName}: an unreviewed PR is blocked`, async () => {
+        const { core } = await run({ eventName });
+        expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('No review on HEAD'));
+      });
+
+      test(`${eventName}: a trusted approval passes`, async () => {
+        const { core, logs } = await run({
+          eventName, reviews: [review('reviewer', 'APPROVED')], perms: { reviewer: 'admin' },
+        });
+        expectApproved(core, logs);
+      });
+    }
+
+    test('workflow_dispatch resolves the PR number from its input', async () => {
+      const { core } = await run({ eventName: 'workflow_dispatch' });
+      expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('No review on HEAD'));
+    });
+  });
+
+  describe('the approve markers are not loose', () => {
+    const body = (b: string) => ({ user: { login: 'r' }, body: b });
+
+    test('"APPROVE" without the Recommendation heading does not approve', async () => {
+      const { core } = await run({
+        comments: [body(`## CeylonSafety PR Review\n\n**Reviewed Head:** ${HEAD}\n\nI would APPROVE this.`)],
+        perms: { r: 'admin' },
+      });
+      expect(core.setFailed).toHaveBeenCalled();
+    });
+
+    test('the review heading must be the CeylonSafety one', async () => {
+      const { core } = await run({
+        comments: [body(`## Some Other Review\n\n**Reviewed Head:** ${HEAD}\n\n### Recommendation\n**APPROVE**`)],
+        perms: { r: 'admin' },
+      });
+      expect(core.setFailed).toHaveBeenCalled();
+    });
+
+    test('a SHA differing in one character does not match', async () => {
+      // The old different-SHA case used all zeros, so even a one-character
+      // comparison passed it.
+      const nearly = HEAD.slice(0, 39) + (HEAD.endsWith('9') ? '8' : '9');
+      const { core } = await run({
+        comments: [body(`## CeylonSafety PR Review\n\n**Reviewed Head:** ${nearly}\n\n### Recommendation\n**APPROVE**`)],
+        perms: { r: 'admin' },
+      });
+      expect(core.setFailed).toHaveBeenCalled();
+    });
+  });
+
+  test('the newest review wins even when the list arrives out of order', async () => {
+    // The collapse used to take "last in the array wins" from listReviews'
+    // documented-but-unspecified "chronological" order. Here the array order
+    // contradicts submitted_at: the BLOCK is newer but listed first, so relying
+    // on array order would let the older approval through.
+    const { core } = await run({
+      reviews: [
+        { ...review('writer', 'CHANGES_REQUESTED'), submitted_at: '2026-12-24T10:00:00Z' },
+        { ...review('writer', 'APPROVED'), submitted_at: '2026-12-24T09:00:00Z' },
+      ],
+      perms: { writer: 'write' },
+    });
+    expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('Changes requested'));
+  });
+
+  test('triage permission is not write access', async () => {
+    const { core } = await run({
+      reviews: [review('triager', 'APPROVED')], perms: { triager: 'triage' },
+    });
+    expect(core.setFailed).toHaveBeenCalled();
   });
 });

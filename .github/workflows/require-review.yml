@@ -68,6 +68,16 @@ jobs:
             // previous_filename matters: moving a code file INTO docs/ left only a
             // docs/ path behind, so the PR looked docs-only and skipped review. A
             // renamed file counts as docs only if BOTH ends are docs. (L-002)
+            // listFiles stops at 3000 files. 3000 docs/ files plus one code file
+            // came back as a docs-only list, so the code file skipped review. If we
+            // did not see every file, we cannot call it docs-only. (L-002)
+            const changedFiles = pr.changed_files;
+            if (typeof changedFiles === 'number' && files.length !== changedFiles) {
+              console.log(
+                `✓ File list truncated (${files.length} of ${changedFiles}) — review required.`
+              );
+              return false;
+            }
             const isDocsPath = (f) => !!f && (
               f.startsWith('docs/') || f === 'CLAUDE.md' || f === 'README.md'
             );
@@ -156,7 +166,15 @@ jobs:
 
             // onUnknown says what to assume when the lookup cannot answer. The two
             // call sites need OPPOSITE defaults, which is why it is a parameter and
-            // not a property of the lookup:
+            // not a property of the lookup.
+            //
+            // Known limit, stated precisely: collapsing to one verdict per login makes
+            // the outcome independent of the lookup WITHIN a login, not across logins.
+            // If the endpoint is down, one person's block can still be dropped while a
+            // different (possibly untrusted) person's approval is honoured. Closing
+            // that needs a trusted answer about who may review, which is exactly what
+            // is unavailable at that moment.
+            //
             //   • approvals  → true,  so a broken endpoint cannot lock dev for
             //                  everyone, with no way to merge even the revert;
             //   • blocking   → false, so a broken endpoint cannot hand every GitHub
@@ -222,15 +240,33 @@ jobs:
             // "Formally approved". Collapsing FIRST makes the outcome independent of
             // what the lookup does, instead of tuning the two fallbacks against each
             // other. (L-002)
+            // listReviews' order is documented only as "chronological", without saying
+            // whether that means id or submitted_at, and paginate just appends pages.
+            // Sort explicitly rather than rely on it: if the order were ever wrong, an
+            // older approval would beat a newer block. (L-002)
+            const decisive = reviews
+              .filter(r => r.commit_id === headSha)
+              .filter(r => ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state))
+              .sort((a, b) => {
+                const ta = Date.parse(a.submitted_at ?? '') || 0;
+                const tb = Date.parse(b.submitted_at ?? '') || 0;
+                return ta !== tb ? ta - tb : (a.id ?? 0) - (b.id ?? 0);
+              });
+
             const latestByLogin = new Map();
-            for (const r of reviews) {
-              if (r.commit_id !== headSha) continue;
-              if (!['APPROVED', 'CHANGES_REQUESTED'].includes(r.state)) continue;
+            for (const r of decisive) {
               const login = r.user?.login;
               if (!login) continue;
-              latestByLogin.set(login, r); // listReviews is chronological: last wins
+              latestByLogin.set(login, r); // sorted above: last wins
             }
-            const headReviews = [...latestByLogin.values()];
+
+            // DISMISSED has to OVERWRITE before it is dropped. Skipping it outright
+            // left the login's older review standing, so dismissing a block
+            // resurrected that same person's earlier approval and the gate passed.
+            // A dismissed latest state means this login has no live verdict at all.
+            // COMMENTED is excluded from `decisive` for the opposite reason: it must
+            // never overwrite a standing block. (L-002)
+            const headReviews = [...latestByLogin.values()].filter(r => r.state !== 'DISMISSED');
 
             const blockingReviews = await filterAsync(
               headReviews.filter(r => r.state === 'CHANGES_REQUESTED'),
@@ -245,16 +281,13 @@ jobs:
               return;
             }
 
-            const approvingReviews = await filterAsync(
-              headReviews.filter(r => r.state === 'APPROVED'),
-              isTrustedReviewer
-            );
-            if (approvingReviews.length > 0) {
-              const names = approvingReviews.map(r => r.user.login).join(', ');
-              console.log(`✓ Formally approved by: ${names} on HEAD (${headSha.slice(0, 7)}).`);
-              return;
-            }
-
+            // Comment-based blocks are gathered BEFORE any approval can return.
+            // Ordering was: formal block, formal approve (return), comment block.
+            // So a REQUEST CHANGES comment never ran once any formal approval
+            // existed — and this repo's own /full-review skill posts its blocks
+            // that way (`gh pr review --comment`), so the project's review tool
+            // could not actually block. A block beats an approval, whichever
+            // channel it arrives on. (L-002)
             // ── 2. Full-review comments (CeylonSafety review tool) ──────────
             // A full-review comment must:
             //   • Contain "## CeylonSafety PR Review" (identifies the tool format)
@@ -300,6 +333,16 @@ jobs:
                 `Full-review comment requests changes on HEAD (${headSha.slice(0, 7)}) ` +
                 `— by ${blockingComments[0].user.login}. Fix the issues and push a new commit.`
               );
+              return;
+            }
+
+            const approvingReviews = await filterAsync(
+              headReviews.filter(r => r.state === 'APPROVED'),
+              isTrustedReviewer
+            );
+            if (approvingReviews.length > 0) {
+              const names = approvingReviews.map(r => r.user.login).join(', ');
+              console.log(`✓ Formally approved by: ${names} on HEAD (${headSha.slice(0, 7)}).`);
               return;
             }
 
