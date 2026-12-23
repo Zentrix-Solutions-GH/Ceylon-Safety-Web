@@ -478,10 +478,14 @@ jobs:
               ([.keys[] | select(endswith(".dump.age")) | day | select(. <= $today)] | max) as $newest
               | if $newest == null then [] else [.keys[] | select(day <= $cutoff and day != $newest)] end')"
             deleted="$(printf '%s' "$doomed_json" | jq 'length')"
-            if [ "$deleted" -gt 0 ]; then
+            # delete-objects accepts at most 1000 keys per call; chunk so a
+            # future retention change (or a one-time import) can't exceed it.
+            chunk=0
+            while [ "$chunk" -lt "$deleted" ]; do
               aws s3api delete-objects --bucket "$BACKUP_BUCKET" \
-                --delete "$(printf '%s' "$doomed_json" | jq -c '{Objects: map({Key: .}), Quiet: true}')" >/dev/null
-            fi
+                --delete "$(printf '%s' "$doomed_json" | jq -c --argjson c "$chunk" '{Objects: (.[$c:$c+1000] | map({Key: .})), Quiet: true}')" >/dev/null
+              chunk=$((chunk + 1000))
+            done
             echo "Pruned $tier/: listed $listed, deleted $deleted, skipped $skipped unrecognised"
           }
           prune_tier daily "$DAILY_DAYS"

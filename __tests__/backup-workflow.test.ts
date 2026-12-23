@@ -48,11 +48,15 @@
  *                              --output; no matches prints "{}" or, with
  *                              FAKE_LIST_EMPTY, nothing at all)
  *   aws s3api head-object --bucket B --key K
- *   aws s3api delete-object --bucket B --key K   (missing key succeeds, as in S3)
+ *   aws s3api delete-object --bucket B --key K    (missing key succeeds, as in S3;
+ *                              the workflow itself no longer calls this singular
+ *                              form — kept for stub completeness only)
+ *   aws s3api delete-objects --bucket B --delete '{"Objects":[...],"Quiet":true}'
+ *                              (batched; what the prune step actually calls)
  *
  * FAKE_* switches (all passed through the env argument of sb.run):
  *   FAKE_AWS_FAIL       comma list: list, read, upload (the daily object PUT only),
- *                       head (head-object only), delete (delete-object only),
+ *                       head (head-object only), delete (delete-object/delete-objects only),
  *                       slipread, slipwrite (slip copies, with the real
  *                       "download failed: s3://..." text), cpfail:<substring> (any cp
  *                       whose destination contains the substring)
@@ -610,9 +614,11 @@ if (svc === 's3api' && cmd === 'list-objects-v2') {
     const hasMore = (page + 1) * pageSize < Contents.length;
     const resp = { Contents: slice, IsTruncated: hasMore };
     if (hasMore) resp.NextContinuationToken = 'page' + (page + 1);
-    console.log(JSON.stringify(resp)); process.exit(0);
+    // writeSync (not console.log) so a large single page is never truncated
+    // by process.exit(0) racing an async pipe flush.
+    fs.writeSync(1, JSON.stringify(resp) + '\n'); process.exit(0);
   }
-  console.log(JSON.stringify({ Contents })); process.exit(0);
+  fs.writeSync(1, JSON.stringify({ Contents }) + '\n'); process.exit(0);
 }
 if (svc === 's3api' && cmd === 'head-object') {
   if (fail.includes('head')) die('head failed', 254);
@@ -2119,6 +2125,26 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     seedPairs("daily", TODAY, "2026-11-01", "2026-10-01");
     succeeded(prune());
     expect(calls("delete-objects")).toHaveLength(1);
+  });
+
+  // delete-objects accepts at most 1000 keys per call. 502 ancient pairs =
+  // 1004 keys; one pair (the newest) is protected, leaving exactly 1002
+  // doomed keys — just past the 1000 boundary, so this must chunk into 2 calls.
+  test("more than 1000 doomed keys are deleted across multiple chunked batch calls", () => {
+    const ancientDates = Array.from({ length: 502 }, (_, i) => {
+      const d = new Date(Date.UTC(2000, 0, 1) + i * 86_400_000);
+      return d.toISOString().slice(0, 10);
+    });
+    seedPairs("daily", ...ancientDates);
+    succeeded(prune());
+    const batches = calls("delete-objects");
+    expect(batches).toHaveLength(2);
+    expect(deletedKeys()).toHaveLength(1002);
+    for (const line of batches) {
+      const m = /--delete (.*)$/.exec(line);
+      const count = JSON.parse(m![1]).Objects.length;
+      expect(count).toBeLessThanOrEqual(1000);
+    }
   });
 });
 

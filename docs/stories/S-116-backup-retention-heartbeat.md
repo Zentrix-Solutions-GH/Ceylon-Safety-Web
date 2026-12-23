@@ -434,6 +434,33 @@ fail for the right reasons, not by luck.
 
 ## Review notes
 
+### /full-review (PR #163, HEAD e555691, Mode B — second full pass, on request)
+
+3 new P2s on `prune_tier()`: (1) `delete-objects` has no chunking guard for
+>1000 doomed keys in one run; (2) the test-stub surface comment in
+`__tests__/backup-workflow.test.ts` still named `delete-object` (singular)
+after the batching fix made it dead reference; (3) claimed no test ties the
+run book's lifecycle `Days` (15/63/400) to the workflow's
+`DAILY_DAYS`/`WEEKLY_DAYS`/`MONTHLY_DAYS` constants — checked, this was a
+false positive, that test already exists (`the expiry Days match...`, added
+in the original `49e8651` commit). Fixed (1) and (2) on request:
+`prune_tier()` now slices `doomed_json` into ≤1000-key chunks per
+`delete-objects` call; the stub comment now lists both `delete-object`
+(unused by the workflow, kept for stub completeness) and `delete-objects`
+(what the workflow actually calls). Added a dedicated test seeding 502 pairs
+(1002 doomed keys after the newest-dump exemption) asserting exactly 2
+chunked batch calls, no call exceeding 1000 keys.
+
+While writing that test, found and fixed an unrelated pre-existing bug in
+the test stub itself: `list-objects-v2`'s `console.log(...); process.exit(0)`
+truncated any single-page JSON response over ~64KB (Node's `process.exit`
+can race an async pipe flush) — invisible until a test pushed over 1000
+seeded keys through one listing call. Switched both response-emission sites
+in the stub to synchronous `fs.writeSync(1, ...)`. Test-infra fix only; does
+not change the production workflow.
+
+211/211 tests pass (1 new); `scripts/check.sh` 10/10.
+
 ### /full-review (PR #163, HEAD 4f0f11e, Mode B — Delivery + Risk subagents)
 
 No P0/P1 findings. Confirmed AC1/AC2/AC4/AC5 fully implemented and tested with
