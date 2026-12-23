@@ -7,9 +7,16 @@
 -- checked: a row seeded but unmapped (the L-004 defect, which silently removed a
 -- nav link from Admins) and a mapped permission never seeded (which would let
 -- server code believe in a permission the database will refuse).
+--
+-- Server-only permissions are deliberately NOT compared. They are granted in
+-- server code only and are never seeded as role_permissions rows, so including
+-- them would make every set_eq below fail. Current list, from
+-- SERVER_ONLY_PERMISSIONS in lib/auth/permissions.ts:
+--   orders.grant
+--   support.download
 
 BEGIN;
-SELECT plan(3);
+SELECT plan(4);
 
 -- admin: 19 permission(s) from PERMISSION_MAP.admin
 SELECT set_eq(
@@ -61,8 +68,15 @@ SELECT set_eq(
   'editor: role_permissions rows match PERMISSION_MAP.editor exactly (auth-design §11)'
 );
 
--- No role outside the map may hold rows: deny-by-default, and a role that
--- gains rows without a map entry would pass the database and fail server code.
+-- super_admin is a known role with no PERMISSION_MAP entry: it must hold no rows.
+SELECT is_empty(
+  $$ SELECT action FROM public.role_permissions WHERE role = 'super_admin' $$,
+  'super_admin holds no role_permissions rows (it short-circuits every permission check)'
+);
+
+-- Catch-all: no role outside the map may hold rows, including a role this
+-- generator has never heard of. Deny-by-default — a role that gains rows
+-- without a map entry would pass the database and fail server code.
 SELECT is_empty(
   $$ SELECT DISTINCT role FROM public.role_permissions WHERE role NOT IN ('admin', 'editor') $$,
   'no role_permissions rows for a role absent from PERMISSION_MAP'

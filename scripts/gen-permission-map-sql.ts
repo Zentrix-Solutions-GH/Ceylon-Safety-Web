@@ -19,11 +19,25 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { PERMISSION_MAP, SERVER_ONLY_PERMISSIONS } from "../lib/auth/permissions";
+import type { UserRole } from "../types/auth";
 
 const OUT = "supabase/tests/permission-map.generated.test.sql";
 
 /** Roles that hold role_permissions rows. super_admin passes everything without rows. */
 const MAPPED_ROLES = Object.keys(PERMISSION_MAP).sort();
+
+/**
+ * Every role the application knows about. `satisfies` makes tsc fail if UserRole
+ * gains a member and this list is not updated, so a new role cannot quietly skip
+ * the per-role assertions below. A role here but absent from PERMISSION_MAP must
+ * hold no rows at all, and gets its own named assertion rather than relying on
+ * the catch-all — super_admin is the live case: it short-circuits every check in
+ * hasPermission, so seeding it rows would be meaningless at best and misleading
+ * at worst.
+ */
+const ALL_ROLES = ["super_admin", "admin", "editor"] as const satisfies readonly UserRole[];
+
+const UNMAPPED_ROLES = ALL_ROLES.filter((r) => !MAPPED_ROLES.includes(r)).sort();
 
 function sqlStr(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
@@ -38,7 +52,7 @@ function expectedFor(role: string): string[] {
 
 function build(): string {
   const lines: string[] = [];
-  const planCount = MAPPED_ROLES.length + 1;
+  const planCount = MAPPED_ROLES.length + UNMAPPED_ROLES.length + 1;
 
   lines.push("-- GENERATED FILE — DO NOT EDIT BY HAND.");
   lines.push("-- Source: lib/auth/permissions.ts via scripts/gen-permission-map-sql.ts");
@@ -49,6 +63,14 @@ function build(): string {
   lines.push("-- checked: a row seeded but unmapped (the L-004 defect, which silently removed a");
   lines.push("-- nav link from Admins) and a mapped permission never seeded (which would let");
   lines.push("-- server code believe in a permission the database will refuse).");
+  lines.push("--");
+  lines.push("-- Server-only permissions are deliberately NOT compared. They are granted in");
+  lines.push("-- server code only and are never seeded as role_permissions rows, so including");
+  lines.push("-- them would make every set_eq below fail. Current list, from");
+  lines.push("-- SERVER_ONLY_PERMISSIONS in lib/auth/permissions.ts:");
+  for (const p of [...SERVER_ONLY_PERMISSIONS].sort()) {
+    lines.push(`--   ${p}`);
+  }
   lines.push("");
   lines.push("BEGIN;");
   lines.push(`SELECT plan(${planCount});`);
@@ -76,9 +98,23 @@ function build(): string {
     lines.push("");
   }
 
+  for (const role of UNMAPPED_ROLES) {
+    lines.push(`-- ${role} is a known role with no PERMISSION_MAP entry: it must hold no rows.`);
+    lines.push("SELECT is_empty(");
+    lines.push(
+      `  $$ SELECT action FROM public.role_permissions WHERE role = ${sqlStr(role)} $$,`
+    );
+    lines.push(
+      `  ${sqlStr(`${role} holds no role_permissions rows (it short-circuits every permission check)`)}`
+    );
+    lines.push(");");
+    lines.push("");
+  }
+
   const mappedList = MAPPED_ROLES.map((r) => sqlStr(r)).join(", ");
-  lines.push("-- No role outside the map may hold rows: deny-by-default, and a role that");
-  lines.push("-- gains rows without a map entry would pass the database and fail server code.");
+  lines.push("-- Catch-all: no role outside the map may hold rows, including a role this");
+  lines.push("-- generator has never heard of. Deny-by-default — a role that gains rows");
+  lines.push("-- without a map entry would pass the database and fail server code.");
   lines.push("SELECT is_empty(");
   lines.push(
     `  $$ SELECT DISTINCT role FROM public.role_permissions WHERE role NOT IN (${mappedList}) $$,`
