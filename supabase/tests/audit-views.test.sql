@@ -657,6 +657,116 @@ BEGIN
 END $$;
 SELECT ok(true, 'EC8: 23:30 UTC order appears under next day (2026-10-15) in Asia/Colombo');
 
+-- L-002: chargeback rows must NOT be counted as paid orders or as gross income.
+-- Dashboard money rule (2026-12-23 admin dashboard design, 5.1): chargebacks are
+-- excluded from income and from the orders count; the `chargebacks` column still
+-- reports them. Both orders below land on 2027-06-15 in Asia/Colombo — a day no seed
+-- or other test touches, and each block asserts the day is empty before it inserts.
+DO $$
+DECLARE
+  v_paid_id       uuid;
+  v_chargeback_id uuid;
+  v_paid_orders   bigint;
+  v_total_gross   bigint;
+  v_card_gross    bigint;
+  v_bank_gross    bigint;
+  v_chargebacks   bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-15') THEN
+    RAISE EXCEPTION 'L-002: test day 2027-06-15 is not empty — pick another date';
+  END IF;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    1000, 0, 1000,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-15 06:00:00+00'
+  ) RETURNING id INTO v_paid_id;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-CHARGEBACK', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    5000, 0, 5000,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-15 07:00:00+00'
+  ) RETURNING id INTO v_chargeback_id;
+
+  SELECT paid_orders, total_gross_cents, card_gross_cents, bank_gross_cents, chargebacks
+    INTO v_paid_orders, v_total_gross, v_card_gross, v_bank_gross, v_chargebacks
+  FROM public.report_daily_sales
+  WHERE sale_date = '2027-06-15';
+
+  DELETE FROM public.orders WHERE id IN (v_paid_id, v_chargeback_id);
+
+  IF v_paid_orders IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'L-002: paid_orders should be 1 (chargeback excluded), got %', v_paid_orders;
+  END IF;
+  IF v_total_gross IS DISTINCT FROM 1000 THEN
+    RAISE EXCEPTION 'L-002: total_gross_cents should be 1000 (chargeback excluded), got %', v_total_gross;
+  END IF;
+  IF v_card_gross IS DISTINCT FROM 1000 THEN
+    RAISE EXCEPTION 'L-002: card_gross_cents should be 1000 (chargeback excluded), got %', v_card_gross;
+  END IF;
+  IF v_bank_gross IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'L-002: bank_gross_cents should be 0 (no bank_transfer order), got %', v_bank_gross;
+  END IF;
+  IF v_chargebacks IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'L-002: chargebacks should still report 1, got %', v_chargebacks;
+  END IF;
+END $$;
+SELECT ok(true, 'L-002: chargeback excluded from paid_orders and gross, still counted in chargebacks');
+
+-- L-002: a day with only chargebacks still appears, with zero paid orders and zero gross.
+DO $$
+DECLARE
+  v_id          uuid;
+  v_paid_orders bigint;
+  v_total_gross bigint;
+  v_bank_gross  bigint;
+  v_chargebacks bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-16') THEN
+    RAISE EXCEPTION 'L-002: test day 2027-06-16 is not empty — pick another date';
+  END IF;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-CB-ONLY', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    2500, 0, 2500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'bank_transfer', '2027-06-16 06:00:00+00'
+  ) RETURNING id INTO v_id;
+
+  SELECT paid_orders, total_gross_cents, bank_gross_cents, chargebacks
+    INTO v_paid_orders, v_total_gross, v_bank_gross, v_chargebacks
+  FROM public.report_daily_sales
+  WHERE sale_date = '2027-06-16';
+
+  DELETE FROM public.orders WHERE id = v_id;
+
+  IF v_paid_orders IS DISTINCT FROM 0
+     OR v_total_gross IS DISTINCT FROM 0
+     OR v_bank_gross IS DISTINCT FROM 0
+     OR v_chargebacks IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'L-002: chargeback-only day should be 0 paid / 0 gross / 0 bank gross / 1 chargeback, got % / % / % / %',
+      v_paid_orders, v_total_gross, v_bank_gross, v_chargebacks;
+  END IF;
+END $$;
+SELECT ok(true, 'L-002: chargeback-only day reports 0 paid orders and 0 gross');
+
 -- Anon cannot read report views (SELECT revoked)
 SET ROLE anon;
 SELECT throws_ok(
