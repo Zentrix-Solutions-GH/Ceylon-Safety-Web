@@ -5,8 +5,19 @@
  * supabase/migrations/20261029000003_seed_content.sql, except for names in
  * SERVER_ONLY_PERMISSIONS which are server-code-only and never seeded.
  *
- * AC8: supabase/tests/permission-map.test.ts compares PERMISSION_MAP.admin
- * against the DB rows and fails the build if they differ.
+ * AC8 / L-006: supabase/tests/permission-map.generated.test.sql is generated from
+ * this file by scripts/gen-permission-map-sql.ts and compares every role here
+ * against the seeded role_permissions rows, in both directions. It runs under
+ * pgTAP in the db-tests CI job on a clean database, so a change made here and
+ * not in a migration (or the reverse) fails the build.
+ *
+ * Regenerate after editing this file:
+ *   npx tsx scripts/gen-permission-map-sql.ts
+ *
+ * The earlier AC8 test (supabase/tests/permission-map.test.ts) claimed to do this
+ * but could never run: vitest.config.ts excludes supabase/tests/**, so it was
+ * never collected. That is how orders.export stayed seeded-but-unmapped for a
+ * month (L-004).
  */
 
 /** Seeded role_permissions actions for the Admin role. */
@@ -27,6 +38,9 @@ const ADMIN_PERMISSIONS = [
   "bank_transfers.review",
   "download_requests.review",
   "orders.read",
+  // Seeded for admin by 20261125000001_orders_export_permission.sql.
+  // Gates the Insights group in AdminSidebar; deliberately not an editor row.
+  "orders.export",
   "users.read",
   "users.suspend",
   // L-001: /admin/dashboard. Seeded by 20261223000004_dashboard_view_permission.sql.

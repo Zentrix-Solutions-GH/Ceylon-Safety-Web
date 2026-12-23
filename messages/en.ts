@@ -437,6 +437,7 @@ const en = {
   "admin.role.admin": "Admin",
   "admin.role.editor": "Editor",
   "admin.role.super_admin": "Super Admin",
+  "admin.nav_label": "Admin navigation",
   "admin.nav.today": "Today",
   "admin.nav.dashboard": "Dashboard",
   "admin.nav.work_queues": "Work queues",

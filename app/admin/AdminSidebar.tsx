@@ -166,7 +166,7 @@ export default function AdminSidebar({ role, badgeCounts, ordersNeedingReview = 
 
       <nav
         id="admin-sidebar"
-        aria-label="Admin navigation"
+        aria-label={t("admin.nav_label")}
         className={[
           "fixed inset-y-0 left-0 z-30 w-56 flex-col border-r bg-background overflow-y-auto",
           "flex md:static md:flex",
