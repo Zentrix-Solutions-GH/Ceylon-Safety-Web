@@ -581,10 +581,17 @@ describe('Review Guard — the step that decides whether review is required at a
 describe('Review Guard — workflow wiring', () => {
   // These assert on the YAML, not the scripts. Inverting the gate below is a total
   // bypass that no script-level test can see, because it is not JavaScript.
+  type Step = {
+    name: string; id?: string; if?: string; uses?: string;
+    'continue-on-error'?: boolean;
+  };
+  type Trigger = { branches?: string[]; types?: string[] };
   const doc = parseYaml(readFileSync(WORKFLOW, 'utf8')) as {
-    on: Record<string, unknown>;
+    on: Record<string, Trigger | undefined>;
     jobs: Record<string, {
-      steps: Array<{ name: string; id?: string; if?: string; uses?: string }>;
+      if?: string;
+      'continue-on-error'?: boolean;
+      steps: Step[];
     }>;
   };
   const steps = doc.jobs['check-review'].steps;
@@ -608,13 +615,11 @@ describe('Review Guard — workflow wiring', () => {
     expect(Object.keys(doc.on)).toEqual(
       expect.arrayContaining(['pull_request', 'pull_request_review']),
     );
-    const pr = doc.on.pull_request as { types: string[] };
-    expect(pr.types).toEqual(expect.arrayContaining(['synchronize']));
+    expect(doc.on.pull_request?.types).toEqual(expect.arrayContaining(['synchronize']));
   });
   test('neither the job nor its steps may swallow a failure', () => {
     // `continue-on-error: true` anywhere here turns the gate into decoration,
     // and no behavioural test can see it.
-    const doc = parseYaml(readFileSync(WORKFLOW, 'utf8')) as any;
     const job = doc.jobs['check-review'];
     expect(job['continue-on-error']).toBeUndefined();
     expect(job.if).toBeUndefined();
@@ -624,11 +629,11 @@ describe('Review Guard — workflow wiring', () => {
   });
 
   test('the gate runs on dev and on main', () => {
-    const doc = parseYaml(readFileSync(WORKFLOW, 'utf8')) as any;
-    const on = doc.on ?? doc[true];
-    expect(on.pull_request.branches).toEqual(expect.arrayContaining(['dev', 'main']));
-    expect(on.pull_request_review.types).toEqual(expect.arrayContaining(['submitted', 'dismissed']));
-    expect(on.issue_comment).toBeDefined();
+    expect(doc.on.pull_request?.branches).toEqual(expect.arrayContaining(['dev', 'main']));
+    expect(doc.on.pull_request_review?.types).toEqual(
+      expect.arrayContaining(['submitted', 'dismissed']),
+    );
+    expect(doc.on.issue_comment).toBeDefined();
   });
 
 });
