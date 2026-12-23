@@ -115,58 +115,76 @@ jobs:
             // every real approval and would have locked dev for everyone, with no
             // way to merge the revert. Ask the permissions API instead. (L-002)
             const permCache = new Map();
-            const hasWriteAccess = async (login) => {
-              if (!login) return false;
+            const WRITE_LEVELS = ['admin', 'write', 'maintain'];
+
+            // Returns the permission string, or null when the lookup could not
+            // answer. The PROMISE is cached, not the result: filterAsync fires these
+            // through Promise.all, and caching the result let two parallel checks for
+            // the same login both miss the cache and both call the API. (L-002)
+            const permissionOf = (login) => {
               if (permCache.has(login)) return permCache.get(login);
-              let ok;
-              try {
-                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  username: login,
+              const p = github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: login,
+              })
+                .then(({ data }) => {
+                  console.log(`  ${login}: permission=${data.permission}`);
+                  return data.permission;
+                })
+                .catch((e) => {
+                  console.log(`  ${login}: permission lookup FAILED (${e.status ?? e.message})`);
+                  return null;
                 });
-                ok = ['admin', 'write', 'maintain'].includes(data.permission);
-                console.log(`  ${login}: permission=${data.permission} → ${ok ? 'trusted' : 'NOT trusted'}`);
-              } catch (e) {
-                // The token may not be allowed to read collaborator permissions.
-                // Failing closed here would block every PR forever — the exact
-                // lockout this rewrite exists to prevent — so fall back to the
-                // weaker but safe rule: anyone who is not the author counts.
-                // Logged loudly so a silent downgrade is impossible to miss.
-                ok = true;
-                console.log(`  ${login}: permission lookup FAILED (${e.status ?? e.message}) — falling back to the non-author rule`);
+              permCache.set(login, p);
+              return p;
+            };
+
+            // onUnknown says what to assume when the lookup cannot answer. The two
+            // call sites need OPPOSITE defaults, which is why it is a parameter and
+            // not a property of the lookup:
+            //   • approvals  → true,  so a broken endpoint cannot lock dev for
+            //                  everyone, with no way to merge even the revert;
+            //   • blocking   → false, so a broken endpoint cannot hand every GitHub
+            //                  user on this public repo the power to hold a story PR
+            //                  red indefinitely.
+            // Sharing one fallback silently reopened whichever hole it did not suit.
+            const hasWriteAccess = async (login, onUnknown) => {
+              if (!login) return false;
+              const permission = await permissionOf(login);
+              if (permission === null) {
+                console.log(`  ${login}: unknown permission → assuming ${onUnknown}`);
+                return onUnknown;
               }
-              permCache.set(login, ok);
-              return ok;
+              return WRITE_LEVELS.includes(permission);
             };
 
             // Diagnostic only, never a decision. Reviewers are checked lazily and the
             // author short-circuits before the lookup, so without this probe the first
-            // time we would learn whether GITHUB_TOKEN may call the permissions
-            // endpoint is when a real approval arrives — too late if it cannot. The
-            // result is cached and unused: the author is rejected before the cache is
-            // ever read. (L-002)
+            // run to exercise the permissions endpoint would be the one carrying a
+            // real approval — too late if the token may not call it. The cached entry
+            // is never read for a decision: the author is rejected before the cache
+            // is consulted on the approval path, and accepted before it on the
+            // blocking path. (L-002)
             console.log('Permissions endpoint reachability probe:');
-            await hasWriteAccess(prAuthor);
+            await hasWriteAccess(prAuthor, true);
 
             const filterAsync = async (arr, fn) => {
               const keep = await Promise.all(arr.map(fn));
               return arr.filter((_, i) => keep[i]);
             };
 
-            // Approvals: must be someone other than the author, with write access.
+            // Approvals: someone other than the author, with write access.
             const isTrustedReviewer = async (c) => {
               const login = c.user?.login;
-              return !!login && login !== prAuthor && await hasWriteAccess(login);
+              return !!login && login !== prAuthor && await hasWriteAccess(login, true);
             };
-            // Blocking: the author may block their own PR (self-flagged problems
-            // must stick), but a passer-by may not. This repository is public, so
-            // without the write-access test any GitHub user could hold a story PR
-            // red indefinitely. (L-002)
+            // Blocking: the author may block their own PR (a self-flagged problem must
+            // stick), but a passer-by may not.
             const isTrustedBlocker = async (c) => {
               const login = c.user?.login;
               if (!login) return false;
-              return login === prAuthor || await hasWriteAccess(login);
+              return login === prAuthor || await hasWriteAccess(login, false);
             };
 
             // ── 1. Formal GitHub reviews ────────────────────────────────────
