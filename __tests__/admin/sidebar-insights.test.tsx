@@ -78,7 +78,8 @@ describe("L-004: the permission map itself", () => {
   });
 
   it("admin map length still matches the seeded admin row count (seed.test.sql AC4)", () => {
-    // Both numbers must move together. 19 = 18 original + orders.export.
-    expect(PERMISSION_MAP.admin).toHaveLength(19);
+    // Both numbers must move together.
+    // 20 = 18 original + orders.export (L-004) + dashboard.view (L-001).
+    expect(PERMISSION_MAP.admin).toHaveLength(20);
   });
 });
