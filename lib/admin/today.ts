@@ -113,10 +113,12 @@ let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
 /**
  * Returns the IDs of all super_admin accounts so they can be excluded from
  * queue counts visible to Admins/Maintainers (design section 4.5).
+ * Exported so the dashboard (L-001) applies the exact same exclusion — the
+ * Today list, the sidebar badge and the dashboard card must never disagree.
  * Uses service role to read across RLS. Cached for 5 minutes (super_admin
  * membership changes rarely; avoids a service-role round-trip on every request).
  */
-async function getSuperAdminIds(): Promise<string[]> {
+export async function getSuperAdminIds(): Promise<string[]> {
   const now = Date.now();
   if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
   const { data, error } = await createSupabaseServiceRoleClient()
@@ -136,9 +138,9 @@ async function getSuperAdminIds(): Promise<string[]> {
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────
 
-type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+export type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-async function countComments(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
+export async function countComments(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");

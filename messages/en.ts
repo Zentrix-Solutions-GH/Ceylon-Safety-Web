@@ -438,6 +438,7 @@ const en = {
   "admin.role.editor": "Editor",
   "admin.role.super_admin": "Super Admin",
   "admin.nav.today": "Today",
+  "admin.nav.dashboard": "Dashboard",
   "admin.nav.work_queues": "Work queues",
   "admin.nav.comments": "Comments",
   "admin.nav.bank_transfers": "Bank transfers",
@@ -533,6 +534,38 @@ const en = {
   "admin.today.age_hours_suffix": "h ago",
   "admin.today.age_days_suffix": "d ago",
   "admin.today.today_orders_currency": "LKR",
+
+  // L-001: Admin dashboard (/admin/dashboard)
+  "admin.dashboard.page_title": "Dashboard",
+  "admin.dashboard.heading": "Dashboard",
+  "admin.dashboard.error_not_allowed": "You do not have permission to see the dashboard.",
+  "admin.dashboard.error_mfa_required": "Enter the code from your authenticator app.",
+  "admin.dashboard.error_reauth_required": "Please sign in again to continue.",
+  "admin.dashboard.error_rate_limited": "Too many requests. Please wait and try again.",
+  "admin.dashboard.error_generic": "Could not load the dashboard.",
+  "admin.dashboard.retry": "Try again",
+
+  "admin.dashboard.gross_sales_title": "Gross sales (LKR)",
+  "admin.dashboard.gross_sales_note": "This month, before any costs",
+  "admin.dashboard.orders_title": "Paid orders",
+  "admin.dashboard.orders_note": "This month",
+  "admin.dashboard.users_title": "Registered users",
+  "admin.dashboard.users_note": "Total, staff not counted",
+  "admin.dashboard.comments_title": "Comments waiting",
+  "admin.dashboard.documents_title": "Published documents",
+  "admin.dashboard.downloads_title": "Downloads this month",
+  "admin.dashboard.articles_title": "Published articles",
+  "admin.dashboard.videos_title": "Published videos",
+
+  "admin.dashboard.preview_empty": "Nothing yet",
+  "admin.dashboard.card_link_aria": "Open {area}",
+
+  // Chart accessibility (design §8.2: the chart must not be sighted-only)
+  "admin.dashboard.chart_aria_gross_sales": "Gross sales for the last 12 months",
+  "admin.dashboard.chart_aria_orders": "Paid orders for the last 12 months",
+  "admin.dashboard.chart_aria_users": "Registered users for the last 12 months",
+  "admin.dashboard.chart_summary":
+    "From {first} in {firstMonth} to {last} in {lastMonth}.",
 
   // S-098: Admin download requests queue
   "admin.download_requests.page_title": "Download Requests",

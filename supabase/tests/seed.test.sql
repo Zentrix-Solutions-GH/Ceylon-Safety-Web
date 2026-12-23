@@ -187,8 +187,9 @@ SELECT ok(
 -- Admin permission count
 SELECT is(
   (SELECT count(*)::int FROM public.role_permissions WHERE role = 'admin'),
-  19,
-  'AC4: admin has exactly 19 role_permissions rows'
+  -- 20 since L-001 added dashboard.view (20261223000002_dashboard_view_permission.sql)
+  20,
+  'AC4: admin has exactly 20 role_permissions rows'
 );
 
 -- Editor has 15 permission rows (articles.*, videos.*, documents.*, etc.)
@@ -399,8 +400,9 @@ SELECT is(
 
 SELECT is(
   (SELECT count(*)::int FROM public.role_permissions WHERE role = 'admin'),
-  19,
-  'AC8: role_permissions rows only for admin (19)'
+  -- 20 since L-001 added dashboard.view
+  20,
+  'AC8: role_permissions rows only for admin (20)'
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
