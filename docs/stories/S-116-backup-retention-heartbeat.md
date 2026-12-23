@@ -315,6 +315,24 @@ pull the growing `slips/` keys onto the runner); per-key `delete-object`.
 
 ## Evidence
 
+### `scripts/check.sh` — 2026-12-23, after fixing the 3 deferred P2s (pagination, batch delete, null-max guard)
+
+```
+$ npx vitest run __tests__/backup-workflow.test.ts
+ Test Files  1 passed (1)
+      Tests  210 passed (210)
+
+$ bash scripts/check.sh
+check.sh: 10 passed, 0 failed
+✅ All checks passed.
+```
+
+Full re-run with Supabase started (pgTAP RLS 120/120, seed 68/68, dev-seed 38/38,
+EC3 guard, types freshness, public-pages check, dev-seed guard all passed). This
+run did not hit the previously-documented ads/SEO/a11y flake (see below); the
+flake is timing-based and non-deterministic, not tied to this change.
+
+
 ### `scripts/check.sh` — 2026-12-23, Supabase running, database reset first
 
 ```
@@ -543,9 +561,9 @@ distinct issues:
 |---|---|---|---|
 | 1 | Code quality | `\z` anchor gotcha explained only in the step-level comment, not beside the regex itself | **Fixed** — inline comment added directly above the regex and the `doomed` computation |
 | 2 | Code quality | The two core `jq` pipelines are dense one-liners, slower than 2 min to verify by reading alone | **Fixed** — same comment addition explains the intermediate shape |
-| 3 | Security | One `delete-object` HTTP call per key, no batch `delete-objects` | **Deferred, approved.** At the fixed retention windows (15/9/13-14 per tier) nightly deletions number at most 1-2 keys; batching only helps at a scale this design never reaches. Revisit only if a tier's expected count changes. |
-| 4 | Correctness | `list-objects-v2` is not paginated per tier; a tier past 1000 objects would silently hide keys beyond page 1 from pruning | **Deferred, approved.** The whole point of nightly pruning is that a tier never exceeds ~15 objects; reaching 1000 means the prune step has been broken for roughly two years straight, at which point the Healthchecks alert (26h window) has long since fired. Pagination would be real work to add defensive coverage for a scenario the design's own alerting already catches early. |
-| 5 | Correctness | `jq`'s `max` on an empty array is `null`; a tier with zero `.dump.age` keys (only orphan `.json` sidecars) gets no "protect the newest" guard | **Deferred, approved.** Such a tier is already in a broken state (a sidecar with no matching dump should never occur as a nightly invariant) — the existing "fail closed" / fail-loudly design means an upstream problem shows up as an alert, not as silent data loss, before this corner is ever reached in practice. |
+| 3 | Security | One `delete-object` HTTP call per key, no batch `delete-objects` | **Fixed (2026-12-23, on request).** `prune_tier` now builds one JSON payload of doomed keys and issues a single `aws s3api delete-objects` call per tier. Test: "the prune step deletes a tier's doomed keys in one batch call, not one per key". |
+| 4 | Correctness | `list-objects-v2` is not paginated per tier; a tier past 1000 objects would silently hide keys beyond page 1 from pruning | **Fixed (2026-12-23, on request).** `prune_tier` now loops on `--continuation-token`/`IsTruncated`, mirroring the existing slips-download step's pagination pattern, and merges every page before computing the allowlist. Test: "pagination: keys on a later listing page are still pruned". |
+| 5 | Correctness | `jq`'s `max` on an empty array is `null`; a tier with zero `.dump.age` keys (only orphan `.json` sidecars) gets no "protect the newest" guard | **Fixed (2026-12-23, on request).** The `doomed` computation now checks `$newest == null` explicitly and deletes nothing for that tier that run (fail safe) instead of relying on `day != null` always being true. Test: "guard: a tier with no .dump.age at all deletes nothing, fail safe". |
 
 Agents 3 and 4 (security, test-quality) separately reconfirmed from scratch,
 with no prior context, every security property established in earlier rounds:

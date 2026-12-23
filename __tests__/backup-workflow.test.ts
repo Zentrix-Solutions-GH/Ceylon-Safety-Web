@@ -475,9 +475,20 @@ describe("backup.yml structure", () => {
     }
   });
 
-  // AC6
-  test("AC6: no --delete flag anywhere (slips are never mirrored/deleted)", () => {
-    expect(stripComments(raw)).not.toMatch(/--delete\b/);
+  // AC6: slips are never mirrored or deleted by a blanket sync — the only
+  // deletion mechanism in this workflow is the S-116 prune step's explicit,
+  // per-tier aws s3api delete-objects call (its own --delete is a required
+  // JSON parameter naming exact keys, not a sync/mirror flag).
+  test("AC6: the only --delete flag anywhere is s3api delete-objects' own parameter", () => {
+    const text = stripComments(raw);
+    const matches = [...text.matchAll(/--delete\b/g)];
+    expect(matches.length).toBeGreaterThan(0);
+    for (const m of matches) {
+      const before = text.slice(Math.max(0, m.index! - 120), m.index);
+      expect(before, `--delete at offset ${m.index} is not part of delete-objects`).toMatch(
+        /delete-objects/,
+      );
+    }
   });
 
   // S-116: a prune failure must not hide the rejected-slips warning, and must silence the heartbeat
@@ -546,7 +557,7 @@ const root = process.env.FAKE_BUCKET_ROOT;
 const fail = (process.env.FAKE_AWS_FAIL || '').split(',').filter(Boolean);
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_AWS_LOG, args.join(' ') + '\n');
-const VALUE = new Set(['--content-type','--metadata','--endpoint-url','--region','--profile','--exclude','--include','--cache-control','--bucket','--key','--prefix','--query','--output','--max-items','--continuation-token']);
+const VALUE = new Set(['--content-type','--metadata','--endpoint-url','--region','--profile','--exclude','--include','--cache-control','--bucket','--key','--prefix','--query','--output','--max-items','--continuation-token','--delete']);
 const pos = []; const opt = {}; let quiet = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -613,6 +624,12 @@ if (svc === 's3api' && cmd === 'head-object') {
 if (svc === 's3api' && cmd === 'delete-object') {
   if (fail.includes('delete')) die('An error occurred (AccessDenied) when calling the DeleteObject operation', 254);
   fs.rmSync(path.join(root, opt['--bucket'], opt['--key']), { force: true });
+  process.exit(0);
+}
+if (svc === 's3api' && cmd === 'delete-objects') {
+  if (fail.includes('delete')) die('An error occurred (AccessDenied) when calling the DeleteObjects operation', 254);
+  const payload = JSON.parse(opt['--delete']);
+  for (const o of payload.Objects || []) fs.rmSync(path.join(root, opt['--bucket'], o.Key), { force: true });
   process.exit(0);
 }
 die('stub aws: unsupported command: ' + args.join(' '), 2);
@@ -1856,8 +1873,12 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
   const calls = (cmd: string) =>
     sb.log().filter((l) => l.startsWith(`s3api ${cmd} `));
   const deletedKeys = () =>
-    calls("delete-object")
-      .map((l) => /--key (.*?)(?= --|$)/.exec(l)?.[1] ?? "")
+    calls("delete-objects")
+      .flatMap((l) => {
+        const m = /--delete (.*)$/.exec(l);
+        if (!m) return [];
+        return JSON.parse(m[1]).Objects.map((o: { Key: string }) => o.Key);
+      })
       .sort();
   const listedPrefixes = () =>
     calls("list-objects-v2").map(
@@ -1946,7 +1967,7 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     expect(deletedKeys()).toEqual(pair("daily", "2026-11-01").sort());
   });
 
-  test("security: slips/ keys that appear in a tier listing are never passed to delete-object", () => {
+  test("security: slips/ keys that appear in a tier listing are never passed to delete-objects", () => {
     seedPairs("daily", TODAY, "2026-11-01");
     succeeded(
       prune(TODAY, {
@@ -1999,13 +2020,13 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     seedPairs("daily", TODAY, "2026-11-01");
     crashed(prune(TODAY, { FAKE_AWS_FAIL: "list" }));
     expect(calls("list-objects-v2").length).toBeGreaterThan(0);
-    expect(calls("delete-object")).toEqual([]);
+    expect(calls("delete-objects")).toEqual([]);
   });
 
   test("EC1: a delete error fails the step", () => {
     seedPairs("daily", TODAY, "2026-11-01");
     crashed(prune(TODAY, { FAKE_AWS_FAIL: "delete" }));
-    expect(calls("delete-object").length).toBeGreaterThan(0);
+    expect(calls("delete-objects").length).toBeGreaterThan(0);
   });
 
   test.each(["", "2026-13-01", "notadate"])(
@@ -2013,7 +2034,7 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     (date) => {
       seedPairs("daily", "2020-01-01", "2020-02-01");
       crashed(prune(date));
-      expect(calls("delete-object")).toEqual([]);
+      expect(calls("delete-objects")).toEqual([]);
     },
   );
 
@@ -2025,7 +2046,7 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     (_label, env) => {
       succeeded(prune(TODAY, env));
       expect(calls("list-objects-v2")).toHaveLength(3);
-      expect(calls("delete-object")).toEqual([]);
+      expect(calls("delete-objects")).toEqual([]);
     },
   );
 
@@ -2059,6 +2080,45 @@ describe('step "Prune old backups" (S-116, behavioural)', () => {
     expect(sb.list(BK)).toEqual(
       [...pair("daily", kept), ...pair("daily", today)].sort(),
     );
+  });
+
+  // A tier is meant to stay near its retention count, but list-objects-v2
+  // itself caps a page at 1000 keys regardless — the listing loop must keep
+  // paging until IsTruncated is false, or keys on later pages are invisible
+  // to pruning.
+  test("pagination: keys on a later listing page are still pruned", () => {
+    // TODAY + 3 older dates = 8 keys; the stub's paginated mode pages 2 keys
+    // at a time, so this spans 4 pages for daily/ alone.
+    seedPairs("daily", TODAY, "2026-12-08", "2026-12-07", "2026-12-06");
+    succeeded(prune(TODAY, { FAKE_PAGINATED_SLIPS: "1" }));
+    expect(
+      calls("list-objects-v2").filter((l) => l.includes("--prefix daily/"))
+        .length,
+    ).toBeGreaterThan(1);
+    expect(sb.list(BK)).toEqual(
+      [...pair("daily", "2026-12-08"), ...pair("daily", TODAY)].sort(),
+    );
+    expect(deletedKeys()).toEqual(
+      [...pair("daily", "2026-12-06"), ...pair("daily", "2026-12-07")].sort(),
+    );
+  });
+
+  // jq's max of an empty array is null. A tier with zero .dump.age keys (only
+  // orphan .json sidecars) must not let day != null short-circuit to "doomed":
+  // fail safe and delete nothing that run instead.
+  test("guard: a tier with no .dump.age at all deletes nothing, fail safe", () => {
+    seedKeys("daily/2020-01-01.json", "daily/2020-01-02.json");
+    succeeded(prune());
+    expect(sb.list(BK)).toEqual(
+      ["daily/2020-01-01.json", "daily/2020-01-02.json"].sort(),
+    );
+    expect(deletedKeys()).toEqual([]);
+  });
+
+  test("the prune step deletes a tier's doomed keys in one batch call, not one per key", () => {
+    seedPairs("daily", TODAY, "2026-11-01", "2026-10-01");
+    succeeded(prune());
+    expect(calls("delete-objects")).toHaveLength(1);
   });
 });
 
