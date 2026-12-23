@@ -106,10 +106,23 @@ jobs:
               per_page: 100,
             });
 
+            // Who may count as a reviewer. Without this the guard accepted the PR
+            // author's own review, and — because this workflow also fires on
+            // issue_comment and the repository is public — a comment from any
+            // GitHub user at all. A green check then meant nothing. (L-002)
+            const prAuthor = pr.user.login;
+            const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            const isTrustedReviewer = (c) =>
+              c.user && c.user.login !== prAuthor && TRUSTED.includes(c.author_association);
+
             const headReviews = reviews.filter(r =>
               r.commit_id === headSha &&
               ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'].includes(r.state)
             );
+
+            // Blocking signals are honoured from ANYONE, the author included: a
+            // request for changes should never be dismissible by who wrote it.
+            // Only the approving side is restricted to trusted non-authors.
 
             const changesRequestedFormal = headReviews.filter(r => r.state === 'CHANGES_REQUESTED');
             if (changesRequestedFormal.length > 0) {
@@ -121,8 +134,9 @@ jobs:
               return;
             }
 
-            if (headReviews.some(r => r.state === 'APPROVED')) {
-              const names = headReviews.filter(r => r.state === 'APPROVED').map(r => r.user.login).join(', ');
+            const approvingReviews = headReviews.filter(r => r.state === 'APPROVED' && isTrustedReviewer(r));
+            if (approvingReviews.length > 0) {
+              const names = approvingReviews.map(r => r.user.login).join(', ');
               console.log(`✓ Formally approved by: ${names} on HEAD (${headSha.slice(0, 7)}).`);
               return;
             }
@@ -149,8 +163,8 @@ jobs:
             // Also check formal PR reviews (posted via `gh pr review --comment`).
             // Those go to pulls.listReviews, not issues.listComments.
             const allBodies = [
-              ...issueComments.map(c => ({ body: c.body, user: c.user })),
-              ...reviews.map(r => ({ body: r.body, user: r.user })),
+              ...issueComments.map(c => ({ body: c.body, user: c.user, author_association: c.author_association })),
+              ...reviews.map(r => ({ body: r.body, user: r.user, author_association: r.author_association })),
             ];
 
             // Collect all full-review comments that match this HEAD.
@@ -167,15 +181,26 @@ jobs:
               return;
             }
 
-            const approvedComment = reviewComments.find(c => APPROVE_RE.test(c.body));
+            const approvedComment = reviewComments.find(c => APPROVE_RE.test(c.body) && isTrustedReviewer(c));
             if (approvedComment) {
               console.log(`✓ Full-review comment approves HEAD (${headSha.slice(0, 7)}) — by ${approvedComment.user.login}.`);
               return;
             }
 
             // ── 3. No approval found ────────────────────────────────────────
+            // Distinguish "nobody reviewed" from "only the author did", so a
+            // self-review does not look like a broken workflow.
+            const selfApproval = reviewComments.some(c => APPROVE_RE.test(c.body) && c.user.login === prAuthor)
+              || headReviews.some(r => r.state === 'APPROVED' && r.user.login === prAuthor);
+            if (selfApproval) {
+              core.setFailed(
+                `Only the PR author (${prAuthor}) has approved HEAD (${headSha.slice(0, 7)}). ` +
+                `A story PR needs a review from someone else (CLAUDE.md).`
+              );
+              return;
+            }
             core.setFailed(
-              `No review on HEAD (${headSha.slice(0, 7)}). ` +
+              `No review on HEAD (${headSha.slice(0, 7)}) from someone other than the author. ` +
               `Submit a formal GitHub review or post a full-review comment that includes ` +
               `"Reviewed Head: ${headSha}" and "### Recommendation **APPROVE**".`
             );

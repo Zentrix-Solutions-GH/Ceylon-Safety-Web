@@ -18,7 +18,7 @@ echo "  ✓ State lives in the story file (docs/stories/ or STORIES.local.md), n
 echo "  ✓ Agents are fresh (no history inheritance)"
 echo ""
 if echo "$BRANCH" | grep -qE "^feature/[SLV]-"; then
-  STORY_ID="$(echo "$BRANCH" | grep -oE '[SLV]-[0-9]+')"
+  STORY_ID="$(echo "$BRANCH" | grep -oE '[SLV]-[0-9]+' | head -1)"
   echo "  Current branch: $BRANCH"
   echo "  Resume with: /story-run $STORY_ID"
 else

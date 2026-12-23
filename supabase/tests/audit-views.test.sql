@@ -657,25 +657,28 @@ BEGIN
 END $$;
 SELECT ok(true, 'EC8: 23:30 UTC order appears under next day (2026-10-15) in Asia/Colombo');
 
--- L-002: chargeback rows must NOT be counted as paid orders or as gross income.
+-- ── L-002: chargebacks are not sales ────────────────────────────────────────
 -- Dashboard money rule (2026-12-23 admin dashboard design, 5.1): chargebacks are
 -- excluded from income and from the orders count; the `chargebacks` column still
--- reports them. Both orders below land on 2027-06-15 in Asia/Colombo — a day no seed
--- or other test touches, and each block asserts the day is empty before it inserts.
-DO $$
-DECLARE
-  v_paid_id       uuid;
-  v_chargeback_id uuid;
-  v_paid_orders   bigint;
-  v_total_gross   bigint;
-  v_card_gross    bigint;
-  v_bank_gross    bigint;
-  v_chargebacks   bigint;
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-15') THEN
-    RAISE EXCEPTION 'L-002: test day 2027-06-15 is not empty — pick another date';
-  END IF;
+-- reports them.
+--
+-- These are written as individual is() assertions rather than DO blocks that
+-- RAISE. A RAISE aborts the whole file, so only the FIRST failure was ever
+-- reported and every later assertion went unrun — which hid, during review, that
+-- three of the blocks below had never been driven red. Each is() now fails on its
+-- own and the run continues.
+--
+-- Test days are 2027-06-15..19 Asia/Colombo, which no seed or other test touches;
+-- each scenario asserts its day is empty before inserting, and deletes after.
 
+-- Scenario 1: one paid + one charged-back order on the same Colombo day.
+SELECT is(
+  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+  0::bigint,
+  'L-002 setup: test day 2027-06-15 is empty before inserting');
+
+DO $$
+BEGIN
   INSERT INTO public.orders (
     id, order_number, user_id, status,
     subtotal_cents, discount_cents, total_cents,
@@ -686,59 +689,35 @@ BEGIN
     1000, 0, 1000,
     'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
     'payhere', '2027-06-15 06:00:00+00'
-  ) RETURNING id INTO v_paid_id;
-
-  INSERT INTO public.orders (
-    id, order_number, user_id, status,
-    subtotal_cents, discount_cents, total_cents,
-    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
-    payment_provider, paid_at
-  ) VALUES (
+  ), (
     gen_random_uuid(), 'CS-L002-CHARGEBACK', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
     5000, 0, 5000,
     'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
     'payhere', '2027-06-15 07:00:00+00'
-  ) RETURNING id INTO v_chargeback_id;
-
-  SELECT paid_orders, total_gross_cents, card_gross_cents, bank_gross_cents, chargebacks
-    INTO v_paid_orders, v_total_gross, v_card_gross, v_bank_gross, v_chargebacks
-  FROM public.report_daily_sales
-  WHERE sale_date = '2027-06-15';
-
-  DELETE FROM public.orders WHERE id IN (v_paid_id, v_chargeback_id);
-
-  IF v_paid_orders IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'L-002: paid_orders should be 1 (chargeback excluded), got %', v_paid_orders;
-  END IF;
-  IF v_total_gross IS DISTINCT FROM 1000 THEN
-    RAISE EXCEPTION 'L-002: total_gross_cents should be 1000 (chargeback excluded), got %', v_total_gross;
-  END IF;
-  IF v_card_gross IS DISTINCT FROM 1000 THEN
-    RAISE EXCEPTION 'L-002: card_gross_cents should be 1000 (chargeback excluded), got %', v_card_gross;
-  END IF;
-  IF v_bank_gross IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION 'L-002: bank_gross_cents should be 0 (no bank_transfer order), got %', v_bank_gross;
-  END IF;
-  IF v_chargebacks IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'L-002: chargebacks should still report 1, got %', v_chargebacks;
-  END IF;
+  );
 END $$;
-SELECT ok(true, 'L-002: chargeback excluded from paid_orders and gross, still counted in chargebacks');
 
--- L-002: a day with only chargebacks still appears, with zero paid orders and zero gross.
+SELECT is((SELECT paid_orders      FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1::bigint,    'L-002: chargeback is not counted in paid_orders');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1000::bigint, 'L-002: chargeback is not counted in total_gross_cents');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1000::bigint, 'L-002: chargeback is not counted in card_gross_cents');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          0::bigint,    'L-002: no bank_transfer order means bank_gross_cents is 0');
+SELECT is((SELECT chargebacks       FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1::bigint,    'L-002: the chargeback is still reported in the chargebacks column');
+
+DELETE FROM public.orders WHERE order_number IN ('CS-L002-PAID', 'CS-L002-CHARGEBACK');
+
+-- Scenario 2: a day with only chargebacks still appears, with zeros.
+SELECT is(
+  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+  0::bigint,
+  'L-002 setup: test day 2027-06-16 is empty before inserting');
+
 DO $$
-DECLARE
-  v_id          uuid;
-  v_paid_orders bigint;
-  v_total_gross bigint;
-  v_bank_gross  bigint;
-  v_card_gross  bigint;
-  v_chargebacks bigint;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-16') THEN
-    RAISE EXCEPTION 'L-002: test day 2027-06-16 is not empty — pick another date';
-  END IF;
-
   INSERT INTO public.orders (
     id, order_number, user_id, status,
     subtotal_cents, discount_cents, total_cents,
@@ -749,114 +728,31 @@ BEGIN
     2500, 0, 2500,
     'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
     'bank_transfer', '2027-06-16 06:00:00+00'
-  ) RETURNING id INTO v_id;
-
-  SELECT paid_orders, total_gross_cents, bank_gross_cents, card_gross_cents, chargebacks
-    INTO v_paid_orders, v_total_gross, v_bank_gross, v_card_gross, v_chargebacks
-  FROM public.report_daily_sales
-  WHERE sale_date = '2027-06-16';
-
-  DELETE FROM public.orders WHERE id = v_id;
-
-  IF v_paid_orders IS DISTINCT FROM 0
-     OR v_total_gross IS DISTINCT FROM 0
-     OR v_bank_gross IS DISTINCT FROM 0
-     OR v_card_gross IS DISTINCT FROM 0
-     OR v_chargebacks IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'L-002: chargeback-only day should be 0 paid / 0 total / 0 bank / 0 card gross / 1 chargeback, got % / % / % / % / %',
-      v_paid_orders, v_total_gross, v_bank_gross, v_card_gross, v_chargebacks;
-  END IF;
+  );
 END $$;
-SELECT ok(true, 'L-002: chargeback-only day reports 0 paid orders and 0 gross');
 
--- L-002: report_top_documents must not count chargebacks as sales either.
--- Same money rule as report_daily_sales (2026-12-23 admin dashboard design, 5.1):
--- a charged-back order is not a sale, so it must not add to units_sold or to any
--- revenue column. This view has no chargebacks column, so chargebacks drop out entirely.
+SELECT is((SELECT paid_orders       FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 paid orders');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 total gross');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 bank gross');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 card gross');
+SELECT is((SELECT chargebacks       FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          1::bigint, 'L-002: a chargeback-only day still reports the chargeback');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-CB-ONLY';
+
+-- Scenario 3: the positive bank_transfer path. Scenarios 1 and 2 only ever assert
+-- bank_gross_cents is 0, so a mistake in the bank FILTER would pass unnoticed.
+SELECT is(
+  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+  0::bigint,
+  'L-002 setup: test day 2027-06-18 is empty before inserting');
+
 DO $$
-DECLARE
-  v_paid_order  uuid;
-  v_cb_order    uuid;
-  v_doc         uuid := 'e1900001-0000-0000-0000-000000000001';
-  v_units       bigint;
-  v_revenue     bigint;
-  v_revenue_en  bigint;
-  v_base_units  bigint;
-  v_base_rev    bigint;
-  v_base_rev_en bigint;
 BEGIN
-  -- Whatever other rows exist for this document, measure the delta we add.
-  SELECT units_sold, revenue_cents, revenue_en_cents
-    INTO v_base_units, v_base_rev, v_base_rev_en
-  FROM public.report_top_documents WHERE id = v_doc;
-
-  INSERT INTO public.orders (
-    id, order_number, user_id, status,
-    subtotal_cents, discount_cents, total_cents,
-    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
-    payment_provider, paid_at
-  ) VALUES (
-    gen_random_uuid(), 'CS-L002-TOP-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
-    500, 0, 500,
-    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
-    'payhere', '2027-06-17 06:00:00+00'
-  ) RETURNING id INTO v_paid_order;
-
-  INSERT INTO public.orders (
-    id, order_number, user_id, status,
-    subtotal_cents, discount_cents, total_cents,
-    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
-    payment_provider, paid_at
-  ) VALUES (
-    gen_random_uuid(), 'CS-L002-TOP-CHARGEBACK', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
-    500, 0, 500,
-    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
-    'payhere', '2027-06-17 07:00:00+00'
-  ) RETURNING id INTO v_cb_order;
-
-  INSERT INTO public.order_items (
-    order_id, item_type, document_id, language,
-    title_snapshot, unit_price_cents, quantity, line_total_cents
-  ) VALUES
-    (v_paid_order, 'document', v_doc, 'en', 'S019 Published Doc', 500, 1, 500),
-    (v_cb_order,   'document', v_doc, 'en', 'S019 Published Doc', 500, 1, 500);
-
-  SELECT units_sold, revenue_cents, revenue_en_cents
-    INTO v_units, v_revenue, v_revenue_en
-  FROM public.report_top_documents WHERE id = v_doc;
-
-  DELETE FROM public.orders WHERE id IN (v_paid_order, v_cb_order);
-
-  IF v_units IS DISTINCT FROM v_base_units + 1 THEN
-    RAISE EXCEPTION 'L-002: units_sold should rise by 1 (chargeback excluded), base % got %',
-      v_base_units, v_units;
-  END IF;
-  IF v_revenue IS DISTINCT FROM v_base_rev + 500 THEN
-    RAISE EXCEPTION 'L-002: revenue_cents should rise by 500 (chargeback excluded), base % got %',
-      v_base_rev, v_revenue;
-  END IF;
-  IF v_revenue_en IS DISTINCT FROM v_base_rev_en + 500 THEN
-    RAISE EXCEPTION 'L-002: revenue_en_cents should rise by 500 (chargeback excluded), base % got %',
-      v_base_rev_en, v_revenue_en;
-  END IF;
-END $$;
-SELECT ok(true, 'L-002: report_top_documents excludes chargebacks from units_sold and revenue');
-
--- L-002: the positive bank_transfer path. Every other block asserts bank_gross_cents
--- is 0, so a mistake in the bank FILTER would go unnoticed. One paid bank_transfer
--- order on an otherwise empty Colombo day must raise bank and total gross, not card.
-DO $$
-DECLARE
-  v_id          uuid;
-  v_paid_orders bigint;
-  v_bank_gross  bigint;
-  v_card_gross  bigint;
-  v_total_gross bigint;
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-18') THEN
-    RAISE EXCEPTION 'L-002: test day 2027-06-18 is not empty — pick another date';
-  END IF;
-
   INSERT INTO public.orders (
     id, order_number, user_id, status,
     subtotal_cents, discount_cents, total_cents,
@@ -867,33 +763,86 @@ BEGIN
     7500, 0, 7500,
     'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
     'bank_transfer', '2027-06-18 06:00:00+00'
-  ) RETURNING id INTO v_id;
-
-  SELECT paid_orders, bank_gross_cents, card_gross_cents, total_gross_cents
-    INTO v_paid_orders, v_bank_gross, v_card_gross, v_total_gross
-  FROM public.report_daily_sales
-  WHERE sale_date = '2027-06-18';
-
-  DELETE FROM public.orders WHERE id = v_id;
-
-  IF v_paid_orders IS DISTINCT FROM 1
-     OR v_bank_gross IS DISTINCT FROM 7500
-     OR v_card_gross IS DISTINCT FROM 0
-     OR v_total_gross IS DISTINCT FROM 7500 THEN
-    RAISE EXCEPTION 'L-002: paid bank_transfer day should be 1 / bank 7500 / card 0 / total 7500, got % / % / % / %',
-      v_paid_orders, v_bank_gross, v_card_gross, v_total_gross;
-  END IF;
+  );
 END $$;
-SELECT ok(true, 'L-002: a paid bank_transfer order raises bank_gross_cents and total_gross_cents');
 
--- L-002: a document whose only order_items are charged back reports 0 units and 0 revenue.
--- The draft document is used because nothing else sells it.
+SELECT is((SELECT paid_orders       FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          1::bigint,    'L-002: a paid bank_transfer order counts as a paid order');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          7500::bigint, 'L-002: a paid bank_transfer order raises bank_gross_cents');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          0::bigint,    'L-002: a paid bank_transfer order does not raise card_gross_cents');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          7500::bigint, 'L-002: a paid bank_transfer order raises total_gross_cents');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-BANK-PAID';
+
+-- Scenario 4: report_top_documents must not count chargebacks as sales either.
+-- Measured as a delta against a baseline, so other seeded sales cannot make it flaky.
+CREATE TEMP TABLE l002_top_base AS
+SELECT units_sold, revenue_cents, revenue_en_cents
+FROM public.report_top_documents
+WHERE id = 'e1900001-0000-0000-0000-000000000001';
+
 DO $$
 DECLARE
-  v_order   uuid;
-  v_doc     uuid := 'e1900001-0000-0000-0000-000000000002';
-  v_units   bigint;
-  v_revenue bigint;
+  v_paid uuid;
+  v_cb   uuid;
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 06:00:00+00'
+  ) RETURNING id INTO v_paid;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-CB', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 07:00:00+00'
+  ) RETURNING id INTO v_cb;
+
+  INSERT INTO public.order_items (
+    order_id, item_type, document_id, language,
+    title_snapshot, unit_price_cents, quantity, line_total_cents
+  ) VALUES
+    (v_paid, 'document', 'e1900001-0000-0000-0000-000000000001', 'en',
+     'S019 Published Doc', 500, 1, 500),
+    (v_cb,   'document', 'e1900001-0000-0000-0000-000000000001', 'en',
+     'S019 Published Doc', 500, 1, 500);
+END $$;
+
+SELECT is(
+  (SELECT units_sold FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT units_sold + 1 FROM l002_top_base),
+  'L-002: units_sold rises by the paid order only, not the chargeback');
+SELECT is(
+  (SELECT revenue_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT revenue_cents + 500 FROM l002_top_base),
+  'L-002: revenue_cents rises by the paid order only, not the chargeback');
+SELECT is(
+  (SELECT revenue_en_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT revenue_en_cents + 500 FROM l002_top_base),
+  'L-002: revenue_en_cents rises by the paid order only, not the chargeback');
+
+DELETE FROM public.orders WHERE order_number IN ('CS-L002-TOP-PAID', 'CS-L002-TOP-CB');
+DROP TABLE l002_top_base;
+
+-- Scenario 5: a document whose only order_items are charged back reports zeros.
+DO $$
+DECLARE
+  v_order uuid;
 BEGIN
   INSERT INTO public.orders (
     id, order_number, user_id, status,
@@ -910,22 +859,23 @@ BEGIN
   INSERT INTO public.order_items (
     order_id, item_type, document_id, language,
     title_snapshot, unit_price_cents, quantity, line_total_cents
-  ) VALUES (v_order, 'document', v_doc, 'en', 'S019 Draft Doc', 500, 1, 500);
-
-  SELECT units_sold, revenue_cents INTO v_units, v_revenue
-  FROM public.report_top_documents WHERE id = v_doc;
-
-  DELETE FROM public.orders WHERE id = v_order;
-
-  IF v_units IS DISTINCT FROM 0 OR v_revenue IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION 'L-002: a chargeback-only document should report 0 units / 0 revenue, got % / %',
-      v_units, v_revenue;
-  END IF;
+  ) VALUES (v_order, 'document', 'e1900001-0000-0000-0000-000000000002', 'en',
+            'S019 Draft Doc', 500, 1, 500);
 END $$;
-SELECT ok(true, 'L-002: a document whose only order_items are charged back reports 0 units and 0 revenue');
 
--- L-002: the access rule cuts both ways — service_role must still READ both views
--- after the replacement, not only anon/authenticated being refused.
+SELECT is(
+  (SELECT units_sold FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000002'),
+  0::bigint,
+  'L-002: a document whose only order_items are charged back reports 0 units');
+SELECT is(
+  (SELECT revenue_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000002'),
+  0::bigint,
+  'L-002: a document whose only order_items are charged back reports 0 revenue');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-TOP-CB-ONLY';
+
+-- Scenario 6: the access rule cuts both ways — service_role must still READ both
+-- views after the replacement, not only anon/authenticated being refused.
 SELECT lives_ok(
   $$SELECT COUNT(*) FROM public.report_daily_sales$$,
   'L-002: service_role can still read report_daily_sales after the replacement');
