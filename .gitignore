@@ -35,3 +35,6 @@ npm-debug.log*
 next-env.d.ts
 .worktrees
 .claude/worktrees/
+
+# Local story file — new stories (L-###, V-###). Never committed.
+STORIES.local.md
