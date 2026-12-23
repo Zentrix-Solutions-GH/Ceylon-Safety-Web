@@ -668,14 +668,24 @@ SELECT ok(true, 'EC8: 23:30 UTC order appears under next day (2026-10-15) in Asi
 -- three of the blocks below had never been driven red. Each is() now fails on its
 -- own and the run continues.
 --
--- Test days are 2027-06-15..19 Asia/Colombo, which no seed or other test touches;
--- each scenario asserts its day is empty before inserting, and deletes after.
+-- Test days are 2027-06-15..19 Asia/Colombo, which no seed or other test touches.
+-- The daily-sales scenarios guard their day before inserting and delete after;
+-- the top-documents scenarios (4 and 5) compare deltas against a baseline they
+-- capture first, so they need no such guard.
+--
+-- The emptiness guards RAISE rather than assert: a polluted day means the fixture
+-- is broken, and every later number in that scenario is then meaningless. Measured
+-- on one squatting row: as plain assertions it produced four cascading failures.
+-- A broken fixture should stop the file; a wrong VALUE should not, which is why
+-- the assertions themselves stay as individual is() calls.
 
 -- Scenario 1: one paid + one charged-back order on the same Colombo day.
-SELECT is(
-  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
-  0::bigint,
-  'L-002 setup: test day 2027-06-15 is empty before inserting');
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-15') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-15 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
 
 DO $$
 BEGIN
@@ -711,10 +721,12 @@ SELECT is((SELECT chargebacks       FROM public.report_daily_sales WHERE sale_da
 DELETE FROM public.orders WHERE order_number IN ('CS-L002-PAID', 'CS-L002-CHARGEBACK');
 
 -- Scenario 2: a day with only chargebacks still appears, with zeros.
-SELECT is(
-  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
-  0::bigint,
-  'L-002 setup: test day 2027-06-16 is empty before inserting');
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-16') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-16 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
 
 DO $$
 BEGIN
@@ -746,10 +758,12 @@ DELETE FROM public.orders WHERE order_number = 'CS-L002-CB-ONLY';
 
 -- Scenario 3: the positive bank_transfer path. Scenarios 1 and 2 only ever assert
 -- bank_gross_cents is 0, so a mistake in the bank FILTER would pass unnoticed.
-SELECT is(
-  (SELECT COUNT(*) FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
-  0::bigint,
-  'L-002 setup: test day 2027-06-18 is empty before inserting');
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-18') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-18 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
 
 DO $$
 BEGIN
@@ -876,12 +890,18 @@ DELETE FROM public.orders WHERE order_number = 'CS-L002-TOP-CB-ONLY';
 
 -- Scenario 6: the access rule cuts both ways — service_role must still READ both
 -- views after the replacement, not only anon/authenticated being refused.
+--
+-- SET ROLE matters here. Without it these ran as the file's owner role, which
+-- keeps access no matter what the migration grants, so they passed even with
+-- service_role's SELECT revoked — they asserted nothing at all.
+SET ROLE service_role;
 SELECT lives_ok(
   $$SELECT COUNT(*) FROM public.report_daily_sales$$,
   'L-002: service_role can still read report_daily_sales after the replacement');
 SELECT lives_ok(
   $$SELECT COUNT(*) FROM public.report_top_documents$$,
   'L-002: service_role can still read report_top_documents after the replacement');
+RESET ROLE;
 
 -- Anon cannot read report views (SELECT revoked)
 SET ROLE anon;

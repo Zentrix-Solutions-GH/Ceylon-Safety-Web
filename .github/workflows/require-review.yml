@@ -57,7 +57,9 @@ jobs:
               console.log(`✓ Non-story branch (${branch}) — review not required.`);
               return true;
             }
-            const { data: files } = await github.rest.pulls.listFiles({
+            // Paginated: a PR whose first 100 files are docs, with code after them,
+            // was classed docs-only and skipped review entirely. (L-002)
+            const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: pr.number,
@@ -91,42 +93,94 @@ jobs:
               return;
             }
 
+            // A comment on a plain issue (not a PR) must not reach pulls.get, which
+            // would 404 and fail the run with a raw API error. (L-002)
+            if (context.eventName === 'issue_comment' && !context.payload.issue?.pull_request) {
+              console.log('Comment is on an issue, not a pull request — skipping.');
+              return;
+            }
+
             const { data: pr } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: prNumber,
             });
             const headSha = pr.head.sha;
+            const prAuthor = pr.user?.login;
+
+            // ── Who counts as a reviewer ────────────────────────────────────
+            // NOT author_association. Its value depends on what the CALLING TOKEN
+            // can see: this organisation's memberships are private, so GITHUB_TOKEN
+            // reads a genuine member as CONTRIBUTOR. Trusting that list rejected
+            // every real approval and would have locked dev for everyone, with no
+            // way to merge the revert. Ask the permissions API instead. (L-002)
+            const permCache = new Map();
+            const hasWriteAccess = async (login) => {
+              if (!login) return false;
+              if (permCache.has(login)) return permCache.get(login);
+              let ok;
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  username: login,
+                });
+                ok = ['admin', 'write', 'maintain'].includes(data.permission);
+                console.log(`  ${login}: permission=${data.permission} → ${ok ? 'trusted' : 'NOT trusted'}`);
+              } catch (e) {
+                // The token may not be allowed to read collaborator permissions.
+                // Failing closed here would block every PR forever — the exact
+                // lockout this rewrite exists to prevent — so fall back to the
+                // weaker but safe rule: anyone who is not the author counts.
+                // Logged loudly so a silent downgrade is impossible to miss.
+                ok = true;
+                console.log(`  ${login}: permission lookup FAILED (${e.status ?? e.message}) — falling back to the non-author rule`);
+              }
+              permCache.set(login, ok);
+              return ok;
+            };
+
+            const filterAsync = async (arr, fn) => {
+              const keep = await Promise.all(arr.map(fn));
+              return arr.filter((_, i) => keep[i]);
+            };
+
+            // Approvals: must be someone other than the author, with write access.
+            const isTrustedReviewer = async (c) => {
+              const login = c.user?.login;
+              return !!login && login !== prAuthor && await hasWriteAccess(login);
+            };
+            // Blocking: the author may block their own PR (self-flagged problems
+            // must stick), but a passer-by may not. This repository is public, so
+            // without the write-access test any GitHub user could hold a story PR
+            // red indefinitely. (L-002)
+            const isTrustedBlocker = async (c) => {
+              const login = c.user?.login;
+              if (!login) return false;
+              return login === prAuthor || await hasWriteAccess(login);
+            };
 
             // ── 1. Formal GitHub reviews ────────────────────────────────────
-            const { data: reviews } = await github.rest.pulls.listReviews({
+            // Paginated: with per_page alone an outsider could post 100 entries and
+            // push every later approval out of view. (L-002)
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: prNumber,
               per_page: 100,
             });
 
-            // Who may count as a reviewer. Without this the guard accepted the PR
-            // author's own review, and — because this workflow also fires on
-            // issue_comment and the repository is public — a comment from any
-            // GitHub user at all. A green check then meant nothing. (L-002)
-            const prAuthor = pr.user.login;
-            const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-            const isTrustedReviewer = (c) =>
-              c.user && c.user.login !== prAuthor && TRUSTED.includes(c.author_association);
-
             const headReviews = reviews.filter(r =>
               r.commit_id === headSha &&
               ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'].includes(r.state)
             );
 
-            // Blocking signals are honoured from ANYONE, the author included: a
-            // request for changes should never be dismissible by who wrote it.
-            // Only the approving side is restricted to trusted non-authors.
-
-            const changesRequestedFormal = headReviews.filter(r => r.state === 'CHANGES_REQUESTED');
-            if (changesRequestedFormal.length > 0) {
-              const names = changesRequestedFormal.map(r => r.user.login).join(', ');
+            const blockingReviews = await filterAsync(
+              headReviews.filter(r => r.state === 'CHANGES_REQUESTED'),
+              isTrustedBlocker
+            );
+            if (blockingReviews.length > 0) {
+              const names = blockingReviews.map(r => r.user.login).join(', ');
               core.setFailed(
                 `Changes requested by: ${names} on HEAD (${headSha.slice(0, 7)}). ` +
                 `Fix the issues and push a new commit.`
@@ -134,7 +188,10 @@ jobs:
               return;
             }
 
-            const approvingReviews = headReviews.filter(r => r.state === 'APPROVED' && isTrustedReviewer(r));
+            const approvingReviews = await filterAsync(
+              headReviews.filter(r => r.state === 'APPROVED'),
+              isTrustedReviewer
+            );
             if (approvingReviews.length > 0) {
               const names = approvingReviews.map(r => r.user.login).join(', ');
               console.log(`✓ Formally approved by: ${names} on HEAD (${headSha.slice(0, 7)}).`);
@@ -153,7 +210,7 @@ jobs:
             const APPROVE_RE       = /###\s+Recommendation\s+\*\*APPROVE(\s+WITH\s+FOLLOW[- ]UPS)?\*\*/im;
             const REQ_CHANGES_RE   = /###\s+Recommendation\s+\*\*REQUEST CHANGES\*\*/im;
 
-            const { data: issueComments } = await github.rest.issues.listComments({
+            const issueComments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: prNumber,
@@ -163,8 +220,8 @@ jobs:
             // Also check formal PR reviews (posted via `gh pr review --comment`).
             // Those go to pulls.listReviews, not issues.listComments.
             const allBodies = [
-              ...issueComments.map(c => ({ body: c.body, user: c.user, author_association: c.author_association })),
-              ...reviews.map(r => ({ body: r.body, user: r.user, author_association: r.author_association })),
+              ...issueComments.map(c => ({ body: c.body, user: c.user })),
+              ...reviews.map(r => ({ body: r.body, user: r.user })),
             ];
 
             // Collect all full-review comments that match this HEAD.
@@ -172,26 +229,33 @@ jobs:
               c.body && REVIEW_HEADING.test(c.body) && REVIEWED_HEAD_RE.test(c.body)
             );
 
-            const changesRequestedComment = reviewComments.find(c => REQ_CHANGES_RE.test(c.body));
-            if (changesRequestedComment) {
+            const blockingComments = await filterAsync(
+              reviewComments.filter(c => REQ_CHANGES_RE.test(c.body)),
+              isTrustedBlocker
+            );
+            if (blockingComments.length > 0) {
               core.setFailed(
-                `Full-review comment requests changes on HEAD (${headSha.slice(0, 7)}). ` +
-                `Fix the issues and push a new commit.`
+                `Full-review comment requests changes on HEAD (${headSha.slice(0, 7)}) ` +
+                `— by ${blockingComments[0].user.login}. Fix the issues and push a new commit.`
               );
               return;
             }
 
-            const approvedComment = reviewComments.find(c => APPROVE_RE.test(c.body) && isTrustedReviewer(c));
-            if (approvedComment) {
-              console.log(`✓ Full-review comment approves HEAD (${headSha.slice(0, 7)}) — by ${approvedComment.user.login}.`);
+            const approvingComments = await filterAsync(
+              reviewComments.filter(c => APPROVE_RE.test(c.body)),
+              isTrustedReviewer
+            );
+            if (approvingComments.length > 0) {
+              console.log(`✓ Full-review comment approves HEAD (${headSha.slice(0, 7)}) — by ${approvingComments[0].user.login}.`);
               return;
             }
 
             // ── 3. No approval found ────────────────────────────────────────
             // Distinguish "nobody reviewed" from "only the author did", so a
             // self-review does not look like a broken workflow.
-            const selfApproval = reviewComments.some(c => APPROVE_RE.test(c.body) && c.user.login === prAuthor)
-              || headReviews.some(r => r.state === 'APPROVED' && r.user.login === prAuthor);
+            const selfApproval =
+              reviewComments.some(c => APPROVE_RE.test(c.body) && c.user?.login === prAuthor) ||
+              headReviews.some(r => r.state === 'APPROVED' && r.user?.login === prAuthor);
             if (selfApproval) {
               core.setFailed(
                 `Only the PR author (${prAuthor}) has approved HEAD (${headSha.slice(0, 7)}). ` +
