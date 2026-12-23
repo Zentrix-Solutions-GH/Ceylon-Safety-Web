@@ -40,6 +40,8 @@ fi
 if $SUPABASE_CMD status --output json 2>/dev/null | grep -q '"DB_URL"'; then
   run "pgTAP RLS suite" $SUPABASE_CMD test db supabase/tests/zz-schema-verification.test.sql
   run "pgTAP seed suite" $SUPABASE_CMD test db supabase/tests/seed.test.sql
+  # L-006: the permission map and role_permissions must not disagree (auth-design §11)
+  run "pgTAP permission map suite" $SUPABASE_CMD test db supabase/tests/permission-map.generated.test.sql
   # Apply dev seed (idempotent) then verify AC6 fixture counts
   # Uses docker exec because psql may not be installed on the host
   DB_CONTAINER=$(docker ps --filter name=supabase_db_ --format "{{.Names}}" 2>/dev/null | head -1)
@@ -89,6 +91,9 @@ fi
 
 # 6. AC11: no server session reads in public pages
 run "Public pages session check (AC11)" npx tsx scripts/check-public-pages.ts
+
+# 6b. L-006: generated permission-map pgTAP test is in step with lib/auth/permissions.ts
+run "Permission map SQL freshness" npx tsx scripts/gen-permission-map-sql.ts --check
 
 # 7. AC5 (S-022): no Google Fonts runtime requests in built output
 printf '\n── Google Fonts check (AC5) ──\n'
