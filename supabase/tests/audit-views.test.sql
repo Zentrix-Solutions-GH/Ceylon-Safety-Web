@@ -769,6 +769,79 @@ BEGIN
 END $$;
 SELECT ok(true, 'L-002: chargeback-only day reports 0 paid orders and 0 gross');
 
+-- L-002: report_top_documents must not count chargebacks as sales either.
+-- Same money rule as report_daily_sales (2026-12-23 admin dashboard design, 5.1):
+-- a charged-back order is not a sale, so it must not add to units_sold or to any
+-- revenue column. This view has no chargebacks column, so chargebacks drop out entirely.
+DO $$
+DECLARE
+  v_paid_order  uuid;
+  v_cb_order    uuid;
+  v_doc         uuid := 'e1900001-0000-0000-0000-000000000001';
+  v_units       bigint;
+  v_revenue     bigint;
+  v_revenue_en  bigint;
+  v_base_units  bigint;
+  v_base_rev    bigint;
+  v_base_rev_en bigint;
+BEGIN
+  -- Whatever other rows exist for this document, measure the delta we add.
+  SELECT units_sold, revenue_cents, revenue_en_cents
+    INTO v_base_units, v_base_rev, v_base_rev_en
+  FROM public.report_top_documents WHERE id = v_doc;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 06:00:00+00'
+  ) RETURNING id INTO v_paid_order;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-CHARGEBACK', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 07:00:00+00'
+  ) RETURNING id INTO v_cb_order;
+
+  INSERT INTO public.order_items (
+    order_id, item_type, document_id, language,
+    title_snapshot, unit_price_cents, quantity, line_total_cents
+  ) VALUES
+    (v_paid_order, 'document', v_doc, 'en', 'S019 Published Doc', 500, 1, 500),
+    (v_cb_order,   'document', v_doc, 'en', 'S019 Published Doc', 500, 1, 500);
+
+  SELECT units_sold, revenue_cents, revenue_en_cents
+    INTO v_units, v_revenue, v_revenue_en
+  FROM public.report_top_documents WHERE id = v_doc;
+
+  DELETE FROM public.orders WHERE id IN (v_paid_order, v_cb_order);
+
+  IF v_units IS DISTINCT FROM v_base_units + 1 THEN
+    RAISE EXCEPTION 'L-002: units_sold should rise by 1 (chargeback excluded), base % got %',
+      v_base_units, v_units;
+  END IF;
+  IF v_revenue IS DISTINCT FROM v_base_rev + 500 THEN
+    RAISE EXCEPTION 'L-002: revenue_cents should rise by 500 (chargeback excluded), base % got %',
+      v_base_rev, v_revenue;
+  END IF;
+  IF v_revenue_en IS DISTINCT FROM v_base_rev_en + 500 THEN
+    RAISE EXCEPTION 'L-002: revenue_en_cents should rise by 500 (chargeback excluded), base % got %',
+      v_base_rev_en, v_revenue_en;
+  END IF;
+END $$;
+SELECT ok(true, 'L-002: report_top_documents excludes chargebacks from units_sold and revenue');
+
 -- Anon cannot read report views (SELECT revoked)
 SET ROLE anon;
 SELECT throws_ok(

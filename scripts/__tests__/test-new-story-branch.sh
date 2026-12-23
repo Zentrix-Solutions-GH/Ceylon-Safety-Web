@@ -35,6 +35,8 @@ assert_exit "EC3a: no args exits 1" 1 "$SCRIPT"
 assert_exit "EC3b: invalid id 'foo' exits 1" 1 "$SCRIPT" "foo"
 assert_exit "EC3c: invalid id 's-123' (lowercase) exits 1" 1 "$SCRIPT" "s-123"
 assert_exit "EC3d: invalid id 'S123' (no hyphen) exits 1" 1 "$SCRIPT" "S123"
+assert_exit "EC3f: invalid prefix 'X-123' exits 1" 1 "$SCRIPT" "X-123"
+assert_exit "EC3g: invalid id 'l-002' (lowercase) exits 1" 1 "$SCRIPT" "l-002"
 assert_output_contains "EC3e: usage message contains script name on no args" "new-story-branch" "$SCRIPT" || true
 
 # ── EC5: outside repo root ────────────────────────────────────────────────────
@@ -103,6 +105,22 @@ echo "$_happy_out" | grep -q "worktrees/S-801" \
 echo "$_happy_out" | grep -q "story-run" \
   && pass "AC2: output contains next-step command" \
   || fail "AC2: output does not contain next-step command"
+
+# L-002: the L- and V- prefixes from STORIES.local.md must work end to end.
+_l_code=$(_run_in_tmp L-002 local-story)
+if [[ "$_l_code" -eq 0 ]]; then pass "L-002: L- prefix exits 0"; else fail "L-002: L- prefix exits 0 (got $_l_code)"; fi
+(cd "$_tmpdir" && git show-ref --verify --quiet "refs/heads/feature/L-002-local-story") \
+  && pass "L-002: branch feature/L-002-local-story created" \
+  || fail "L-002: branch feature/L-002-local-story not created"
+[[ -d "$_tmpdir/.claude/worktrees/L-002" ]] \
+  && pass "L-002: worktree .claude/worktrees/L-002 created" \
+  || fail "L-002: worktree .claude/worktrees/L-002 not created"
+
+_v_code=$(_run_in_tmp V-007 vinura-story)
+if [[ "$_v_code" -eq 0 ]]; then pass "L-002: V- prefix exits 0"; else fail "L-002: V- prefix exits 0 (got $_v_code)"; fi
+(cd "$_tmpdir" && git show-ref --verify --quiet "refs/heads/feature/V-007-vinura-story") \
+  && pass "L-002: branch feature/V-007-vinura-story created" \
+  || fail "L-002: branch feature/V-007-vinura-story not created"
 
 # EC1: duplicate branch exits 1
 _ec1_code=$(_run_in_tmp S-800 happy-path)   # S-800 branch already exists from happy path
