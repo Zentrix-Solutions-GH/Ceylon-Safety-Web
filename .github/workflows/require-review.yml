@@ -140,6 +140,15 @@ jobs:
               return ok;
             };
 
+            // Diagnostic only, never a decision. Reviewers are checked lazily and the
+            // author short-circuits before the lookup, so without this probe the first
+            // time we would learn whether GITHUB_TOKEN may call the permissions
+            // endpoint is when a real approval arrives — too late if it cannot. The
+            // result is cached and unused: the author is rejected before the cache is
+            // ever read. (L-002)
+            console.log('Permissions endpoint reachability probe:');
+            await hasWriteAccess(prAuthor);
+
             const filterAsync = async (arr, fn) => {
               const keep = await Promise.all(arr.map(fn));
               return arr.filter((_, i) => keep[i]);
