@@ -247,10 +247,30 @@ Do not say "done", "complete", "wired up", "plumbed through", or "ready for test
 When work turns up something worth doing later — a defect found in passing, a page left empty, a
 cleanup, a second half of a feature — do not silently drop it and do not silently do it.
 
+**Default: do it in the PR you are already working on.** Not every finding deserves a story.
+A new story is the exception, not the reflex. If the work can be done in the open PR, do it
+there — one more commit on that branch.
+
+Only create a new story when the work genuinely cannot be done in the current PR, for example:
+
+- it needs a decision the owner has not made yet;
+- it belongs to a different role's files, or a different part of the product;
+- it would make the PR so large or mixed that a reviewer could not judge it;
+- it is blocked on something that has not merged.
+
+"It is tidier as its own PR" is **not** a reason. Neither is "my review called it
+pre-existing" — if it is small and the branch can carry it, carry it.
+
+When a new story really is needed:
+
 1. Tell the user what you found, in one or two plain sentences.
 2. **Ask whether to add it as a story.**
 3. Only if they say yes, write it into `STORIES.local.md` with the right prefix (`L-###` or
    `V-###`), status `ready` or `blocked`, and enough detail that it can be picked up cold.
+
+**Then stop.** Write the story and leave it alone. Never start a new story, open a PR for it,
+or continue working on it while the current PR is still in flight — the owner runs those
+manually, at a time of their choosing. Writing the story is the whole job.
 
 Never add a follow-up story without asking. Never add one to `docs/stories/`.
 
