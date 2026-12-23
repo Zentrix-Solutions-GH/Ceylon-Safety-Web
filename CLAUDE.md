@@ -15,7 +15,25 @@ Stack: Next.js App Router, Supabase (PostgreSQL + Auth), Cloudflare R2, Resend, 
 - `2026-10-11-ceylonsafety-commerce-design.md` — cart, PayHere, downloads, invoices
 - Other design docs for content, advertising, admin panel, frontend, infrastructure
 
-**Story and status files** — `docs/stories/` (one story per pull request); `docs/PROJECT_STATUS.md` (live status).
+**Story and status files** — `docs/PROJECT_STATUS.md` (live status).
+
+Stories live in **two** places:
+
+| Where | What | In git? |
+|---|---|---|
+| `docs/stories/S-###.md` | The original stories. Historical — read them, do not add to them. | yes |
+| `STORIES.local.md` (repo root) | **Every new story.** | **no — gitignored** |
+
+New stories go in `STORIES.local.md` only, and are numbered by whose task it is:
+
+| Prefix | Owner |
+|---|---|
+| `L-###` | Lahiru Abeywickrama |
+| `V-###` | Vinura |
+
+Never reuse the `S-###` prefix for new work — it belongs to the old committed stories and mixing
+them up causes confusion. Never commit `STORIES.local.md`, and never move a new story into
+`docs/stories/`.
 
 **Implementation workflow** — `docs/workflow.md` (branch setup, implementation loop, skippable steps, common failure modes). Use `scripts/new-story-branch.sh <story-id>` to create the branch and worktree for a new story in one command.
 
@@ -150,6 +168,37 @@ Record a `Prior art:` line as the first note in the story's Plan section: what y
 
 ---
 
+### Access check — every page, every time
+
+Before any page, route, or server action is called done, check all three. This is not only about
+blocking people; being wrongly blocked is just as much a bug as being wrongly let in.
+
+1. **Someone without access must not see it** — not the page, not the nav link, not the data.
+2. **Someone with access must not be blocked** — no hidden page, no missing nav link, no error
+   screen, no empty state where real content belongs.
+3. **Neither side gets an error** — a denied person gets a clean, deliberate "not allowed"
+   result. Never a crash, a blank page, a redirect loop, or a stack trace. An allowed person gets
+   the working page.
+4. **It actually works** — the allowed person can do the thing the page exists for.
+
+Rules:
+
+- The server decides. A hidden nav link is not access control. The page and the data layer each
+  check independently, and typing the URL directly must fail for a denied role.
+- Use the existing denial path (`not_allowed`) and the existing error mapping. Do not invent new
+  codes or new screens.
+- `mfa_required` and `reauth_required` mean "has access, not right now" — they get their own
+  message and a way forward, never the denial message.
+
+**Tests are required, one per role, not a sample.** For every role that exists — Super Admin,
+Admin, Editor, any other staff role, signed-in customer, signed out — assert what that role sees:
+the working page, or the clean denial. Also assert the nav link appears for allowed roles and is
+absent for denied ones, and that the underlying view or RPC refuses `anon`, a customer, and every
+denied role (pgTAP).
+
+A story that changes who can reach something, or adds something reachable, is not done until these
+tests exist and pass.
+
 ## No hardcoded configuration
 
 No URLs, API keys, IDs, or hostnames in code. Read everything from environment variables through `lib/config.ts`. Missing required config fails at startup with a clear error.
@@ -192,6 +241,18 @@ If "After this merges, a user can:" is empty, the PR is **infrastructure** and m
 Do not say "done", "complete", "wired up", "plumbed through", or "ready for testing" for anything not merged with CI green and the other developer's approval. Do not tick an acceptance criterion that has not been tested. Do not count a feature as delivered when its implementation is incomplete.
 
 ---
+
+## Follow-ups
+
+When work turns up something worth doing later — a defect found in passing, a page left empty, a
+cleanup, a second half of a feature — do not silently drop it and do not silently do it.
+
+1. Tell the user what you found, in one or two plain sentences.
+2. **Ask whether to add it as a story.**
+3. Only if they say yes, write it into `STORIES.local.md` with the right prefix (`L-###` or
+   `V-###`), status `ready` or `blocked`, and enough detail that it can be picked up cold.
+
+Never add a follow-up story without asking. Never add one to `docs/stories/`.
 
 ## Scope cuts
 

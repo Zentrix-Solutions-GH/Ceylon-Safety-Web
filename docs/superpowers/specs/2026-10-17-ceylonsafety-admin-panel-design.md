@@ -211,6 +211,11 @@ The person sees only lines for queues they may open. Empty: "Nothing is waiting.
 
 ### 5.2 Dashboard tiles (cut from the minimum)
 
+> **SUPERSEDED 2026-12-23.** The owner answered REQ-147 (Q38) and REQ-141, and chose a card grid
+> at `/admin/dashboard` instead of these tiles. `dashboard.view` is confirmed for Super Admin and
+> Admin, not Editor (A4 / M16 resolved for this permission). See
+> `2026-12-23-ceylonsafety-admin-dashboard-design.md`. The rest of this section is kept as history.
+
 REQ-140 (sales, orders, registered users, downloads) is CONFIRMED. The Today list covers today's orders and sales only. Replacing the tiles needs the client's agreement (A7). If the client says no, the tiles come back (about 2 days): gross sales (card and bank), paid orders, chargebacks, new and total registered users (staff excluded), downloads; date filter; Asia/Colombo days; LKR from cents via one helper; no charts (REQ-147 OPEN).
 
 ## 6. Documents and prices admin (NEW; REQ-133, REQ-134, REQ-146)
