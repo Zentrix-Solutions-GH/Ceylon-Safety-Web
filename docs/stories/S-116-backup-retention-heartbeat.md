@@ -416,6 +416,19 @@ fail for the right reasons, not by luck.
 
 ## Review notes
 
+### /full-review (PR #163, HEAD 4f0f11e, Mode B — Delivery + Risk subagents)
+
+No P0/P1 findings. Confirmed AC1/AC2/AC4/AC5 fully implemented and tested with
+genuine behavioral + security coverage (bash-stub sandbox, not shadow mocks).
+AC3 correctly left unverified — pending the owner's manual R2 lifecycle apply
++ read-back, outside CI's reach. AC6 correctly descoped to S-139 (OPEN Q34).
+Re-confirmed the round-3 interim-procedure source-deletion fix holds. Same 3
+P2s as the Step-13 panel (list pagination >1000/tier, jq max-on-empty-array,
+serial vs batch delete) — no new ones. Score: 94/100. Posted as a formal
+GitHub review (`gh pr review --comment`, state COMMENTED — self-review, so
+GitHub blocks --approve). Recommendation: APPROVE WITH FOLLOW-UPS.
+
+
 ### Round 1 — reviewer REQUEST_CHANGES (2 P1, 4 P2), security-reviewer PASS (4 P2)
 
 All 10 judged real; all fixed.
