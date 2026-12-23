@@ -3,8 +3,11 @@
 // ADMIN_PERMISSIONS, so an Admin never saw the group.
 //
 // UserRole is "super_admin" | "admin" | "editor" — those are the only roles that
-// reach AdminSidebar at all. A customer or a signed-out visitor is stopped by the
-// admin layout before the sidebar renders (covered by __tests__/admin/layout.test.tsx).
+// reach AdminSidebar at all. A customer or a signed-out visitor never gets this far:
+// middleware answers /admin/** with 404 for a customer and a redirect when signed out
+// (covered by __tests__/middleware-matrix.test.ts, "AC5 — /admin/** route matrix" and
+// "EC3 — customer accessing /admin returns 404 not 403"), and app/admin/layout.tsx
+// re-checks the staff allowlist before rendering the shell.
 
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
