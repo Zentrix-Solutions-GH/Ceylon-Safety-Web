@@ -1,0 +1,76 @@
+# Backup key holders — TEMPLATE
+
+> **Copy this file to `docs/ops/backup-key.md` and fill it in.**
+> `docs/ops/backup-key.md` is in `.gitignore` and must NEVER be committed:
+> this repository is public. This template carries placeholders only.
+>
+> ```bash
+> cp docs/ops/backup-key.md.template docs/ops/backup-key.md
+> ```
+>
+> Keep the filled-in copy where the repository working tree is not synced to a
+> cloud drive, or keep it outside the working tree entirely and store only a
+> pointer here. **Never paste the private key itself into this file, into any
+> file in this repository, or into a chat or ticket.**
+
+## What this key is
+
+The `age` private key (an `AGE-SECRET-KEY-1...` string) that decrypts the nightly
+database backups in `cs-prod-backups`. Its public half is the GitHub secret
+`BACKUP_PUBLIC_KEY` used by `.github/workflows/backup.yml`.
+
+Without this private key **every backup is unreadable**. There is no recovery
+path and no copy held by Cloudflare, Supabase or GitHub (S-116 EC3, design I23).
+
+## Age recipient (public half — safe to record here)
+
+```
+age1<...>
+```
+
+This must match the `BACKUP_PUBLIC_KEY` secret in the protected `backup`
+environment. Check with `age-keygen -y` on the private key.
+
+## Key holders — three named people (design 8.1, I23)
+
+The private key is held offline by three people. All three losing it means the
+backups cannot be decrypted.
+
+| # | Role | Name | How to reach them | Where their copy is kept | How it is wrapped | Last verified |
+|---|---|---|---|---|---|---|
+| 1 | Owner | `<name>` | `<email / phone>` | `<offline location>` | `<encrypted USB / paper / password manager>` | `<YYYY-MM-DD>` |
+| 2 | Client's named person | `<name>` | `<email / phone>` | `<offline location>` | `<...>` | `<YYYY-MM-DD>` |
+| 3 | Restore-drill person | `<name>` | `<email / phone>` | `<offline location>` | `<...>` | `<YYYY-MM-DD>` |
+
+## Verification
+
+Each holder confirms, at every restore drill (design 8.3 — before launch, then
+monthly until the Supabase upgrade, then quarterly), that their copy still exists
+and still decrypts a real backup. Record the date in the table above and the
+result in the health log.
+
+Verify a copy without revealing it. The run book requires each copy to be
+passphrase-wrapped, so unwrap on the fly rather than writing plaintext to disk:
+
+```bash
+age -d key.txt.age | age-keygen -y     # prints the PUBLIC half only
+```
+
+For an unwrapped copy (it should not be stored this way):
+
+```bash
+age-keygen -y /path/to/key.txt
+```
+
+The output must equal the recipient above. If it does not, that holder's copy is
+for a different key and the backups it protects no longer exist.
+
+## When a holder leaves
+
+1. Generate a new key pair.
+2. Update the `BACKUP_PUBLIC_KEY` secret in the `backup` environment.
+3. Distribute the new private key to the three current holders.
+4. Keep the OLD private key until every backup encrypted to it has aged out
+   (`monthly/` is 400 days — see `docs/ops/backup-setup.md`). Deleting it sooner
+   makes those backups unreadable.
+5. Update this table and record the change in the health log.
