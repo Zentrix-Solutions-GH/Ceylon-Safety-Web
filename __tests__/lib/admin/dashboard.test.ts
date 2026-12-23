@@ -25,7 +25,7 @@ vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 // so the card, the sidebar badge and the Today list can never disagree (§6 note).
 vi.mock("@/lib/admin/today", () => ({
   getSuperAdminIds: vi.fn(async () => ["11111111-1111-1111-1111-111111111111"]),
-  countComments: vi.fn(async () => ({ count: 4, oldestAt: "2026-12-01T00:00:00Z" })),
+  countComments: vi.fn(async () => ({ count: 4, oldestAt: "2026-12-01T00:00:00Z", failed: false })),
 }));
 
 import { getAdminDashboard } from "@/lib/admin/dashboard";
@@ -167,7 +167,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   vi.mocked(getSuperAdminIds).mockResolvedValue(["11111111-1111-1111-1111-111111111111"]);
-  mockCountComments.mockResolvedValue({ count: 4, oldestAt: "2026-12-01T00:00:00Z" });
+  mockCountComments.mockResolvedValue({ count: 4, oldestAt: "2026-12-01T00:00:00Z", failed: false });
 });
 
 afterEach(() => {
@@ -175,77 +175,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ─── §8.5 access table — one test per row ─────────────────────────────────────
+// ─── The permission gate ──────────────────────────────────────────────────────
+// Which role gets which answer is tested with the real requireStaff in
+// dashboard-access.test.ts. Here: what the data layer does with that answer.
 
-describe("§8.5 access: the data layer decides, one case per role", () => {
-  it("Super Admin gets the full result", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: true, user: staffUser("super_admin") } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.months).toHaveLength(12);
-    expect(res.publishedDocuments).toBe(28);
-  });
-
-  it("Admin gets the full result", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: true, user: staffUser("admin") } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.months).toHaveLength(12);
-    expect(res.publishedArticles).toBe(17);
-  });
-
-  it("Editor is refused with not_allowed and runs no query", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "not_allowed" } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res).toEqual({ ok: false, code: "not_allowed" });
-    expect(mockFrom).not.toHaveBeenCalled();
-    expect(mockServiceRoleFrom).not.toHaveBeenCalled();
-  });
-
-  it("another staff role is refused with not_allowed", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "not_allowed" } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res).toEqual({ ok: false, code: "not_allowed" });
-  });
-
-  it("a signed-in customer is refused with not_allowed", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "not_allowed" } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res).toEqual({ ok: false, code: "not_allowed" });
-  });
-
-  it("a signed-out visitor gets the existing unauthenticated code, not a crash", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "unauthenticated" } as never);
-    wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(res).toEqual({ ok: false, code: "unauthenticated" });
-  });
-
-  it("gates on dashboard.view before anything else", async () => {
+describe("permission gate", () => {
+  it("gates on dashboard.view", async () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "not_allowed" } as never);
     wireHappyPath();
     await getAdminDashboard();
     expect(mockRequireStaff).toHaveBeenCalledWith("dashboard.view");
   });
 
-  it("propagates mfa_required as its own code, not as a denial", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "mfa_required" } as never);
-    wireHappyPath();
-    expect(await getAdminDashboard()).toEqual({ ok: false, code: "mfa_required" });
-  });
-
-  it("propagates reauth_required as its own code, not as a denial", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "reauth_required" } as never);
-    wireHappyPath();
-    expect(await getAdminDashboard()).toEqual({ ok: false, code: "reauth_required" });
-  });
+  it.each(["not_allowed", "mfa_required", "reauth_required"] as const)(
+    "passes %s through unchanged and runs no query",
+    async (code) => {
+      mockRequireStaff.mockResolvedValue({ ok: false, code });
+      wireHappyPath();
+      expect(await getAdminDashboard()).toEqual({ ok: false, code });
+      expect(mockFrom).not.toHaveBeenCalled();
+      expect(mockServiceRoleFrom).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // ─── §5.1 the money rule ──────────────────────────────────────────────────────
@@ -321,13 +272,80 @@ describe("§8.1 result shape", () => {
     expect([...starts].sort()).toEqual(starts);
   });
 
-  it("reuses the Today pending-comment count so the badge cannot disagree", async () => {
+  it("reuses the Today pending-comment count, with the same client and super-admin exclusion", async () => {
     wireHappyPath();
-    const res = await getAdminDashboard();
-    expect(mockCountComments).toHaveBeenCalled();
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
+    const res = await okDashboard();
+    expect(mockCountComments).toHaveBeenCalledTimes(1);
+    const [client, saIds] = mockCountComments.mock.calls[0];
+    expect((client as unknown as { from: unknown }).from).toBe(mockFrom);
+    expect(saIds).toEqual(["11111111-1111-1111-1111-111111111111"]);
     expect(res.pendingComments).toBe(4);
+  });
+
+  it("maps every counter and preview row from its own query", async () => {
+    wireHappyPath({
+      admin_dashboard_downloads_month_top: qb({
+        data: [
+          { document_id: "dl-1", title: "PPE Signs", downloads: 31 },
+          { document_id: "dl-2", title: "Toolbox Talk", downloads: 7 },
+        ],
+      }),
+      documents: qb({
+        data: [
+          { id: "doc-1", title: "Fire Checklist", purchase_count: 42 },
+          { id: "doc-2", title: "Height Work", purchase_count: 19 },
+        ],
+      }),
+      articles: qb({
+        data: [
+          { id: "art-1", title: "Scaffolding", view_count: 900 },
+          { id: "art-2", title: "Ladders", view_count: 12 },
+        ],
+      }),
+      videos: qb({
+        data: [
+          { id: "vid-1", title: "PPE Basics" },
+          { id: "vid-2", title: "CPR" },
+        ],
+      }),
+    });
+    const { months, ...rest } = await okDashboard();
+    expect(months).toHaveLength(12);
+    expect(rest).toEqual({
+      ok: true,
+      failedPreviews: [],
+      grossCentsThisMonth: 12000,
+      paidOrdersThisMonth: 12,
+      usersTotal: 112,
+      pendingComments: 4,
+      commentPreview: [{ id: "ac-1", label: "Nimal", detail: `${"A".repeat(60)}…` }],
+      publishedDocuments: 28,
+      topDocuments: [
+        { id: "doc-1", label: "Fire Checklist", value: 42 },
+        { id: "doc-2", label: "Height Work", value: 19 },
+      ],
+      downloadsThisMonth: 318,
+      topDownloads: [
+        { id: "dl-1", label: "PPE Signs", value: 31 },
+        { id: "dl-2", label: "Toolbox Talk", value: 7 },
+      ],
+      publishedArticles: 17,
+      topArticles: [
+        { id: "art-1", label: "Scaffolding", value: 900 },
+        { id: "art-2", label: "Ladders", value: 12 },
+      ],
+      publishedVideos: 9,
+      recentVideos: [
+        { id: "vid-1", label: "PPE Basics" },
+        { id: "vid-2", label: "CPR" },
+      ],
+    });
+  });
+
+  it("asks for the months oldest first, since the last row is shown as this month", async () => {
+    const builders = wireHappyPath();
+    await okDashboard();
+    expect(callsOf(builders.admin_dashboard_monthly)).toContainEqual(["order", ["month_start"]]);
   });
 
   it.each(["article_comments", "video_comments"])(
@@ -400,6 +418,19 @@ describe("§8.1 result shape", () => {
     expect(res.commentPreview[0].detail).toBe(`${lead}${cluster}…`);
   });
 
+  it.each([
+    ["a body of exactly 60 characters, without an ellipsis", "b".repeat(60), "b".repeat(60)],
+    ["a body with surrounding whitespace, trimmed", `  \n Great ${" ".repeat(80)}`, "Great"],
+  ])("shows %s", async (_name, body, expected) => {
+    wireHappyPath({
+      article_comments: qb({
+        data: [{ id: "ac-1", body, created_at: "2026-12-20T10:00:00Z", profiles: null }],
+      }),
+    });
+    const res = await okDashboard();
+    expect(res.commentPreview[0].detail).toBe(expected);
+  });
+
   it("keeps short comment bodies whole", async () => {
     wireHappyPath({
       article_comments: qb({
@@ -441,7 +472,7 @@ describe("§8.1 result shape", () => {
 describe("edge case: a brand-new site with no data", () => {
   beforeEach(() => {
     mockRequireStaff.mockResolvedValue({ ok: true, user: staffUser("admin") } as never);
-    mockCountComments.mockResolvedValue({ count: 0, oldestAt: null });
+    mockCountComments.mockResolvedValue({ count: 0, oldestAt: null, failed: false });
   });
 
   it("returns zeros and empty previews, not an error", async () => {
@@ -491,6 +522,19 @@ describe("query failures", () => {
     expect(log).toHaveBeenCalled();
   });
 
+  it("fails the page when the comment count fails, instead of showing a zero or partial total", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockCountComments.mockResolvedValue({ count: 2, oldestAt: null, failed: true });
+    wireHappyPath();
+    expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
+  });
+
+  it("fails the page when the monthly view returns 11 months", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    wireHappyPath({ admin_dashboard_monthly: qb({ data: monthlyRows().slice(1) }) });
+    expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
+  });
+
   it.each(["admin_dashboard_monthly", "admin_dashboard_counters"])(
     "fails the page when %s returns no rows, which the view can never do",
     async (view) => {
@@ -510,7 +554,8 @@ describe("query failures", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     wireHappyPath({ [table]: qb({ error: { message: "boom" } }) });
     const res = await okDashboard();
-    if (table !== "video_comments") expect(res[field]).toEqual([]);
+    expect(res[field]).toEqual([]);
+    expect(res.failedPreviews).toEqual([field]);
     expect(res.grossCentsThisMonth).toBe(12000);
     expect(res.publishedDocuments).toBe(28);
     expect(log).toHaveBeenCalledWith(expect.stringContaining(table), { message: "boom" });

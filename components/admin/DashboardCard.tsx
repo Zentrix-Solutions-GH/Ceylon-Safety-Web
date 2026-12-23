@@ -57,7 +57,18 @@ export default function DashboardCard({ title, value, note, href, children }: Da
  * The five-row preview under a card's big number. Values are rendered as React
  * text, never as HTML — comment bodies are user-written content (§6).
  */
-export function DashboardPreview({ lines }: { lines: DashboardPreviewLine[] }) {
+export function DashboardPreview({
+  lines,
+  failed,
+}: {
+  lines: DashboardPreviewLine[];
+  /** The query failed, so an empty list here does not mean there is nothing. */
+  failed?: boolean;
+}) {
+  if (failed) {
+    return <p className="mt-3 text-xs text-destructive">{t("admin.dashboard.preview_failed")}</p>;
+  }
+
   if (lines.length === 0) {
     return <p className="mt-3 text-xs text-muted-foreground">{t("admin.dashboard.preview_empty")}</p>;
   }

@@ -66,12 +66,21 @@ export interface DashboardPreviewLine {
   value?: number;
 }
 
+/** A card preview that is loaded by its own query and can fail on its own. */
+export type DashboardPreviewKey = "commentPreview" | "topDocuments" | "topArticles" | "recentVideos";
+
 /**
  * Result of getAdminDashboard(). Every field is always present — a brand-new
  * site returns zeros and empty arrays, never undefined (design §8.2).
  * Money is in cents; the frontend formats it with formatPrice.
  */
 export interface AdminDashboardResult {
+  /**
+   * Previews that could not be loaded. Their arrays are empty, which must not
+   * be shown as "nothing yet". getAdminDashboard() always sets this; it is
+   * optional only until the frontend fixtures include it.
+   */
+  failedPreviews?: DashboardPreviewKey[];
   /** Rolling last 12 Asia/Colombo months, oldest first. Always length 12. */
   months: DashboardMonthPoint[];
   /** Card 1: gross sales this Colombo month, in cents. */

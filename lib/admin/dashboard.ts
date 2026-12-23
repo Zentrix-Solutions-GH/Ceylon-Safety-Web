@@ -9,6 +9,7 @@ import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import type { ActionResult } from "@/types/auth";
 import type {
   AdminDashboardResult,
+  DashboardPreviewKey,
   DashboardMonthPoint,
   DashboardPreviewLine,
 } from "@/types/admin";
@@ -137,9 +138,12 @@ export async function getAdminDashboard(): Promise<ActionResult<AdminDashboardRe
       .limit(PREVIEW_ROWS),
   ]);
 
-  // The headline figures come from the views. If one cannot be read the page
-  // fails: a zero here would be shown as a real money figure. A view that
-  // answers always has 12 months and one counter row.
+  // The headline figures come from the views and the comment count. If one
+  // cannot be read the page fails: a zero or partial total would be shown as a
+  // real figure. A view that answers always has 12 months and one counter row.
+  // countComments logs its own errors.
+  if (commentCount.failed) return { ok: false, code: "unknown" };
+
   const monthRows = monthlyRes.data ?? [];
   const counters = counterRes.data?.[0];
   const viewFailed =
@@ -153,16 +157,20 @@ export async function getAdminDashboard(): Promise<ActionResult<AdminDashboardRe
     return { ok: false, code: "unknown" };
   }
 
-  // A preview is only a list under a correct figure, so a failed one is logged
-  // and leaves its card empty without taking the page down.
-  for (const [table, res] of [
-    ["article_comments", articleCommentsRes],
-    ["video_comments", videoCommentsRes],
-    ["documents", topDocumentsRes],
-    ["articles", topArticlesRes],
-    ["videos", recentVideosRes],
+  // A failed preview does not take the page down: the figure above it comes
+  // from a different query and is still correct. It is logged, returned empty
+  // and named in failedPreviews, so it can be told apart from "nothing yet".
+  const failed = new Set<DashboardPreviewKey>();
+  for (const [table, key, res] of [
+    ["article_comments", "commentPreview", articleCommentsRes],
+    ["video_comments", "commentPreview", videoCommentsRes],
+    ["documents", "topDocuments", topDocumentsRes],
+    ["articles", "topArticles", topArticlesRes],
+    ["videos", "recentVideos", recentVideosRes],
   ] as const) {
-    if (res.error) console.error(`[getAdminDashboard] ${table} preview failed:`, res.error);
+    if (!res.error) continue;
+    console.error(`[getAdminDashboard] ${table} preview failed:`, res.error);
+    failed.add(key);
   }
 
   // The view decides which 12 months these are, using the database clock.
@@ -178,10 +186,11 @@ export async function getAdminDashboard(): Promise<ActionResult<AdminDashboardRe
   });
   const current = months[months.length - 1];
 
-  const commentPreview: DashboardPreviewLine[] = [
-    ...(articleCommentsRes.data ?? []),
-    ...(videoCommentsRes.data ?? []),
-  ]
+  // With one comment table missing, "the newest 5" would be wrong, so none.
+  const commentRows = failed.has("commentPreview")
+    ? []
+    : [...(articleCommentsRes.data ?? []), ...(videoCommentsRes.data ?? [])];
+  const commentPreview: DashboardPreviewLine[] = commentRows
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))
     .slice(0, PREVIEW_ROWS)
     .map((row) => ({
@@ -192,6 +201,7 @@ export async function getAdminDashboard(): Promise<ActionResult<AdminDashboardRe
 
   return {
     ok: true,
+    failedPreviews: [...failed],
     months,
     grossCentsThisMonth: current.grossCents,
     paidOrdersThisMonth: current.paidOrders,

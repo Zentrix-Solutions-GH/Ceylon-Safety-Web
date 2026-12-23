@@ -32,3 +32,24 @@ describe("SparkLine y-axis baseline", () => {
     expect(ys([0, 0, 0])).toEqual([52, 52, 52]);
   });
 });
+
+describe("SparkLine x-axis", () => {
+  const points = Array.from({ length: 12 }, (_, i) => ({ label: `M${i + 1}`, value: i }));
+
+  it("spreads the 12 points left to right", () => {
+    const { container } = render(<SparkLine points={points} ariaLabel="chart" />);
+    const xs = container
+      .querySelector("polyline")!
+      .getAttribute("points")!
+      .split(" ")
+      .map((p) => Number(p.split(",")[0]));
+    expect(xs).toHaveLength(12);
+    xs.slice(1).forEach((x, i) => expect(x).toBeGreaterThan(xs[i]!));
+  });
+
+  it("shows the first and last month under the line", () => {
+    const { getByText } = render(<SparkLine points={points} ariaLabel="chart" />);
+    expect(getByText("M1")).toBeVisible();
+    expect(getByText("M12")).toBeVisible();
+  });
+});

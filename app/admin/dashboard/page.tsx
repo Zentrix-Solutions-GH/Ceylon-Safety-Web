@@ -96,7 +96,10 @@ export default async function AdminDashboardPage() {
           value={formatCount(data.pendingComments)}
           href="/admin/comments"
         >
-          <DashboardPreview lines={data.commentPreview} />
+          <DashboardPreview
+            lines={data.commentPreview}
+            failed={data.failedPreviews?.includes("commentPreview")}
+          />
         </DashboardCard>
 
         {/* 5 — Published documents, top 5 by purchases. */}
@@ -105,7 +108,10 @@ export default async function AdminDashboardPage() {
           value={formatCount(data.publishedDocuments)}
           href="/admin/documents"
         >
-          <DashboardPreview lines={data.topDocuments} />
+          <DashboardPreview
+            lines={data.topDocuments}
+            failed={data.failedPreviews?.includes("topDocuments")}
+          />
         </DashboardCard>
 
         {/* 6 — Downloads this month. Links to documents, not the request queue (§6). */}
@@ -123,7 +129,10 @@ export default async function AdminDashboardPage() {
           value={formatCount(data.publishedArticles)}
           href="/admin/articles"
         >
-          <DashboardPreview lines={data.topArticles} />
+          <DashboardPreview
+            lines={data.topArticles}
+            failed={data.failedPreviews?.includes("topArticles")}
+          />
         </DashboardCard>
 
         {/* 8 — Published videos. videos has no view_count, so: newest 5 (§6).
@@ -133,7 +142,10 @@ export default async function AdminDashboardPage() {
           value={formatCount(data.publishedVideos)}
           href="/admin/videos"
         >
-          <DashboardPreview lines={data.recentVideos} />
+          <DashboardPreview
+            lines={data.recentVideos}
+            failed={data.failedPreviews?.includes("recentVideos")}
+          />
         </DashboardCard>
       </div>
     </div>

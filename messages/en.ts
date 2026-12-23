@@ -555,6 +555,7 @@ const en = {
   "admin.dashboard.videos_title": "Published videos",
 
   "admin.dashboard.preview_empty": "Nothing yet",
+  "admin.dashboard.preview_failed": "Could not load this list.",
 
   // Chart accessibility (design §8.2: the chart must not be sighted-only)
   "admin.dashboard.chart_aria_gross_sales": "Gross sales for the last 12 months",

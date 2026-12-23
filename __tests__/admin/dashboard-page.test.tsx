@@ -57,6 +57,7 @@ function months(fill = true) {
 const HOSTILE_BODY = "<img src=x onerror=alert(1)>";
 
 const FULL: AdminDashboardResult = {
+  failedPreviews: [],
   months: months(),
   grossCentsThisMonth: 248_500_00,
   paidOrdersThisMonth: 62,
@@ -78,6 +79,7 @@ const FULL: AdminDashboardResult = {
 };
 
 const EMPTY: AdminDashboardResult = {
+  failedPreviews: [],
   months: months(false),
   grossCentsThisMonth: 0,
   paidOrdersThisMonth: 0,
@@ -360,5 +362,31 @@ describe("edge case: an allowed role on a brand-new site", () => {
   it("has no accessibility violations when empty", async () => {
     const { container } = await renderPage();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// ─── A preview that could not load is not an empty one ────────────────────────
+
+describe("failed preview queries", () => {
+  const PREVIEW_CARDS = {
+    commentPreview: "admin.dashboard.comments_title",
+    topDocuments: "admin.dashboard.documents_title",
+    topArticles: "admin.dashboard.articles_title",
+    recentVideos: "admin.dashboard.videos_title",
+  } as const;
+  const KEYS = Object.keys(PREVIEW_CARDS) as (keyof typeof PREVIEW_CARDS)[];
+
+  it.each(KEYS)("%s: only that card says it could not load", async (failed) => {
+    mockGetAdminDashboard.mockResolvedValue({ ok: true, ...EMPTY, failedPreviews: [failed] });
+    await renderPage();
+    for (const key of KEYS) {
+      const inCard = within(card(PREVIEW_CARDS[key]));
+      const [shown, hidden] =
+        key === failed
+          ? (["admin.dashboard.preview_failed", "admin.dashboard.preview_empty"] as const)
+          : (["admin.dashboard.preview_empty", "admin.dashboard.preview_failed"] as const);
+      expect(inCard.getByText(t(shown))).toBeInTheDocument();
+      expect(inCard.queryByText(t(hidden))).not.toBeInTheDocument();
+    }
   });
 });

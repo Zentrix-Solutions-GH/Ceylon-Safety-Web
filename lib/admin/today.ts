@@ -141,7 +141,14 @@ export async function getSuperAdminIds(): Promise<string[]> {
 
 type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-export async function countComments(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
+/**
+ * Pending article + video comments. `failed` means `count` is not the real
+ * total (zero or partial), so a caller must not present it as one.
+ */
+export async function countComments(
+  supabase: Supabase,
+  saIds: string[]
+): Promise<QueueLine & { failed: boolean }> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
@@ -160,6 +167,10 @@ export async function countComments(supabase: Supabase, saIds: string[]): Promis
     oldestQ("video_comments"),
   ]);
 
+  // A count can also come back missing with no error (a bodyless 404).
+  const failed = [artCnt, vidCnt].some((res) => res.error || res.count === null);
+  if (failed && !artCnt.error && !vidCnt.error) console.error("[countComments] count missing");
+
   for (const res of [artCnt, artOld, vidCnt, vidOld]) {
     if (res.error) console.error("[countComments] query failed:", res.error);
   }
@@ -174,7 +185,7 @@ export async function countComments(supabase: Supabase, saIds: string[]): Promis
     oldestAt = artOldestAt ?? vidOldestAt;
   }
 
-  return { count, oldestAt };
+  return { count, oldestAt, failed };
 }
 
 async function countBankSlips(): Promise<BankSlipLine> {
@@ -259,7 +270,8 @@ export async function getAdminToday(): Promise<ActionResult<AdminTodayResult>> {
   const tasks: Promise<void>[] = [];
 
   if (permMap["comments.moderate"]) {
-    tasks.push(countComments(supabase, saIds).then((l) => { result.comments = l; }));
+    // The Today page does not act on `failed`; its payload stays { count, oldestAt }.
+    tasks.push(countComments(supabase, saIds).then(({ count, oldestAt }) => { result.comments = { count, oldestAt }; }));
   }
 
   if (permMap["bank_transfers.review"]) {
