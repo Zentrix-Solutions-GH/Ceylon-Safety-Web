@@ -47,3 +47,6 @@ key.txt.age
 age-key*.txt
 backup-key*.txt
 *.agekey
+
+# Local story file — new stories (L-###, V-###). Never committed.
+STORIES.local.md
