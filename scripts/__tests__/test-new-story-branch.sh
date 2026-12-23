@@ -155,8 +155,21 @@ trap '_cleanup; _cleanup2' EXIT
 git clone -q --bare "$_tmpdir" "$_bare"
 git clone -q "$_bare" "$_clone"
 cp "$_tmpdir/scripts/new-story-branch.sh" "$_clone/scripts/new-story-branch.sh"
-# Add an extra commit to origin's dev (bare repo) so the clone is behind
-(cd "$_bare" && git commit-tree "$(git rev-parse dev^{tree})" -p "$(git rev-parse dev)" -m "origin-ahead" 2>/dev/null | xargs git update-ref refs/heads/dev)
+# Advance origin/dev, then rewind the clone's dev so it is one commit behind.
+# (The previous commit-tree | xargs update-ref form was not portable: when
+# commit-tree failed, GNU xargs still ran update-ref with no SHA and the ref was
+# never moved, so EC4 silently tested nothing on Linux.)
+(
+  cd "$_clone"
+  git commit -q --allow-empty -m "origin-ahead"
+  git push -q origin HEAD:dev
+  git reset -q --hard HEAD~1
+)
+# Guard: EC4 is meaningless unless dev really is behind origin/dev.
+_ec4_behind=$(cd "$_clone" && git rev-list --count HEAD..origin/dev)
+[[ "$_ec4_behind" -ge 1 ]] \
+  && pass "EC4 setup: clone dev is behind origin/dev" \
+  || fail "EC4 setup: clone dev is NOT behind origin/dev (fixture broken)"
 # Run script in clone — local dev is behind origin/dev
 _ec4_out=$(cd "$_clone" && bash scripts/new-story-branch.sh S-804 ec4-test 2>&1) || true
 echo "$_ec4_out" | grep -qi "behind\|Warning" \
