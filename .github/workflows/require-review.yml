@@ -47,6 +47,24 @@ jobs:
               }
             }
             if (!pr) return false;
+            // The nested pull_request in a pull_request_review payload omits
+            // changed_files (verified against octokit's own payload examples;
+            // pull_request/synchronize has it, pull_request_review/submitted does
+            // not). The truncation guard below then saw `undefined`, skipped itself
+            // and failed OPEN — the exact hole it exists to close. Re-read the PR
+            // from the API whenever the field is missing. (L-002)
+            if (typeof pr.changed_files !== 'number') {
+              try {
+                const { data } = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                });
+                pr = data;
+              } catch (_) {
+                return false; // cannot establish the file count — require review
+              }
+            }
             const branch = pr.head.ref;
             // Only story branches (feature/S-NNN-*, feature/L-NNN-*, feature/V-NNN-*)
             // require external review. S- are the committed stories in docs/stories/;
@@ -72,7 +90,7 @@ jobs:
             // came back as a docs-only list, so the code file skipped review. If we
             // did not see every file, we cannot call it docs-only. (L-002)
             const changedFiles = pr.changed_files;
-            if (typeof changedFiles === 'number' && files.length !== changedFiles) {
+            if (typeof changedFiles !== 'number' || files.length !== changedFiles) {
               console.log(
                 `✓ File list truncated (${files.length} of ${changedFiles}) — review required.`
               );
@@ -248,9 +266,15 @@ jobs:
               .filter(r => r.commit_id === headSha)
               .filter(r => ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state))
               .sort((a, b) => {
-                const ta = Date.parse(a.submitted_at ?? '') || 0;
-                const tb = Date.parse(b.submitted_at ?? '') || 0;
-                return ta !== tb ? ta - tb : (a.id ?? 0) - (b.id ?? 0);
+                // `Date.parse(...) || 0` turned an unparseable date into the OLDEST
+                // possible review, so a block with a malformed timestamp lost to an
+                // older approval — fail-open. An unusable date now falls back to id,
+                // which is the API's own creation order. (Epoch 0 is a real date and
+                // survives, because Number.isFinite(0) is true.) (L-002)
+                const ta = Date.parse(a.submitted_at ?? '');
+                const tb = Date.parse(b.submitted_at ?? '');
+                if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+                return (a.id ?? 0) - (b.id ?? 0);
               });
 
             const latestByLogin = new Map();
@@ -266,7 +290,11 @@ jobs:
             // A dismissed latest state means this login has no live verdict at all.
             // COMMENTED is excluded from `decisive` for the opposite reason: it must
             // never overwrite a standing block. (L-002)
+            const DECISIVE_STATES = ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'];
             const headReviews = [...latestByLogin.values()].filter(r => r.state !== 'DISMISSED');
+            // The surviving verdicts, by identity — used below so a review's BODY
+            // counts only while that review is still the login's live verdict.
+            const liveDecisive = new Set(headReviews);
 
             const blockingReviews = await filterAsync(
               headReviews.filter(r => r.state === 'CHANGES_REQUESTED'),
@@ -311,11 +339,16 @@ jobs:
             // Those go to pulls.listReviews, not issues.listComments.
             const allBodies = [
               ...issueComments.map(c => ({ body: c.body, user: c.user })),
-              // DISMISSED excluded: dismissing a review is how a maintainer REVOKES it,
-              // but its body still names the HEAD sha and still says APPROVE, so without
-              // this filter the revoked approval kept passing the gate. (L-002)
+              // A decisive review's body counts only while that review IS the login's
+              // live verdict. Filtering out DISMISSED alone was not enough: an
+              // APPROVED review carrying the review template kept approving through
+              // the body channel after the same login's later block was dismissed —
+              // the formal collapse dropped that login, the body did not. COMMENTED
+              // is never decisive, so it always counts: that is how `gh pr review
+              // --comment`, and this project's own /full-review, post a verdict.
+              // (L-002)
               ...reviews
-                .filter(r => r.state !== 'DISMISSED')
+                .filter(r => !DECISIVE_STATES.includes(r.state) || liveDecisive.has(r))
                 .map(r => ({ body: r.body, user: r.user })),
             ];
 
@@ -331,7 +364,9 @@ jobs:
             if (blockingComments.length > 0) {
               core.setFailed(
                 `Full-review comment requests changes on HEAD (${headSha.slice(0, 7)}) ` +
-                `— by ${blockingComments[0].user.login}. Fix the issues and push a new commit.`
+                `— by ${blockingComments[0].user.login}. Fix the issues and push a new commit. ` +
+                `A block beats an approval, so approving afterwards does NOT clear this: ` +
+                `the blocking comment must be edited or deleted, or a new commit pushed.`
               );
               return;
             }
