@@ -1,7 +1,7 @@
 // L-005: Admin orders CSV export — TDD red phase
 // Tests for /admin/reports page and ReportsExportForm client component
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -87,16 +87,21 @@ describe("AdminReportsPage — server component", () => {
   it("renders form when requireStaff resolves ok (super_admin)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: true, user: { id: "u1", claimedRole: "super_admin" } });
     const { default: Page } = await import("@/app/admin/reports/page");
-    const { container } = render(await (Page as () => Promise<React.ReactElement>)());
-    // Page must not be empty
-    expect(container.firstChild).not.toBeNull();
+    render(await (Page as () => Promise<React.ReactElement>)());
+    // Heading and form present; include_email checkbox shown for super_admin
+    expect(screen.getByRole("heading")).toBeDefined();
+    expect(screen.getByLabelText("admin.reports.sr_export_form")).toBeDefined();
+    expect(screen.getByLabelText("admin.reports.label_include_email")).toBeDefined();
   });
 
   it("renders form when requireStaff resolves ok (admin)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: true, user: { id: "u2", claimedRole: "admin" } });
     const { default: Page } = await import("@/app/admin/reports/page");
-    const { container } = render(await (Page as () => Promise<React.ReactElement>)());
-    expect(container.firstChild).not.toBeNull();
+    render(await (Page as () => Promise<React.ReactElement>)());
+    expect(screen.getByRole("heading")).toBeDefined();
+    expect(screen.getByLabelText("admin.reports.sr_export_form")).toBeDefined();
+    // include_email not shown for admin
+    expect(screen.queryByLabelText("admin.reports.label_include_email")).toBeNull();
   });
 
   it("throws NEXT_NOT_FOUND for not_allowed role (Editor)", async () => {
@@ -110,18 +115,17 @@ describe("AdminReportsPage — server component", () => {
   it("renders error message for mfa_required (not a crash)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "mfa_required" });
     const { default: Page } = await import("@/app/admin/reports/page");
-    const result = await (Page as () => Promise<React.ReactElement>)();
-    const { container } = render(result);
-    // Should show something (not null) — an mfa message
-    expect(container.firstChild).not.toBeNull();
+    render(await (Page as () => Promise<React.ReactElement>)());
+    expect(screen.getByRole("alert")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("admin.reports.error_mfa_required");
   });
 
   it("renders error message for reauth_required (not a crash)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "reauth_required" });
     const { default: Page } = await import("@/app/admin/reports/page");
-    const result = await (Page as () => Promise<React.ReactElement>)();
-    const { container } = render(result);
-    expect(container.firstChild).not.toBeNull();
+    render(await (Page as () => Promise<React.ReactElement>)());
+    expect(screen.getByRole("alert")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("admin.reports.error_reauth_required");
   });
 });
 
@@ -225,7 +229,8 @@ describe("ReportsExportForm — client-side validation (AC5)", () => {
 });
 
 describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   async function getForm() {
     const { default: ReportsExportForm } =
@@ -254,12 +259,12 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
     await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
 
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining("/api/admin/orders-export"),
-        expect.anything()
-      );
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const url = mockFetch.mock.calls[0][0] as string;
+      expect(url).toContain("/api/admin/orders-export");
+      expect(url).toContain(`from=${from}`);
+      expect(url).toContain(`to=${to}`);
     });
-    vi.unstubAllGlobals();
   });
 
   it("AC3: super_admin can include email=true in fetch", async () => {
@@ -283,7 +288,6 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
       const url = mockFetch.mock.calls[0][0] as string;
       expect(url).toContain("include_email=true");
     });
-    vi.unstubAllGlobals();
   });
 
   it("AC4: shows error_not_allowed message on 403", async () => {

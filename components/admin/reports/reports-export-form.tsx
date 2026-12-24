@@ -9,9 +9,11 @@ interface Props {
 
 function formatRetryAfter(retryAfterHeader: string | null): string {
   const seconds = retryAfterHeader ? parseInt(retryAfterHeader, 10) : 60;
-  if (isNaN(seconds)) return retryAfterHeader ?? "60s";
+  if (isNaN(seconds)) return retryAfterHeader ?? t("admin.reports.retry_after_seconds", { n: "60" });
   const mins = Math.ceil(seconds / 60);
-  return mins > 1 ? `${mins} minutes` : `${seconds} seconds`;
+  return mins > 1
+    ? t("admin.reports.retry_after_minutes", { n: String(mins) })
+    : t("admin.reports.retry_after_seconds", { n: String(seconds) });
 }
 
 export default function ReportsExportForm({ isSuperAdmin }: Props) {

@@ -489,6 +489,8 @@ const en = {
   "admin.reports.error_unknown": "Export failed. Please try again.",
   "admin.reports.success_started": "Your CSV is downloading.",
   "admin.reports.sr_export_form": "Orders CSV export form",
+  "admin.reports.retry_after_seconds": "{n} seconds",
+  "admin.reports.retry_after_minutes": "{n} minutes",
 
   // S-097: Bank transfers admin
   "admin.bank_transfers.page_title": "Bank transfers",
