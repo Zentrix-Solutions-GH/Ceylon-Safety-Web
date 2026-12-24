@@ -112,7 +112,10 @@ describe("AC1: renders Today list lines from getAdminToday", () => {
       todayOrders: { count: 10, grossCents: 100000 },
     });
     await renderPage();
-    const viewQueueLinks = screen.getAllByRole("link", { name: /View queue/i });
+    // Each queue card's link now has a unique aria-label that includes both the
+    // queue label and "View queue"; match on the visible text substring instead.
+    const allLinks = screen.getAllByRole("link");
+    const viewQueueLinks = allLinks.filter((l) => /view queue/i.test(l.getAttribute("aria-label") ?? l.textContent ?? ""));
     expect(viewQueueLinks.length).toBeGreaterThanOrEqual(4);
   });
 });
@@ -222,6 +225,161 @@ describe("AC5: no axe violations (WCAG 2.1 AA target)", () => {
     const { container } = render(jsx as React.ReactElement);
     const results = await axe(container);
     expect(results).toHaveNoViolations();
+  });
+});
+
+// ─── L-003: urgency, zero-count, failed payments, separator ──────────────────
+// Design doc: docs/superpowers/specs/2026-12-23-ceylonsafety-admin-today-design.md §6, §6.1, §8.3
+// These assert against the CURRENT page, which has none of this yet (red phase).
+
+function hoursAgoIso(h: number): string {
+  return new Date(Date.now() - h * 60 * 60_000).toISOString();
+}
+
+describe("L-003: urgency word is in the accessible text, not just color", () => {
+  it("shows the overdue word when a queue's oldest item is >= 48h old", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      downloadRequests: { count: 5, oldestAt: hoursAgoIso(50) },
+    });
+    await renderPage();
+    expect(screen.getByText(/overdue/i)).toBeInTheDocument();
+    // urgency word must be part of the accessible name so screen-reader link lists distinguish queues
+    expect(screen.getByRole("link", { name: /overdue/i })).toBeInTheDocument();
+  });
+
+  it("shows the getting-old word when a queue's oldest item is 24-48h old", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 3, oldestAt: hoursAgoIso(30) },
+    });
+    await renderPage();
+    expect(screen.getByText(/getting old/i)).toBeInTheDocument();
+    // urgency word must be part of the accessible name so screen-reader link lists distinguish queues
+    expect(screen.getByRole("link", { name: /getting old/i })).toBeInTheDocument();
+  });
+});
+
+describe("L-003: a count=0 queue renders no age line", () => {
+  it("does not render an age/oldest line when count is 0", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      ordersNeedingReview: { count: 0, oldestAt: null },
+    });
+    await renderPage();
+    expect(screen.queryByText(/oldest:/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("L-003: failed payments today line", () => {
+  it("renders the count and a formatPrice-formatted gross value when present", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      failedPaymentsToday: { count: 2, grossCents: 780000 },
+    });
+    await renderPage();
+    expect(screen.getByText(/Failed payments today/i)).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByText(/7,800\.00/)).toBeInTheDocument();
+  });
+
+  it("does not render the failed-payments line when absent from the result", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      todayOrders: { count: 1, grossCents: 1000 },
+    });
+    await renderPage();
+    expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("L-003: visual separator between queue cards and summary cards", () => {
+  it("renders a separator element when both queues and summary lines are present", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 1, oldestAt: hoursAgoIso(1) },
+      todayOrders: { count: 7, grossCents: 2450000 },
+      failedPaymentsToday: { count: 2, grossCents: 780000 },
+    });
+    await renderPage();
+    expect(screen.getByTestId("today-summary-separator")).toBeInTheDocument();
+  });
+});
+
+describe("L-003: empty state is unaffected by todayOrders/failedPaymentsToday presence", () => {
+  it("still shows the empty state when no queue line is present, even with summaries", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      todayOrders: { count: 3, grossCents: 500000 },
+      failedPaymentsToday: { count: 1, grossCents: 100000 },
+    });
+    await renderPage();
+    expect(screen.getByText(/Nothing is waiting\. Well done\./i)).toBeInTheDocument();
+  });
+});
+
+// ─── L-003: §8.4 access matrix — failed-payments line rides orders.read ──────
+// Mirrors how todayOrders/ordersNeedingReview are gated: the field is present
+// only when getAdminTodayCached() returns it (i.e. caller has orders.read).
+
+describe("L-003: access matrix — failedPaymentsToday per role (§8.4)", () => {
+  it("Super Admin: sees failed-payments line alongside everything else", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 1, oldestAt: hoursAgoIso(1) },
+      bankSlips: { count: 1, oldestAt: hoursAgoIso(1), needsSecondApproval: 0 },
+      downloadRequests: { count: 1, oldestAt: hoursAgoIso(1) },
+      ordersNeedingReview: { count: 1, oldestAt: hoursAgoIso(1) },
+      todayOrders: { count: 1, grossCents: 1000 },
+      failedPaymentsToday: { count: 1, grossCents: 500 },
+    });
+    await renderPage();
+    expect(screen.getByText(/Failed payments today/i)).toBeInTheDocument();
+  });
+
+  it("Admin with orders.read: sees failed-payments line", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      ordersNeedingReview: { count: 2, oldestAt: hoursAgoIso(1) },
+      todayOrders: { count: 2, grossCents: 2000 },
+      failedPaymentsToday: { count: 1, grossCents: 500 },
+    });
+    await renderPage();
+    expect(screen.getByText(/Failed payments today/i)).toBeInTheDocument();
+  });
+
+  it("Editor without orders.read: page renders other lines, no failed-payments line", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 2, oldestAt: hoursAgoIso(1) },
+    });
+    await renderPage();
+    expect(screen.getByText(/Comments waiting/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
+  });
+
+  it("Staff with only comments.moderate: comments line only, no failed-payments line", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 5, oldestAt: hoursAgoIso(1) },
+    });
+    await renderPage();
+    expect(screen.getByText(/Comments waiting/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bank transfers waiting/i)).not.toBeInTheDocument();
+  });
+
+  it("Signed-in customer: clean not_allowed denial, no failed-payments line", async () => {
+    mockGetAdminToday.mockResolvedValue({ ok: false, code: "not_allowed" });
+    await renderPage();
+    expect(screen.getByText(/Could not load the Today list\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
+  });
+
+  it("Signed out: not_allowed-style denial (sign-in redirect represented as error code), no failed-payments line", async () => {
+    mockGetAdminToday.mockResolvedValue({ ok: false, code: "reauth_required" });
+    await renderPage();
+    expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
   });
 });
 
