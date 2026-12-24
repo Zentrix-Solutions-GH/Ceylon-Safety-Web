@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { t } from "@/messages/en";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +37,9 @@ interface Props {
   initialState: string;
 }
 
-export function CommentQueueClient({ initialComments }: Props) {
+const STATES = ["pending", "approved", "rejected"] as const;
+
+export function CommentQueueClient({ initialComments, initialState }: Props) {
   const [comments, setComments] = React.useState<ModerationRow[]>(initialComments);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
@@ -95,8 +98,21 @@ export function CommentQueueClient({ initialComments }: Props) {
 
   return (
     <>
+      <nav aria-label={t("admin.comments.filter_label")}>
+        {STATES.map((s) => (
+          <Link
+            key={s}
+            href={`?state=${s}`}
+            aria-current={s === initialState ? "page" : undefined}
+          >
+            {t(`admin.comments.filter.${s}`)}
+          </Link>
+        ))}
+      </nav>
+
       <div>
         <Button
+          disabled={selectedIds.size === 0}
           onClick={handleBulkReject}
           aria-label={t("admin.comments.action.bulk_reject")}
         >
