@@ -76,7 +76,7 @@ function AuditRow({ row }: { row: AuditLogRow }) {
         onClick={() => setOpen((o) => !o)}
       >
         <td className="px-3 py-2 text-xs tabular-nums">{ts}</td>
-        <td className="px-3 py-2 text-xs">{row.actorName}</td>
+        <td className="px-3 py-2 text-xs">{row.actorName ?? t("admin.auditLog.unknownActor")}</td>
         <td className="px-3 py-2 text-xs font-mono">{row.action}</td>
         <td className="px-3 py-2 text-xs font-mono">{entity}</td>
       </tr>
@@ -107,6 +107,7 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   type Filters = { action: string; actor: string; dateFrom: string; dateTo: string };
 
@@ -123,8 +124,9 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
   function applyFilters() {
     const filters: Filters = { action: filterAction, actor: filterActor, dateFrom: filterDateFrom, dateTo: filterDateTo };
     startTransition(async () => {
+      setFetchError(null);
       const res = await fetchPage(filters);
-      if (!res.ok) return;
+      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows(json.rows ?? []);
       setNextCursor(json.nextCursor ?? null);
@@ -135,8 +137,9 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
     if (!nextCursor) return;
     const filters: Filters = { action: filterAction, actor: filterActor, dateFrom: filterDateFrom, dateTo: filterDateTo };
     startTransition(async () => {
+      setFetchError(null);
       const res = await fetchPage(filters, nextCursor);
-      if (!res.ok) return;
+      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows((prev) => [...prev, ...(json.rows ?? [])]);
       setNextCursor(json.nextCursor ?? null);
@@ -151,8 +154,9 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
     // Pass empty filters explicitly — do not close over state which hasn't updated yet.
     const emptyFilters: Filters = { action: "", actor: "", dateFrom: "", dateTo: "" };
     startTransition(async () => {
+      setFetchError(null);
       const res = await fetchPage(emptyFilters);
-      if (!res.ok) return;
+      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows(json.rows ?? []);
       setNextCursor(json.nextCursor ?? null);
@@ -217,6 +221,13 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
         </button>
       </div>
 
+      {/* Error banner */}
+      {fetchError && (
+        <p role="alert" className="rounded border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {fetchError}
+        </p>
+      )}
+
       {/* Table */}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("admin.auditLog.noRows")}</p>
@@ -248,7 +259,7 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
             disabled={isPending}
             className="rounded border px-4 py-2 text-sm disabled:opacity-50"
           >
-            {isPending ? "…" : t("admin.auditLog.loadMore")}
+            {isPending ? t("admin.auditLog.loading") : t("admin.auditLog.loadMore")}
           </button>
         </div>
       )}

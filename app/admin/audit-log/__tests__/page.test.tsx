@@ -62,7 +62,7 @@ beforeEach(() => {
 describe("AuditLogPage — super_admin: page renders", () => {
   it("renders the audit log page when requireSuperAdmin returns ok:true and listAuditLog returns empty", async () => {
     mockRequireSuperAdmin.mockResolvedValue({ ok: true, user: SUPER_ADMIN_USER });
-    mockListAuditLog.mockResolvedValue({ ok: true, entries: [], total: 0 });
+    mockListAuditLog.mockResolvedValue({ ok: true, rows: [], nextCursor: null });
 
     const { getByTestId } = await renderPage();
 

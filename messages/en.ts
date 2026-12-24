@@ -482,6 +482,8 @@ const en = {
   "admin.auditLog.before": "Before",
   "admin.auditLog.after": "After",
   "admin.auditLog.noDiff": "No data",
+  "admin.auditLog.unknownActor": "Unknown",
+  "admin.auditLog.loading": "…",
   "admin.nav.permissions": "Permissions",
   "admin.nav.system": "System",
   "admin.nav.me": "Me",

@@ -15,7 +15,7 @@ export type ListAuditLogParams = {
 export type AuditLogRow = {
   id: number;
   actorId: string;
-  actorName: string;
+  actorName: string | null;
   action: string;
   entityType: string | null;
   entityId: string | null;
@@ -49,15 +49,21 @@ export async function listAuditLog(
 
   // Cursor-based keyset pagination on (created_at DESC, id DESC).
   // Correct predicate: (created_at < X) OR (created_at = X AND id < Y)
+  const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
   if (params.cursor) {
     try {
       const decoded = JSON.parse(
         Buffer.from(params.cursor, "base64").toString("utf-8")
       ) as { created_at: string; id: number };
-      // PostgREST `.or()` accepts a comma-separated list of filters.
-      query = query.or(
-        `created_at.lt.${decoded.created_at},and(created_at.eq.${decoded.created_at},id.lt.${decoded.id})`
-      );
+      // Validate before interpolating into the filter string to prevent injection.
+      const safeTs = typeof decoded.created_at === "string" && ISO_RE.test(decoded.created_at) ? decoded.created_at : null;
+      const safeId = Number.isInteger(decoded.id) && decoded.id > 0 ? decoded.id : null;
+      if (safeTs && safeId !== null) {
+        // PostgREST `.or()` accepts a comma-separated list of filters.
+        query = query.or(
+          `created_at.lt.${safeTs},and(created_at.eq.${safeTs},id.lt.${safeId})`
+        );
+      }
     } catch {
       // Invalid cursor — ignore and return from start
     }
@@ -105,7 +111,7 @@ export async function listAuditLog(
     return {
       id: row.id as number,
       actorId: row.actor_id as string,
-      actorName: profile?.display_name ?? "Unknown",
+      actorName: profile?.display_name ?? null,
       action: row.action as string,
       entityType: (row.entity_type as string | null) ?? null,
       entityId: (row.entity_id as string | null) ?? null,

@@ -42,6 +42,7 @@ function makeRow(overrides: Partial<Record<string, unknown>> = {}) {
     before: null,
     after: { title: "Test" },
     created_at: "2026-12-24T10:00:00Z",
+    profiles: { display_name: "Alice" },
     ...overrides,
   };
 }
@@ -140,6 +141,8 @@ describe("listAuditLog", () => {
       // Verify newest-first ordering preserved as returned from DB
       expect(result.rows[0].createdAt >= result.rows[1].createdAt).toBe(true);
       expect(result.rows[1].createdAt >= result.rows[2].createdAt).toBe(true);
+      // AC1: actor name resolved from profiles join
+      expect(result.rows[0].actorName).toBe("Alice");
     }
   });
 
@@ -158,6 +161,8 @@ describe("listAuditLog", () => {
     expect(page1.ok).toBe(true);
     if (page1.ok) {
       expect(page1.nextCursor).toBeDefined();
+      // The sentinel row must be popped; returned rows must be exactly PAGE_SIZE, not PAGE_SIZE+1
+      expect(page1.rows).toHaveLength(PAGE_SIZE);
     }
 
     // Second page with cursor
