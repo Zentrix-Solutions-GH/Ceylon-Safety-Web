@@ -153,9 +153,33 @@ describe("§6: an allowed role sees all eight cards with live figures", () => {
 
   it("labels money as gross sales in LKR, never bare income or revenue (§5.1)", async () => {
     await renderPage();
-    expect(screen.getByText(t("admin.dashboard.gross_sales_title"))).toBeInTheDocument();
-    expect(screen.queryByText(/^Income$/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Revenue$/i)).not.toBeInTheDocument();
+    // Assert the LITERAL text, not t(key) against itself: comparing the helper
+    // with its own output passes for any wording, including "Total income".
+    // §5.1 binds the actual words, so the test must bind them too.
+    const title = t("admin.dashboard.gross_sales_title");
+    expect(title).toBe("Gross sales (LKR)");
+    expect(screen.getByText("Gross sales (LKR)")).toBeInTheDocument();
+    expect(title).toMatch(/LKR/);
+    expect(title).not.toMatch(/income|revenue/i);
+    expect(screen.queryByText(/income/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/revenue/i)).not.toBeInTheDocument();
+  });
+
+  it("renders the eight cards in the §6 order", async () => {
+    const { container } = await renderPage();
+    const headings = Array.from(container.querySelectorAll("h2")).map((h) =>
+      h.textContent?.trim()
+    );
+    expect(headings).toEqual([
+      "Gross sales (LKR)",
+      "Paid orders",
+      "Registered users",
+      "Comments waiting",
+      "Published documents",
+      "Downloads this month",
+      "Published articles",
+      "Published videos",
+    ]);
   });
 
   it("formats the money figure through formatPrice (cents → LKR)", async () => {
@@ -242,10 +266,19 @@ describe("§6: an allowed role sees all eight cards with live figures", () => {
   });
 
   it("uses no client JavaScript — the page is a server component (§7 approach A)", async () => {
-    const src = await import("node:fs").then((fs) =>
-      fs.readFileSync("app/admin/dashboard/page.tsx", "utf8")
-    );
-    expect(src).not.toContain('"use client"');
+    // Reading page.tsx alone proves nothing: the page is only a server page if
+    // everything it renders is too. A "use client" added to SparkLine or
+    // DashboardCard used to pass this test.
+    const fs = await import("node:fs");
+    for (const file of [
+      "app/admin/dashboard/page.tsx",
+      "components/admin/DashboardCard.tsx",
+      "components/admin/SparkLine.tsx",
+      "components/admin/AdminLoadError.tsx",
+    ]) {
+      expect(fs.readFileSync(file, "utf8"), `${file} must stay a server component`)
+        .not.toContain('"use client"');
+    }
   });
 
   it("has no accessibility violations", async () => {
@@ -264,17 +297,17 @@ describe("§8.5: a denied role gets a clean sentence, never a crash", () => {
     expect(screen.queryByText(t("admin.dashboard.gross_sales_title"))).not.toBeInTheDocument();
   });
 
-  it.each(["mfa_required", "reauth_required", "rate_limited"])(
-    "offers a way forward on %s",
-    async (code) => {
-      mockGetAdminDashboard.mockResolvedValue({ ok: false, code });
-      await renderPage();
-      expect(screen.getByRole("link", { name: t("admin.load_error.retry") })).toHaveAttribute(
-        "href",
-        "/admin/dashboard"
-      );
-    }
-  );
+  // "With access, not right now" must lead somewhere that can fix it; only
+  // rate_limited is genuinely a matter of trying the same page again.
+  it.each([
+    ["mfa_required", "/admin/mfa", t("admin.load_error.go_to_mfa")],
+    ["reauth_required", "/sign-in", t("admin.load_error.go_to_sign_in")],
+    ["rate_limited", "/admin/dashboard", t("admin.load_error.retry")],
+  ])("offers a way forward on %s", async (code, href, label) => {
+    mockGetAdminDashboard.mockResolvedValue({ ok: false, code });
+    await renderPage();
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+  });
 
   it("shows the MFA message, not the denial message, on mfa_required", async () => {
     mockGetAdminDashboard.mockResolvedValue({ ok: false, code: "mfa_required" });
@@ -311,12 +344,41 @@ describe("§8.5: a denied role gets a clean sentence, never a crash", () => {
     expect(mockRedirect).toHaveBeenCalledWith("/sign-in");
   });
 
-  it("signed out: the page on its own shows no cards or figures", async () => {
-    // requireStaff answers reauth_required when there is no session.
+  // The real signed-out path is the AdminLayout redirect asserted above; this
+  // case only pins what the page renders in isolation if it is ever reached
+  // without a session, so it is named for what it actually covers.
+  it("reauth_required: the page on its own shows no cards or figures, and says why", async () => {
     mockGetAdminDashboard.mockResolvedValue({ ok: false, code: "reauth_required" });
     await renderPage();
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    // "with access, not right now" — never the denial sentence (§8.5).
+    expect(screen.getByText(t("admin.load_error.reauth_required"))).toBeInTheDocument();
+    expect(screen.queryByText(t("admin.dashboard.error_not_allowed"))).not.toBeInTheDocument();
+  });
+
+  it("mfa_required and reauth_required link somewhere new, not back to this page", async () => {
+    for (const [code, href, label] of [
+      ["mfa_required", "/admin/mfa", t("admin.load_error.go_to_mfa")],
+      ["reauth_required", "/sign-in", t("admin.load_error.go_to_sign_in")],
+    ] as const) {
+      mockGetAdminDashboard.mockResolvedValue({ ok: false, code });
+      const { unmount } = await renderPage();
+      const link = screen.getByRole("link", { name: label });
+      expect(link).toHaveAttribute("href", href);
+      // The whole point: not a reload of the page that just refused.
+      expect(link).not.toHaveAttribute("href", "/admin/dashboard");
+      unmount();
+    }
+  });
+
+  it("not_allowed still offers only the retry link, never a sign-in route", async () => {
+    mockGetAdminDashboard.mockResolvedValue({ ok: false, code: "not_allowed" });
+    await renderPage();
+    expect(screen.getByText(t("admin.dashboard.error_not_allowed"))).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: t("admin.load_error.retry") })
+    ).toHaveAttribute("href", "/admin/dashboard");
   });
 
   it("the denial screen has no accessibility violations either", async () => {
@@ -335,7 +397,29 @@ describe("edge case: an allowed role on a brand-new site", () => {
     const { container } = await renderPage();
     expect(screen.queryByText(t("admin.dashboard.error_generic"))).not.toBeInTheDocument();
     expect(screen.getByText("0.00")).toBeInTheDocument();
-    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
+    // getAllByText("0").length > 0 passed when a single card showed 0 and the
+    // rest rendered blank. Assert the zero sits inside each named count card.
+    for (const key of [
+      "admin.dashboard.orders_title",
+      "admin.dashboard.users_title",
+      "admin.dashboard.comments_title",
+      "admin.dashboard.documents_title",
+      "admin.dashboard.downloads_title",
+      "admin.dashboard.articles_title",
+      "admin.dashboard.videos_title",
+    ] as const) {
+      const card = screen.getByText(t(key)).closest("a");
+      expect(card, `${key} card`).not.toBeNull();
+      // Target the figure element itself (the second id in aria-labelledby),
+      // not the card's concatenated textContent — "waiting0Nothing yet" would
+      // satisfy a loose regex while proving nothing about the number shown.
+      const valueId = card!.getAttribute("aria-labelledby")!.split(" ")[1];
+      // getElementById, not querySelector: React's useId emits ":r0:"-style ids,
+      // which are not valid CSS selectors.
+      const figure = document.getElementById(valueId);
+      expect(figure, `${key} figure element`).not.toBeNull();
+      expect(figure!.textContent, `${key} big number`).toBe("0");
+    }
 
     const charts = container.querySelectorAll("svg[role='img']");
     expect(charts).toHaveLength(3);

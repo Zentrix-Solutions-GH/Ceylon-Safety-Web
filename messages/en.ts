@@ -519,6 +519,10 @@ const en = {
   "admin.load_error.reauth_required": "Please sign in again to continue.",
   "admin.load_error.rate_limited": "Too many requests. Please wait and try again.",
   "admin.load_error.retry": "Try again",
+  // L-001 review: mfa_required and reauth_required are "with access, not right
+  // now" — they need a destination, not a reload of the page that just refused.
+  "admin.load_error.go_to_mfa": "Enter your code",
+  "admin.load_error.go_to_sign_in": "Go to sign in",
   "admin.today.page_title": "Today",
   "admin.today.heading": "Today",
   "admin.today.empty": "Nothing is waiting. Well done.",

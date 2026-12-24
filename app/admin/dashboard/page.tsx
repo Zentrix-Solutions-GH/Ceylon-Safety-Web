@@ -31,7 +31,11 @@ export default async function AdminDashboardPage() {
     } else {
       data = result;
     }
-  } catch {
+  } catch (error) {
+    // A thrown client, config or formatting error used to vanish here, leaving
+    // "unknown" on screen and nothing in the log to debug from. No personal
+    // data is logged — only the error itself. (L-001 review)
+    console.error("[admin/dashboard] getAdminDashboard threw:", error);
     errorCode = "unknown";
   }
 

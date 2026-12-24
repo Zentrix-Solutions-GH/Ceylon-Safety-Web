@@ -213,6 +213,39 @@ CROSS JOIN LATERAL (
   UNION ALL SELECT 2, b.this_month - interval '1 second' FROM generate_series(1, 10)
 ) f;
 
+-- A SOFT-DELETED document downloaded 9 times this month. If the preview ever
+-- stops filtering deleted_at it lands at the top of the list and breaks the
+-- results_eq below, so this fixture is what gives that assertion teeth.
+-- The downloads_this_month COUNT deliberately still includes these 9: the
+-- downloads happened, and deleting the document later does not undo them.
+INSERT INTO public.documents (
+  id, slug, title, description, doc_kind, file_format, price_cents, category_id,
+  status, published_at, deleted_at
+) VALUES (
+  'd0000051-0000-0000-0000-000000000007', 'l001-dl-deleted', 'L001 Download Deleted',
+  'fixture', 'checklist', 'pptx', 1000, (SELECT id FROM public.categories ORDER BY slug LIMIT 1),
+  'published', now(), now()
+);
+
+INSERT INTO public.document_files (
+  id, document_id, language, kind, format, file_key, size_bytes, version, is_current, status
+) VALUES (
+  'd0000052-0000-0000-0000-000000000007', 'd0000051-0000-0000-0000-000000000007',
+  'en', 'full', 'pptx', 'documents/l001/deleted.pptx', 1, 1, true, 'ready'
+);
+
+INSERT INTO public.entitlements (id, user_id, item_type, source, document_id, language, download_limit)
+VALUES (
+  'd0000053-0000-0000-0000-000000000007', 'd0000001-0000-0000-0000-000000000004',
+  'document', 'purchase', 'd0000051-0000-0000-0000-000000000007', 'en', 100
+);
+
+INSERT INTO public.download_logs (entitlement_id, user_id, document_id, document_file_id, downloaded_at)
+SELECT
+  'd0000053-0000-0000-0000-000000000007', 'd0000001-0000-0000-0000-000000000004',
+  'd0000051-0000-0000-0000-000000000007', 'd0000052-0000-0000-0000-000000000007', now()
+FROM generate_series(1, 9);
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §8.1 shape: always 12 rolling Colombo months, newest last
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -401,8 +434,9 @@ SELECT is(
 SELECT is(
   (SELECT c.downloads_this_month - b.downloads_this_month
      FROM public.admin_dashboard_counters c, base_counters b),
-  11::bigint,
-  'downloads_this_month counts from Colombo midnight on the 1st, not the month before'
+  20::bigint,
+  'downloads_this_month counts from Colombo midnight on the 1st, not the month before, '
+  'and still counts downloads of a document that was soft-deleted afterwards'
 );
 
 SELECT is(
@@ -416,6 +450,13 @@ SELECT results_eq(
   $$VALUES ('L001 Download 1', 4), ('L001 Download 2', 3), ('L001 Download 3', 1),
            ('L001 Download 4', 1), ('L001 Download 5', 1)$$,
   'top downloads are ordered by this month''s count, then title'
+);
+
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.admin_dashboard_downloads_month_top
+    WHERE title = 'L001 Download Deleted'),
+  0,
+  'a soft-deleted document never appears in the downloads preview, even with the most downloads'
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────

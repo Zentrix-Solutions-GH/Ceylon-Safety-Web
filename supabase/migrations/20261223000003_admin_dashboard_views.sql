@@ -151,6 +151,13 @@ FROM public.download_logs dl
 JOIN public.documents d ON d.id = dl.document_id
 WHERE dl.downloaded_at >= date_trunc('month', (now() AT TIME ZONE 'Asia/Colombo'))
                             AT TIME ZONE 'Asia/Colombo'
+  -- A soft-deleted document must never show its title in an admin list, so it is
+  -- excluded here. Draft and scheduled documents ARE kept: they were genuinely
+  -- downloaded this month, and hiding them would make the top 5 silently short.
+  -- The downloads_this_month COUNT above is deliberately left unfiltered — it
+  -- counts download events, which do not stop having happened when a document is
+  -- later deleted. Count and preview answer different questions. (L-001 review)
+  AND d.deleted_at IS NULL
 GROUP BY d.id, d.title
 ORDER BY downloads DESC, d.title ASC
 LIMIT 5;

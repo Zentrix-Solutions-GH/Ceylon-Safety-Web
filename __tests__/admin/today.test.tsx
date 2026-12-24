@@ -239,6 +239,13 @@ describe("error states keep the same wording and a way forward", () => {
     await renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();
     expect(screen.getByText(message)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/admin");
+    // L-001 review: mfa_required and reauth_required now lead somewhere that can
+    // actually resolve them; every other code still retries /admin.
+    const forward: Record<string, [string, string]> = {
+      mfa_required: ["/admin/mfa", "Enter your code"],
+      reauth_required: ["/sign-in", "Go to sign in"],
+    };
+    const [href, label] = forward[code] ?? ["/admin", "Try again"];
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
   });
 });

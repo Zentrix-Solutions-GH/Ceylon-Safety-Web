@@ -210,9 +210,15 @@ describe("§5.1 money rule", () => {
     wireHappyPath();
     await getAdminDashboard();
     expect(mockServiceRoleFrom).toHaveBeenCalledWith("admin_dashboard_monthly");
-    // No query may read the orders table directly — that would grow with the table.
-    expect(mockFrom).not.toHaveBeenCalledWith("orders");
-    expect(mockServiceRoleFrom).not.toHaveBeenCalledWith("orders");
+    // No query may read the order tables directly — that would grow with them.
+    // Banning only "orders" let a sum over order_items pass. Ban every table
+    // the money figure could be rebuilt from.
+    for (const table of ["orders", "order_items", "payments", "invoices"]) {
+      expect(mockFrom, `session client must not read ${table}`)
+        .not.toHaveBeenCalledWith(table);
+      expect(mockServiceRoleFrom, `service-role client must not read ${table}`)
+        .not.toHaveBeenCalledWith(table);
+    }
   });
 
   it("this month's figures are the last point of the rolling window", async () => {
