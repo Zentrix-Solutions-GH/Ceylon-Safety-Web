@@ -30,6 +30,9 @@ run "TypeScript" npx tsc --noEmit
 # 3. Unit tests
 run "Vitest (unit)" npx vitest run --passWithNoTests
 
+# 3b. Shell script suites (nothing else runs these — L-002)
+run "new-story-branch.sh tests" bash scripts/__tests__/test-new-story-branch.sh
+
 # Detect Supabase CLI (prefer global install, fall back to npx)
 SUPABASE_CMD="supabase"
 if ! command -v supabase &>/dev/null; then

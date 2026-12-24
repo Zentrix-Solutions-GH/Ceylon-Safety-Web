@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # new-story-branch.sh <story-id>
 # Creates a git branch and worktree for a CeylonSafety story.
-# Branch is always cut from dev; name follows feature/S-NNN-short-title.
+# Branch is always cut from dev; name follows feature/<story-id>-short-title.
+#
+# Story id prefixes (see CLAUDE.md):
+#   S-###  old committed stories in docs/stories/
+#   L-###  Lahiru Abeywickrama   — new stories, STORIES.local.md
+#   V-###  Vinura                — new stories, STORIES.local.md
 #
 # Usage:
 #   bash scripts/new-story-branch.sh S-134
-#   bash scripts/new-story-branch.sh S-134 "short-title"
+#   bash scripts/new-story-branch.sh L-002
+#   bash scripts/new-story-branch.sh L-002 "short-title"
 #
 # The short title defaults to the story id lowercased if not supplied.
 
 set -euo pipefail
 
 USAGE="Usage: $(basename "$0") <story-id> [short-title]
-  story-id    Must match S-[0-9]+ (e.g. S-134)
+  story-id    Must match [SLV]-[0-9]+ (e.g. S-134, L-002, V-007)
   short-title Optional slug appended to branch name (default: story id lowercased)"
 
 # ── EC5: must run from repo root ──────────────────────────────────────────────
@@ -31,16 +37,15 @@ fi
 STORY_ID="$1"
 SHORT_TITLE="${2:-}"
 
-# EC3: validate story id format
-if ! [[ "$STORY_ID" =~ ^S-[0-9]+$ ]]; then
-  echo "Error: story-id '$STORY_ID' is invalid. Must match S-[0-9]+ (e.g. S-134)." >&2
+# EC3: validate story id format — S- (committed stories), L- / V- (STORIES.local.md)
+if ! [[ "$STORY_ID" =~ ^[SLV]-[0-9]+$ ]]; then
+  echo "Error: story-id '$STORY_ID' is invalid. Must match [SLV]-[0-9]+ (e.g. S-134, L-002, V-007)." >&2
   echo "" >&2
   echo "$USAGE" >&2
   exit 1
 fi
 
 # Derive slug — sanitise to lowercase, replace spaces/underscores with hyphens, strip unsafe chars
-STORY_NUM="${STORY_ID#S-}"
 if [[ -z "$SHORT_TITLE" ]]; then
   SLUG=$(echo "${STORY_ID}" | tr '[:upper:]' '[:lower:]')
 else

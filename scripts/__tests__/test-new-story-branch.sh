@@ -11,31 +11,7 @@ FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
-assert_exit() {
-  local desc="$1" expected="$2"
-  shift 2
-  local out code
-  out=$(bash "$@" 2>&1; echo "EXIT:$?") || true
-  code="${out##*EXIT:}"
-  if [[ "$code" == "$expected" ]]; then pass "$desc"; else fail "$desc (expected exit $expected, got $code)"; fi
-}
-
-assert_output_contains() {
-  local desc="$1" pattern="$2"
-  shift 2
-  local out
-  out=$(bash "$@" 2>&1) || true
-  if echo "$out" | grep -q "$pattern"; then pass "$desc"; else fail "$desc (pattern '$pattern' not found in output)"; fi
-}
-
 echo "=== new-story-branch.sh tests ==="
-
-# ── EC3: validation ───────────────────────────────────────────────────────────
-assert_exit "EC3a: no args exits 1" 1 "$SCRIPT"
-assert_exit "EC3b: invalid id 'foo' exits 1" 1 "$SCRIPT" "foo"
-assert_exit "EC3c: invalid id 's-123' (lowercase) exits 1" 1 "$SCRIPT" "s-123"
-assert_exit "EC3d: invalid id 'S123' (no hyphen) exits 1" 1 "$SCRIPT" "S123"
-assert_output_contains "EC3e: usage message contains script name on no args" "new-story-branch" "$SCRIPT" || true
 
 # ── EC5: outside repo root ────────────────────────────────────────────────────
 _repo_root="$PWD"
@@ -78,6 +54,37 @@ _run_in_tmp_out() {
   cd "$_tmpdir" && bash scripts/new-story-branch.sh "$@" 2>&1 || true
 }
 
+# EC3: validation. These run inside the temp repo on purpose — if the ID regex
+# ever regressed, a rejection case would CREATE a branch and worktree, and in
+# the real checkout that means polluting the developer's repo. Here the damage
+# is confined to $_tmpdir, which is removed on exit.
+assert_rejected() {
+  local desc="$1"
+  shift
+  local code
+  code=$(_run_in_tmp "$@")
+  if [[ "$code" -eq 1 ]]; then pass "$desc"; else fail "$desc (expected exit 1, got $code)"; fi
+}
+
+assert_rejected "EC3a: no args exits 1"
+assert_rejected "EC3b: invalid id 'foo' exits 1" "foo"
+assert_rejected "EC3c: invalid id 's-123' (lowercase) exits 1" "s-123"
+assert_rejected "EC3d: invalid id 'S123' (no hyphen) exits 1" "S123"
+assert_rejected "EC3f: invalid prefix 'X-123' exits 1" "X-123"
+assert_rejected "EC3g: invalid id 'l-002' (lowercase) exits 1" "l-002"
+
+_usage_out=$(_run_in_tmp_out)
+echo "$_usage_out" | grep -q "new-story-branch" \
+  && pass "EC3e: usage message contains script name on no args" \
+  || fail "EC3e: usage message does not contain script name"
+
+# EC3h: the rejection cases above must not have created anything.
+if [[ -z "$(cd "$_tmpdir" && git for-each-ref --format='%(refname)' 'refs/heads/feature/*' | grep -v -E 'feature/(S-800|S-801)' || true)" ]]; then
+  pass "EC3h: rejected IDs created no branches"
+else
+  fail "EC3h: rejected IDs created branches in the temp repo"
+fi
+
 # Happy path: creates branch and worktree
 _happy_code=$(_run_in_tmp S-800 happy-path)
 if [[ "$_happy_code" -eq 0 ]]; then
@@ -103,6 +110,22 @@ echo "$_happy_out" | grep -q "worktrees/S-801" \
 echo "$_happy_out" | grep -q "story-run" \
   && pass "AC2: output contains next-step command" \
   || fail "AC2: output does not contain next-step command"
+
+# L-002: the L- and V- prefixes from STORIES.local.md must work end to end.
+_l_code=$(_run_in_tmp L-002 local-story)
+if [[ "$_l_code" -eq 0 ]]; then pass "L-002: L- prefix exits 0"; else fail "L-002: L- prefix exits 0 (got $_l_code)"; fi
+(cd "$_tmpdir" && git show-ref --verify --quiet "refs/heads/feature/L-002-local-story") \
+  && pass "L-002: branch feature/L-002-local-story created" \
+  || fail "L-002: branch feature/L-002-local-story not created"
+[[ -d "$_tmpdir/.claude/worktrees/L-002" ]] \
+  && pass "L-002: worktree .claude/worktrees/L-002 created" \
+  || fail "L-002: worktree .claude/worktrees/L-002 not created"
+
+_v_code=$(_run_in_tmp V-007 vinura-story)
+if [[ "$_v_code" -eq 0 ]]; then pass "L-002: V- prefix exits 0"; else fail "L-002: V- prefix exits 0 (got $_v_code)"; fi
+(cd "$_tmpdir" && git show-ref --verify --quiet "refs/heads/feature/V-007-vinura-story") \
+  && pass "L-002: branch feature/V-007-vinura-story created" \
+  || fail "L-002: branch feature/V-007-vinura-story not created"
 
 # EC1: duplicate branch exits 1
 _ec1_code=$(_run_in_tmp S-800 happy-path)   # S-800 branch already exists from happy path
@@ -132,8 +155,25 @@ trap '_cleanup; _cleanup2' EXIT
 git clone -q --bare "$_tmpdir" "$_bare"
 git clone -q "$_bare" "$_clone"
 cp "$_tmpdir/scripts/new-story-branch.sh" "$_clone/scripts/new-story-branch.sh"
-# Add an extra commit to origin's dev (bare repo) so the clone is behind
-(cd "$_bare" && git commit-tree "$(git rev-parse dev^{tree})" -p "$(git rev-parse dev)" -m "origin-ahead" 2>/dev/null | xargs git update-ref refs/heads/dev)
+# Advance origin/dev, then rewind the clone's dev so it is one commit behind.
+# (The previous commit-tree | xargs update-ref form was not portable: when
+# commit-tree failed, GNU xargs still ran update-ref with no SHA and the ref was
+# never moved, so EC4 silently tested nothing on Linux.)
+(
+  cd "$_clone"
+  # The CI runner has no global git identity, and a clone does not inherit the
+  # source repo's local config — without this, commit fails with "empty ident name".
+  git config user.email "test@test.com"
+  git config user.name "Test"
+  git commit -q --allow-empty -m "origin-ahead"
+  git push -q origin HEAD:dev
+  git reset -q --hard HEAD~1
+)
+# Guard: EC4 is meaningless unless dev really is behind origin/dev.
+_ec4_behind=$(cd "$_clone" && git rev-list --count HEAD..origin/dev)
+[[ "$_ec4_behind" -ge 1 ]] \
+  && pass "EC4 setup: clone dev is behind origin/dev" \
+  || fail "EC4 setup: clone dev is NOT behind origin/dev (fixture broken)"
 # Run script in clone — local dev is behind origin/dev
 _ec4_out=$(cd "$_clone" && bash scripts/new-story-branch.sh S-804 ec4-test 2>&1) || true
 echo "$_ec4_out" | grep -qi "behind\|Warning" \
