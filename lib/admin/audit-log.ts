@@ -76,10 +76,14 @@ export async function listAuditLog(
   if (params.actorId) {
     query = query.eq("actor_id", params.actorId);
   }
+  // Validate date filter params before forwarding to DB (same guard as cursor timestamps).
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/;
   if (params.dateFrom) {
+    if (!DATE_RE.test(params.dateFrom)) return { ok: false, code: "invalid_params" };
     query = query.gte("created_at", params.dateFrom);
   }
   if (params.dateTo) {
+    if (!DATE_RE.test(params.dateTo)) return { ok: false, code: "invalid_params" };
     // Include up to end of day
     const endOfDay = params.dateTo.includes("T")
       ? params.dateTo

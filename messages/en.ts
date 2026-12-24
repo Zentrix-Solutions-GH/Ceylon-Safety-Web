@@ -484,6 +484,7 @@ const en = {
   "admin.auditLog.noDiff": "No data",
   "admin.auditLog.unknownActor": "Unknown",
   "admin.auditLog.loading": "…",
+  "admin.auditLog.fetchError": "Failed to load audit log entries. Please try again.",
   "admin.nav.permissions": "Permissions",
   "admin.nav.system": "System",
   "admin.nav.me": "Me",

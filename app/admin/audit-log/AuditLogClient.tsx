@@ -126,7 +126,7 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
     startTransition(async () => {
       setFetchError(null);
       const res = await fetchPage(filters);
-      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
+      if (!res.ok) { setFetchError(t("admin.auditLog.fetchError")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows(json.rows ?? []);
       setNextCursor(json.nextCursor ?? null);
@@ -139,7 +139,7 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
     startTransition(async () => {
       setFetchError(null);
       const res = await fetchPage(filters, nextCursor);
-      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
+      if (!res.ok) { setFetchError(t("admin.auditLog.fetchError")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows((prev) => [...prev, ...(json.rows ?? [])]);
       setNextCursor(json.nextCursor ?? null);
@@ -156,7 +156,7 @@ export default function AuditLogClient({ initialRows, initialNextCursor }: Props
     startTransition(async () => {
       setFetchError(null);
       const res = await fetchPage(emptyFilters);
-      if (!res.ok) { setFetchError(t("errors.validation_failed")); return; }
+      if (!res.ok) { setFetchError(t("admin.auditLog.fetchError")); return; }
       const json = await res.json() as { rows: AuditLogRow[]; nextCursor: string | null };
       setRows(json.rows ?? []);
       setNextCursor(json.nextCursor ?? null);
