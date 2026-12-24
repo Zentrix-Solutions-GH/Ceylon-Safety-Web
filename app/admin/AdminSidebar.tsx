@@ -50,7 +50,12 @@ function buildGroups(): NavGroup[] {
   return [
     {
       label: t("admin.nav.today"),
-      items: [{ label: t("admin.nav.today"), href: "/admin" }],
+      items: [
+        { label: t("admin.nav.today"), href: "/admin" },
+        // L-001: Super Admin and Admin only. The hidden link is not the access
+        // control — the page and the data layer each check independently (§8.5).
+        { label: t("admin.nav.dashboard"), href: "/admin/dashboard", permission: "dashboard.view" },
+      ],
     },
     {
       label: t("admin.nav.work_queues"),
