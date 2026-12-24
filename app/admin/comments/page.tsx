@@ -10,9 +10,9 @@ export const metadata: Metadata = {
 export default async function Page({
   searchParams,
 }: {
-  searchParams?: Promise<{ state?: string; cursor?: string }>;
-} = {}) {
-  const { state = "pending" } = (await searchParams) ?? {};
+  searchParams: Promise<{ state?: string; cursor?: string }>;
+}) {
+  const { state = "pending" } = await searchParams;
   const validState = ["pending", "approved", "rejected"].includes(state) ? state : "pending";
 
   const result = await listCommentsForModeration({ state: validState });
