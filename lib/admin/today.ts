@@ -5,6 +5,7 @@ import { unstable_noStore as noStore } from "next/cache";
 import { requireStaff } from "@/lib/auth/server";
 import { writeSessionStart } from "@/lib/audit/index";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+import { getSuperAdminIds } from "@/lib/admin/super-admin";
 import type { ActionResult, SessionUser } from "@/types/auth";
 import type { AdminTodayResult, QueueLine, BankSlipLine, TodayOrdersLine } from "@/types/admin";
 
@@ -106,33 +107,6 @@ async function requireAnyQueuePermission(): Promise<
 }
 
 // ─── Super Admin IDs with 5-minute cache (design section 4.5) ────────────────
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
-
-/**
- * Returns the IDs of all super_admin accounts so they can be excluded from
- * queue counts visible to Admins/Maintainers (design section 4.5).
- * Uses service role to read across RLS. Cached for 5 minutes (super_admin
- * membership changes rarely; avoids a service-role round-trip on every request).
- */
-async function getSuperAdminIds(): Promise<string[]> {
-  const now = Date.now();
-  if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
-  const { data, error } = await createSupabaseServiceRoleClient()
-    .from("user_roles")
-    .select("user_id")
-    .eq("role", "super_admin");
-  if (error) {
-    console.error("[getSuperAdminIds] failed:", error);
-    return _saIdCache?.ids ?? []; // return stale cache on error rather than caching empty
-  }
-  const ids = (data ?? [])
-    .map((r: { user_id: string }) => r.user_id)
-    .filter((id: string) => UUID_RE.test(id));
-  _saIdCache = { ids, expiresAt: now + 5 * 60 * 1000 };
-  return ids;
-}
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────
 

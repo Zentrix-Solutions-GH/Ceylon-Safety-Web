@@ -1381,6 +1381,30 @@ const en = {
   // --- ads (S-113) ---
   "ads.sideColumn.left": "Advertisement column left",
   "ads.sideColumn.right": "Advertisement column right",
+
+  // --- admin comments moderation (L-010) ---
+  "admin.comments.page_title": "Comment Queue",
+  "admin.comments.empty": "No comments in this queue.",
+  "admin.comments.filter.pending": "Pending",
+  "admin.comments.filter.approved": "Approved",
+  "admin.comments.filter.rejected": "Rejected",
+  "admin.comments.action.approve": "Approve",
+  "admin.comments.action.reject": "Reject",
+  "admin.comments.action.delete": "Delete",
+  "admin.comments.action.bulk_reject": "Reject selected",
+  "admin.comments.writer_suspended": "Suspended",
+  "admin.comments.deleted_article": "Deleted article",
+  "admin.comments.deleted_video": "Deleted video",
+  "admin.comments.on_article": "on article",
+  "admin.comments.on_video": "on video",
+  "admin.comments.confirm_delete_title": "Delete comment?",
+  "admin.comments.confirm_delete_description": "This action cannot be undone.",
+  "admin.comments.confirm_delete_confirm": "Delete",
+  "admin.comments.confirm_delete_cancel": "Cancel",
+  "admin.comments.bulk_reject_success": "{rejected} rejected, {skipped} skipped",
+  "admin.comments.bulk_select_all": "Select all",
+  "admin.comments.select_comment": "Select comment",
+  "admin.comments.load_more": "Load more",
 } as const;
 
 export { en };

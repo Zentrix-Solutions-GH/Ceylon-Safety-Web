@@ -74,10 +74,12 @@ export interface ModerationRow {
   id: string;
   body: string;
   status: ListableCommentState;
+  contentType: "article" | "video";
+  contentTitle: string;
+  contentSlug: string;    // empty string for video
+  contentId: string;      // article_id or video_id UUID
   writerDisplayName: string;
   writerSuspended: boolean;
-  articleTitle: string;
-  articleSlug: string;
   createdAt: string;
   moderatorName: string | null;
   moderatedAt: string | null;
