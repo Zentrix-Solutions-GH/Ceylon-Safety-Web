@@ -239,9 +239,11 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
 
   it("AC3: triggers fetch to /api/admin/orders-export with correct params", async () => {
     const user = userEvent.setup();
-    const mockFetch = vi.fn().mockResolvedValue(
-      new Response(new Blob(["col1,col2\n"], { type: "text/csv" }), { status: 200 })
-    );
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      blob: vi.fn().mockResolvedValue(new Blob(["col1,col2\n"], { type: "text/csv" })),
+    });
     vi.stubGlobal("fetch", mockFetch);
 
     const Form = await getForm();
@@ -262,9 +264,11 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
 
   it("AC3: super_admin can include email=true in fetch", async () => {
     const user = userEvent.setup();
-    const mockFetch = vi.fn().mockResolvedValue(
-      new Response(new Blob([""], { type: "text/csv" }), { status: 200 })
-    );
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      blob: vi.fn().mockResolvedValue(new Blob([""], { type: "text/csv" })),
+    });
     vi.stubGlobal("fetch", mockFetch);
 
     const Form = await getForm();
@@ -363,9 +367,11 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
 
   it("EC5: zero-order range (200 empty CSV) triggers download, shows success", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-      new Response(new Blob(["from,to\n"], { type: "text/csv" }), { status: 200 })
-    ));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      blob: vi.fn().mockResolvedValue(new Blob(["from,to\n"], { type: "text/csv" })),
+    }));
 
     const Form = await getForm();
     const { from, to } = fillValidDates(daysAgo(5), daysAgo(1));
