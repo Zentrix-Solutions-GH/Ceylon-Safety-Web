@@ -246,14 +246,14 @@ Numbering rules (to avoid the confusion seen earlier):
 | REQ-138 | Admin manages trainer information, trainer photos, and the activity slideshow | CONFIRMED | P p11 |
 | REQ-139 | Admin views enquiries | NOT IN V1 | No enquiry form (REQ-076) |
 | REQ-140 | Dashboard: sales, orders, registered users, document downloads | CONFIRMED | P p11 |
-| REQ-141 | Other admin reports | OPEN | Part of the dashboard decision |
+| REQ-141 | Other admin reports | CONFIRMED | Owner 2026-12-23: not in the dashboard work. `/admin/reports` stays empty; reports are a later story. See 2026-12-23-admin-dashboard-design |
 | REQ-142 | Admin cannot add or delete categories; the category list is fixed | NOT IN V1 | P budget table |
 | REQ-143 | How many Admin and Maintainer accounts are needed (the Super Admin is ours and is not counted) | OPEN | |
 | REQ-144 | Admin can inspect orders, payment details, and customer information | CONFIRMED | P p11 |
 | REQ-145 | Permissions to cancel orders, disable accounts, change roles, per role (Super Admin, Admin, Editor). Refunds are not in v1 (REQ-052). Role changes: Super Admin only. Order cancellation and account disable: Super Admin and Admin only. | CONFIRMED | Owner confirmed 2026-11-03 via REQ-130f answer |
 | REQ-146 | Admin configures document previews | CONFIRMED | P p11 |
 | REQ-146b | Admin sees download requests (who, which document, when it was last downloaded), approves or rejects each; approval creates one new one-time link and tells the buyer by email | ASSUMED | Follows REQ-053b. Open: who is notified of a new request, how fast, whether a reason is needed (Q77) |
-| REQ-147 | Dashboard charts, date filters, financial figures | OPEN | Proposal says to be agreed |
+| REQ-147 | Dashboard charts, date filters, financial figures | CONFIRMED | Owner 2026-12-23 (Q38). Charts: gross sales, orders, user growth, 12 months, Asia/Colombo. No date-range picker in v1. Money = what the customer paid (`orders.total_cents`, status `paid`); no tax, fee or cost subtracted. See 2026-12-23-admin-dashboard-design |
 | REQ-148 | Admin manages the Home top banner images | CONFIRMED | Follows REQ-015b and REQ-096 |
 | REQ-149 | Admin can see click numbers for each custom banner | ASSUMED | Follows REQ-099 |
 | REQ-150 | Only signed-in staff with one of the three roles (REQ-130) can open the admin panel, and each role sees only what its permissions allow; purchase history is visible only to the customer who owns it | CONFIRMED | P p12-13 |
@@ -505,7 +505,7 @@ Answered questions stay in place and are marked ANSWERED so the numbers do not c
 | Q20 | ANSWERED: no refund system (REQ-052). Follow-up: Q73 | REQ-052 | |
 | Q21 | ANSWERED: one price for all languages; one purchase gives one language file (REQ-060c) | REQ-060c | |
 | Q22 | Preview: for PowerPoint, images of the first slides or a PDF sample uploaded by the admin? See Q70 | REQ-047 | |
-| Q23 | When will prices be decided? | REQ-051 | |
+| Q23 | When will prices be decided? | REQ-051 | Still open. Owner 2026-12-23: does not block the admin dashboard, whose figures come from real orders |
 | Q24 | ANSWERED: the cart is saved on the account (REQ-044e) | REQ-044e | |
 
 ### E. Courses
@@ -540,7 +540,7 @@ Answered questions stay in place and are marked ANSWERED so the numbers do not c
 |---|---|---|---|
 | Q36 | How many Admin and Maintainer accounts are needed at launch? | REQ-143 | |
 | Q37 | May admins cancel orders, refund, disable accounts, change roles? Which admin may do which? | REQ-145 | |
-| Q38 | Which charts, date filters, and money figures should the dashboard show? | REQ-147 | |
+| Q38 | ANSWERED 2026-12-23: gross sales, orders and user growth as 12-month Asia/Colombo charts; no date-range picker; money is the gross amount the customer paid, with tax, PayHere fees and costs moved to a separate future Expenses page | REQ-147 | |
 | Q39 | May an admin give a customer a document without payment, for support? | REQ-145 | |
 | Q40 | Should admin actions be recorded in a log? | design docs | |
 | Q41 | Who will manage content after launch, and does the team need training? | REQ-026 | |
@@ -550,7 +550,7 @@ Answered questions stay in place and are marked ANSWERED so the numbers do not c
 |---|---|---|---|
 | Q42 | Does the client have a PayHere merchant account? | REQ-157 | BLOCKS |
 | Q43 | ANSWERED: bank transfer accepted (REQ-154). The client said the slip goes by WhatsApp; the owner decided on upload at checkout. Follow-up: Q72 | REQ-154 | |
-| Q44 | Is VAT or any tax on invoices needed? What must an invoice show? | REQ-155, REQ-156 | |
+| Q44 | Is VAT or any tax on invoices needed? What must an invoice show? | REQ-155, REQ-156 | Still open. Owner 2026-12-23: does not block the admin dashboard, which never computes tax |
 | Q45 | Business name, address, and registration number for the footer and invoices? | REQ-206 | |
 
 ### K. Technical and legal

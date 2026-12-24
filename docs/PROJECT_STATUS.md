@@ -1,6 +1,6 @@
 # CeylonSafety — Project Status
 
-**Last updated:** 2026-10-29
+**Last updated:** 2026-12-22
 
 ## CI required status checks (S-132)
 
@@ -167,8 +167,9 @@ Flags: **Q#/M#** = open question or decision that decides the story's status. Ea
 | S-112 | Ads backend: ads.txt, ad settings, master switch | BE | 1 | 013 | Q33 |
 | S-113 | Ad columns + AdSense tag with consent gate | FE | 1 | 029, 066, 112 | Q55, M23 |
 | S-114 | Admin ads settings screen | FE | 0.5 | 045, 112 | |
-| S-115 | Nightly backup workflow | BE | 1 | 005 | |
-| S-116 | Backup retention, encryption, heartbeat | BE | 1 | 115 | |
+| S-115 | Nightly backup workflow | BE | 1 | 005, 006 | |
+| S-116 | Backup retention (daily/weekly/monthly), lifecycle, heartbeat docs | BE | 1 | 115 | AC3 needs the owner to apply the R2 rules |
+| S-139 | Slip copy retention in the backup bucket | BE | 0.5 | 115, 116 | **Q34 — blocked**, scope cut from S-116 |
 
 ## MS7 — Integration, QA and launch (doc: ~14.5d, acceptance 4–8 Jan, live 14 Jan)
 

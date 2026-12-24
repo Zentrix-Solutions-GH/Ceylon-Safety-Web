@@ -1,7 +1,7 @@
 # CeylonSafety - Admin Panel (Section 8)
 
-Status: DRAFT v2.2 - documentation only (no code, no SQL, no installs)
-Date: 2026-10-21
+Status: DRAFT v2.3 - documentation only (no code, no SQL, no installs)
+Date: 2026-12-23
 Depends on: requirements v12, authentication design v8, database schema v15, commerce design v6, content system design v3.2, advertising design v2.2, trainer and public pages design v2.2, file-structure v8, scope plan section 5 (release split), decisions summary 2026-10-17 (M ids).
 Owns: the permission matrix (section 4.3) that the schema seeds. Audit event names are owned by the schema's audit list; section 10.2 indexes them. Error codes are owned by auth section 17.
 Release split: Release 1 is 14 January, Release 2 about 16 February, Release 3 about 15 March (scope plan section 5). Items marked "Release 2" are not built or tested for 14 January.
@@ -147,7 +147,7 @@ All rows PROPOSED pending Q62 and Q63 (M16, M18). Permission names are exactly t
 | 13 | Orders | Resolve review, resend email, regenerate invoice, check payment status with PayHere | `orders.manage` (not in R6) | Yes once added | PROPOSED (commerce 10); M16 |
 | 14 | Orders | Cancel an unpaid order | `orders.manage` (not in R6) | Yes once added | PROPOSED (Q37); M16 |
 | 15 | Orders | Revoke an unused download | `orders.manage` (not in R6) | Yes once added | PROPOSED; M16 |
-| 16 | Orders | Export orders CSV | `orders.read` (action `orders.export` is not in R6) | Yes once added | PROPOSED, S6; M12, M16. Permission name for CSV export is PENDING (B1): matrix uses `orders.read`; contracts table uses `orders.export`. A new R6 name `orders.export` is PROPOSED (M16). |
+| 16 | Orders | Export orders CSV | `orders.export` | Yes (Seeded) | CONFIRMED, S6; M12, M16. B1 is settled: the name is `orders.export`. Seeded for Admin by migration `20261125000001_orders_export_permission.sql` and enforced by `requireStaff("orders.export")`. |
 | 17 | (removed in v2.1; merged into rows 13 to 15) | | | | |
 | 18 | Bank | Open slip, approve, reject, reopen | `bank_transfers.review` | Yes (Seeded); second approval above the limit by a different person; not own order (S3) | PROPOSED, S2, S3 |
 | 19 | Downloads | Approve or reject requests | `download_requests.review` | Yes (Seeded); not own request | PROPOSED, S3 |
@@ -184,7 +184,7 @@ Maintainer: No on every row until Q62 and Q63.
 
 ### 4.4 Names (A4, M16)
 
-v2.1 uses exactly the R6 names: `coupons.*` (not `coupons.manage`) and `bank_transfers.review` (v2 wrote `bank_slips.review`; the R6 list keeps `bank_transfers.review`, so this matrix follows it). Names the matrix still needs but R6 does not list (`orders.manage`, `orders.export`, `email_logs.read`, `dashboard.view`) are proposed additions for the owner (M16); until then those actions are Super Admin only. If the owner changes a name, this matrix follows; only the names change. Owner decision A4 (PENDING).
+v2.1 uses exactly the R6 names: `coupons.*` (not `coupons.manage`) and `bank_transfers.review` (v2 wrote `bank_slips.review`; the R6 list keeps `bank_transfers.review`, so this matrix follows it). `orders.export` is settled and seeded for Admin (B1 closed; migration `20261125000001_orders_export_permission.sql`). Names the matrix still needs but R6 does not list (`orders.manage`, `email_logs.read`, `dashboard.view`) remain proposed additions for the owner (M16); until then those actions are Super Admin only. If the owner changes a name, this matrix follows; only the names change. Owner decision A4 (PARTLY SETTLED: `orders.export` done, the rest pending).
 
 ### 4.5 Super Admin protection (auth v8 section 11)
 
@@ -210,6 +210,11 @@ One plain list, oldest first, each line with a button to open it:
 The person sees only lines for queues they may open. Empty: "Nothing is waiting. Well done." No caching for this list.
 
 ### 5.2 Dashboard tiles (cut from the minimum)
+
+> **SUPERSEDED 2026-12-23.** The owner answered REQ-147 (Q38) and REQ-141, and chose a card grid
+> at `/admin/dashboard` instead of these tiles. `dashboard.view` is confirmed for Super Admin and
+> Admin, not Editor (A4 / M16 resolved for this permission). See
+> `2026-12-23-ceylonsafety-admin-dashboard-design.md`. The rest of this section is kept as history.
 
 REQ-140 (sales, orders, registered users, downloads) is CONFIRMED. The Today list covers today's orders and sales only. Replacing the tiles needs the client's agreement (A7). If the client says no, the tiles come back (about 2 days): gross sales (card and bank), paid orders, chargebacks, new and total registered users (staff excluded), downloads; date filter; Asia/Colombo days; LKR from cents via one helper; no charts (REQ-147 OPEN).
 
@@ -465,7 +470,7 @@ All start with `requireStaff(permission)` or `requireSuperAdmin()`, return the a
 | `startDocumentFileUpload`, `completeDocumentFileUpload` | `documents.*` | document id, kind (full, preview), language, size / file id | upload link / status | `validation_failed` (reasons `file_type`, `file_too_large`), `upload_failed` |
 | `setDocumentStatus` | `documents.*` | id, publish or hide, version | status | `validation_failed` (reason `files_missing`), `version_conflict` |
 | `changeDocumentPrice` | `documents.price` | id, new price, confirmed percent flag, authenticator code | saved price | `validation_failed` (reason `confirm_large_change`), `mfa_required`, `version_conflict` |
-| `exportOrdersCsv` | `orders.export` | date range, filters, include email (SA only) | CSV stream | `validation_failed` (reason `too_many_rows`), `rate_limited`, `not_allowed`. Permission name for CSV export is PENDING (B1): matrix uses `orders.read`; contracts table uses `orders.export`. A new R6 name `orders.export` is PROPOSED (M16). |
+| `exportOrdersCsv` | `orders.export` | date range, filters, include email (SA only) | CSV stream | `validation_failed` (reason `too_many_rows`), `rate_limited`, `not_allowed`. B1 settled: the name is `orders.export`, seeded for Admin and matched by matrix row 16. |
 | `listUsers`, `getUserDetail` | `users.read` | search, filters, page / id | rows / detail (writes `support.read` for SA) | `rate_limited`, `not_found` |
 | `sendCustomerReset`, `signOutCustomerEverywhere` (Release 2) | `users.suspend` | user id, reason | done | `not_allowed` (Super Admin target), `rate_limited` |
 | `saveSettingsGroup` | the group's permission | group, values, `updated_at`, code (bank) | saved values | `validation_failed` (with `field`), `version_conflict`, `not_allowed`, `mfa_required` |
@@ -604,7 +609,7 @@ Full admin about 33 days (23.5 + 7.5 + 2). Also later: charts, period comparison
 | A1 | Contact settings Super Admin only with owner alert (also P1) | Yes |
 | A2 (M17) | Who owns documents and prices screens | PENDING. Option (a) commerce design (the decisions summary M17 recommends this); option (b) this document for screens, backend developer for data rules. Section 6 is written for either |
 | A3 | Manual grant Super Admin only until Q39 | Yes; commerce v6 changes |
-| A4 (M16) | Permission names | Use exactly the R6 list (`coupons.*`, `bank_transfers.review`); add `orders.manage`, `orders.export`, `email_logs.read`, `dashboard.view` to R6 if the owner agrees |
+| A4 (M16) | Permission names | Use exactly the R6 list (`coupons.*`, `bank_transfers.review`). `orders.export` is DONE — added to R6, seeded for Admin, and present in `lib/auth/permissions.ts` (L-004). Still pending: `orders.manage`, `email_logs.read`, `dashboard.view` |
 | A5 | Seed `courses.*` for Admin (also P5) | Yes |
 | A6 | Meaning of `staff_notification_emails` | Hourly digest for slips, requests, chargebacks; comments badge only; separate `owner_alert_email` |
 | A7 | Today list instead of dashboard tiles at launch (client agreement, REQ-140) | Yes; tiles after launch |
@@ -719,3 +724,4 @@ REQ-130 to REQ-130g, REQ-131 to REQ-150b (including REQ-133, REQ-134, REQ-140, R
 | v2 | 2026-10-17 | Merged two reviews. Re-based on content design v3.1, trainer v2, advertising v2.1 (in progress). New section 6 documents and prices admin (A2). Matrix: `settings.contact` and `pages.publish_legal` Super Admin only, manual grant Super Admin only (A3), `courses.*` for Admin (A5), new rows (analytics, preview upload, check payment status, sign out everywhere, send a reset), name differences listed (A4), empty Maintainer gets "not found" (A9). New security section 9 (S1 to S12, step-up code, action limits, `role_permissions` database rule, CSV guard widened). Email: hourly staff digest, owner alerts and daily digest inside the budget (A6). Settings: analytics, bank expiry as a setting, Admin read-only rules, at most three Admin cards, retention depends on advice (A8). Audit names added and listed for the schema. Error codes aligned to auth v7. Today list as first screen (A7), printed guide, short confirmations. Schedule: minimum about 25.5 days plus cut list (7.5 days). New tables of owner decisions, changes in other documents, conflicts, facts to verify |
 | v2.1 | 2026-10-17 | Fix round. Header versions: content v3.2, advertising v2.2, trainer v2.2, schema v15, auth v8, commerce v6, file structure v8; release split added. Schedule: v2 frontend total corrected (11, minimum was 25 days); coupons and users actions (detail page, suspend) moved to a new Release 2 table (7.5 days); trainer and course admin screens Release 2; Release 1 minimum now about 23.5 days. Staff email: Release 1 badges plus owner alerts only; hourly staff digest Release 2, 08:00 to 20:00 Sri Lanka time, at most 12 a day; one cap of 20 staff notices a day (M11); exact list of owner security alerts still sent above 80 emails a day; email test fixed. Owner alerts (M8): every Super Admin-only setting change; `owner_alert_email` change alerts the old address and the second team member; replaced language file of a published document; daily limits on new coupons and price drops over 50 percent (PROPOSED). S2: two different people; one Admin means our Super Admin approves above LKR 25,000 (load stated). S3 also checks buyer email and phone; second-account gap stated. Matrix: exactly the R6 names (`bank_transfers.review`, `orders.grant`, `staff.*`, `audit.read`); `dashboard.view`, `audit.read`, `audit.export` rows "Release 2, not tested in Release 1"; Super Admin names for the server map only, not seeded. Audit: "exactly one row" covers the reads `admin.session_start` and `support.read`; names aligned to R7 (`ads.settings_change`, `bank_transfer.*`, `price.change`, `role.change`). New S13 (step-up code, PENDING). A2 kept PENDING with both options (M17). New 21.1 mapping AP-O1 to AP-O12 and "admin 8.3" to A and S ids; A10 with M16 and M18 |
 | v2.2 | 2026-10-21 | Fix round 2. Digest cap: staff digest cap corrected to 12 a day (was 20 in section 13.3 and 20.2); combined staff-notice total cap stays 20 a day. Key rename: `bank_order_wait_days` -> `bank_order_expiry_days` throughout (schema v15 and commerce v6 name). Version references in body updated: auth v7 -> auth v8, schema v14 -> schema v15, commerce v5 -> commerce v6 in all sections. Permission conflict noted (B1): matrix row 16 and contracts `exportOrdersCsv` both carry a note that `orders.read` vs `orders.export` is PENDING (M16). Email log menu note added (G6/B2): Super Admin only, `email_logs.read` not yet in R6. Stale change rows marked Done (C6): `purge_old_audit_rows` exception and `audit.read` seed row marked "Done in schema v15"; `bank_order_expiry_days` key marked "Done in commerce v6"; conflict rows 4 and 7 in section 23 updated to match. Operational load assumption E1 added to section 24: about 1 to 3 slips above LKR 25,000 a week. |
+| v2.3 | 2026-12-23 | B1 closed. The CSV export permission name is `orders.export`, not `orders.read`: matrix row 16 and the `exportOrdersCsv` contracts row both state it as settled and seeded, and the section 4.3 note no longer lists `orders.export` among names missing from R6. A4 marked partly settled — `orders.export` done, `orders.manage`, `email_logs.read` and `dashboard.view` still pending. Recorded because the code, the migration and the tests had already settled this while the document still read PENDING, so a prior-art check would have reopened a decided question (L-006). |
