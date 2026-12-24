@@ -6,7 +6,7 @@
 -- Run with: supabase test db
 
 BEGIN;
-SELECT plan(4);
+SELECT plan(7);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Seed
@@ -15,8 +15,20 @@ SELECT plan(4);
 INSERT INTO public.profiles (id, email, display_name, first_name, last_name)
 VALUES
   ('a2000000-0000-0000-0000-000000000001', 'ord_cust_a@test.invalid', 'Ord A', 'Ord', 'A'),
-  ('b2000000-0000-0000-0000-000000000001', 'ord_cust_b@test.invalid', 'Ord B', 'Ord', 'B')
+  ('b2000000-0000-0000-0000-000000000001', 'ord_cust_b@test.invalid', 'Ord B', 'Ord', 'B'),
+  ('f2000000-0000-0000-0000-000000000099', 'ord_staff_perm@test.invalid', 'Ord Staff', 'Staff', 'P'),
+  ('f2000000-0000-0000-0000-000000000098', 'ord_staff_noperm@test.invalid', 'Ord NoStaff', 'NoStaff', 'N')
 ON CONFLICT DO NOTHING;
+
+-- Staff user WITH orders.* permission (uses 'admin' role, seeded only for this transaction)
+INSERT INTO public.user_roles (user_id, role)
+VALUES ('f2000000-0000-0000-0000-000000000099', 'admin')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.role_permissions (role, action)
+VALUES ('admin', 'orders.*')
+ON CONFLICT DO NOTHING;
+-- Note: f2000000-...-098 (unpermitted staff) has no user_roles row — authenticated but no permission
 
 -- Need a terms page revision for orders FK
 INSERT INTO public.pages (id, slug, title)
@@ -108,6 +120,42 @@ SELECT is(
      AND indexname = 'orders_failed_updated_idx'),
   1,
   'orders_failed_updated_idx index exists'
+);
+
+RESET role;
+RESET "request.jwt.claims";
+
+-- 5. Staff WITH orders.* can read a failed order belonging to customer A (cross-customer)
+SET LOCAL role TO authenticated;
+SET LOCAL "request.jwt.claims" TO '{"sub":"f2000000-0000-0000-0000-000000000099","role":"authenticated"}';
+
+SELECT is(
+  (SELECT count(*)::int FROM public.orders
+   WHERE id = 'd2000000-0000-0000-0000-000000000001'),
+  1,
+  'staff with orders.* sees customer A''s failed order (cross-customer read)'
+);
+
+-- Also sees customer B's paid order
+SELECT is(
+  (SELECT count(*)::int FROM public.orders
+   WHERE id = 'd2000000-0000-0000-0000-000000000002'),
+  1,
+  'staff with orders.* sees customer B''s paid order (cross-customer read)'
+);
+
+RESET role;
+RESET "request.jwt.claims";
+
+-- 6. Staff WITHOUT orders.* permission cannot read any order
+SET LOCAL role TO authenticated;
+SET LOCAL "request.jwt.claims" TO '{"sub":"f2000000-0000-0000-0000-000000000098","role":"authenticated"}';
+
+SELECT is(
+  (SELECT count(*)::int FROM public.orders
+   WHERE id IN ('d2000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000002')),
+  0,
+  'staff without orders.* permission sees 0 order rows'
 );
 
 RESET role;

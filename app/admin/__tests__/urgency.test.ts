@@ -96,6 +96,17 @@ describe("sortQueueLines", () => {
     expect(sorted.map((l) => l.key)).toEqual(["comments", "downloadRequests"]);
   });
 
+  it("uses fixed fallback order when one line has count>0 with oldestAt and another has count>0 with oldestAt null", () => {
+    const lines: QueueLineForSort[] = [
+      { key: "bankSlips", count: 1, oldestAt: hoursAgo(10) },
+      { key: "comments", count: 1, oldestAt: null },
+    ];
+    const sorted = sortQueueLines(lines);
+    // comments comes before bankSlips in the fixed order, so null-oldestAt should
+    // fall back to fixed order, NOT sort by time against the line that has a timestamp.
+    expect(sorted.map((l) => l.key)).toEqual(["comments", "bankSlips"]);
+  });
+
   it("excludes absent (undefined) lines without breaking the sort of the rest", () => {
     const lines: Array<QueueLineForSort | undefined> = [
       undefined,

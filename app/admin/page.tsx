@@ -97,6 +97,7 @@ function SummaryCard({ label, count, grossCents, subtitle, href }: SummaryCardPr
         </div>
         <Link
           href={href}
+          aria-label={`${label} — ${t("admin.today.view_queue")}`}
           className="shrink-0 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           {t("admin.today.view_queue")}
