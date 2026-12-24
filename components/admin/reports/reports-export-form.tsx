@@ -22,6 +22,7 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
   const [includeEmail, setIncludeEmail] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
   function validate(): string | null {
     if (!from || !to) return t("admin.reports.error_validation_failed");
@@ -41,6 +42,7 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setSuccess(false);
 
     const validationError = validate();
     if (validationError) {
@@ -93,6 +95,7 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(blobUrl);
+        setSuccess(true);
       } catch {
         // Download trigger failed (e.g. test env); fetch itself succeeded — no error shown.
       }
@@ -143,6 +146,7 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
       )}
 
       {error && <p role="alert">{error}</p>}
+      {success && <p role="status">{t("admin.reports.success_started")}</p>}
 
       <button type="submit" disabled={loading}>
         {loading ? t("admin.reports.btn_exporting") : t("admin.reports.btn_export")}

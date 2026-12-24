@@ -19,14 +19,16 @@ vi.mock("next/link", () => ({
     React.createElement("a", { href }, children),
 }));
 
-// t() returns the key — lets us assert keys without hardcoding strings
+// t() returns the key, plus any params appended as "name=value" pairs — lets us
+// assert both which key was used and that real interpolated values (e.g. a
+// parsed Retry-After time) actually reached the rendered text, not just the key.
 vi.mock("@/messages/en", () => ({
   t: (k: string, params?: Record<string, string>) => {
     if (params) {
-      return Object.entries(params).reduce(
-        (acc, [key, val]) => acc.replace(`{${key}}`, val),
-        k
-      );
+      const suffix = Object.entries(params)
+        .map(([key, val]) => `${key}=${val}`)
+        .join(" ");
+      return `${k} ${suffix}`;
     }
     return k;
   },
@@ -347,9 +349,9 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
     vi.unstubAllGlobals();
   });
 
-  it("EC1: shows rate_limited message with Retry-After time on 429", async () => {
+  it("EC1: shows rate_limited message with the formatted Retry-After seconds", async () => {
     const user = userEvent.setup();
-    const headers = new Headers({ "Retry-After": "60" });
+    const headers = new Headers({ "Retry-After": "45" });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: "rate_limited" }), { status: 429, headers })
     ));
@@ -362,20 +364,77 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
     await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
 
     await waitFor(() => {
-      // Message should contain the retry time
-      const msg = screen.getByText(/admin.reports.error_rate_limited/);
-      expect(msg).toBeInTheDocument();
+      // The seconds branch of formatRetryAfter must run, with the real parsed
+      // value (45) reaching the rendered message — not just the message key.
+      expect(
+        screen.getByText(
+          "admin.reports.error_rate_limited time=admin.reports.retry_after_seconds n=45"
+        )
+      ).toBeInTheDocument();
     });
     vi.unstubAllGlobals();
   });
 
-  it("EC5: zero-order range (200 empty CSV) triggers download, shows success", async () => {
+  it("EC1: shows rate_limited message with the formatted Retry-After minutes", async () => {
+    const user = userEvent.setup();
+    const headers = new Headers({ "Retry-After": "125" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "rate_limited" }), { status: 429, headers })
+    ));
+
+    const Form = await getForm();
+    const { from, to } = fillValidDates();
+    render(<Form isSuperAdmin={false} />);
+    await user.type(screen.getByLabelText("admin.reports.label_from"), from);
+    await user.type(screen.getByLabelText("admin.reports.label_to"), to);
+    await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
+
+    await waitFor(() => {
+      // 125 seconds rounds up to 3 minutes — the minutes branch of formatRetryAfter,
+      // with the real computed value (3), not just the raw message key.
+      expect(
+        screen.getByText(
+          "admin.reports.error_rate_limited time=admin.reports.retry_after_minutes n=3"
+        )
+      ).toBeInTheDocument();
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("EC4b: shows error_validation_failed message on server 400", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "validation_failed" }), { status: 400 })
+    ));
+
+    const Form = await getForm();
+    const { from, to } = fillValidDates();
+    render(<Form isSuperAdmin={false} />);
+    await user.type(screen.getByLabelText("admin.reports.label_from"), from);
+    await user.type(screen.getByLabelText("admin.reports.label_to"), to);
+    await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("admin.reports.error_validation_failed")).toBeInTheDocument();
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("EC5: zero-order range (200 empty CSV) actually triggers the download and shows success", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true, status: 200,
       headers: { get: () => null },
       blob: vi.fn().mockResolvedValue(new Blob(["from,to\n"], { type: "text/csv" })),
     }));
+
+    // jsdom has no real createObjectURL/revokeObjectURL — stub them so the
+    // download-trigger branch (not just the try/catch fallback) actually runs,
+    // and spy on anchor.click so we can prove the click really happened.
+    const createObjectURL = vi.fn().mockReturnValue("blob:mock-url");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const Form = await getForm();
     const { from, to } = fillValidDates(daysAgo(5), daysAgo(1));
@@ -384,13 +443,18 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
     await user.type(screen.getByLabelText("admin.reports.label_to"), to);
     await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
 
-    // fetch must have been called (download triggered) and no error should appear
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledOnce();
       expect((fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain("/api/admin/orders-export");
+      // The download must actually fire, not just "fetch was called with no error shown".
+      expect(createObjectURL).toHaveBeenCalledOnce();
+      expect(clickSpy).toHaveBeenCalledOnce();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-url");
+      expect(screen.getByText("admin.reports.success_started")).toBeInTheDocument();
       expect(screen.queryByText("admin.reports.error_unknown")).not.toBeInTheDocument();
       expect(screen.queryByText("admin.reports.error_not_allowed")).not.toBeInTheDocument();
     });
+    clickSpy.mockRestore();
     vi.unstubAllGlobals();
   });
 
