@@ -620,5 +620,50 @@ SELECT is(
   'no admin_dashboard RPC exists — the views are the only aggregate surface'
 );
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Indexes supporting the aggregates (round-4 review P2)
+--
+-- Nothing else in this suite would notice if one of the three indexes vanished
+-- or was created with the wrong columns: the views return identical rows either
+-- way, just slower. These assertions pin the shape, not merely the name, so a
+-- future edit that drops a column has to fail here rather than quietly becoming
+-- a sequential scan in production.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+SELECT has_index('public', 'orders', 'orders_status_paid_at_idx',
+  'orders_status_paid_at_idx exists');
+
+SELECT matches(
+  (SELECT indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND indexname = 'orders_status_paid_at_idx'),
+  '\(status, paid_at\)[^)]*WHERE \(paid_at IS NOT NULL\)',
+  'orders_status_paid_at_idx is (status, paid_at) partial on paid_at IS NOT NULL'
+);
+
+SELECT has_index('public', 'download_logs', 'download_logs_downloaded_at_idx',
+  'download_logs_downloaded_at_idx exists');
+
+-- document_id must stay in the index: without it the month_top view needs a
+-- heap fetch per row after the range scan.
+SELECT matches(
+  (SELECT indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND indexname = 'download_logs_downloaded_at_idx'),
+  '\(downloaded_at, document_id\)',
+  'download_logs_downloaded_at_idx is composite (downloaded_at, document_id)'
+);
+
+SELECT has_index('public', 'profiles', 'profiles_live_customers_idx',
+  'profiles_live_customers_idx exists');
+
+-- id must stay in the index: live_users reads created_at and id only, and
+-- dropping id makes the index-only scan impossible, so the planner falls back
+-- to a sequential scan of the whole profiles heap on every dashboard load.
+SELECT matches(
+  (SELECT indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND indexname = 'profiles_live_customers_idx'),
+  '\(created_at, id\)[^)]*WHERE \(deleted_at IS NULL\)',
+  'profiles_live_customers_idx is (created_at, id) partial on deleted_at IS NULL'
+);
+
 SELECT * FROM finish();
 ROLLBACK;

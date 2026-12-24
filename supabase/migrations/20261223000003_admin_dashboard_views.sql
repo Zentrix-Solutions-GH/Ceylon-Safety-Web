@@ -27,15 +27,41 @@ CREATE INDEX IF NOT EXISTS orders_status_paid_at_idx
 -- range scan, and a single-column index on downloaded_at would still need a
 -- heap fetch per row to read document_id. The leftmost column still serves the
 -- plain downloaded_at-only count on its own. (round-3 review P2)
+--
+-- Dropped first, not just CREATE ... IF NOT EXISTS: this file was edited in
+-- place while the PR was open, and both index definitions below changed shape
+-- after an earlier version had already been applied to developer machines and
+-- the shared local stack. Under IF NOT EXISTS alone those databases would keep
+-- the OLD single-column index, report the migration as applied, and quietly
+-- benchmark the wrong thing. The drop makes re-running the file converge on the
+-- definition written here. (round-4 review P2)
+DROP INDEX IF EXISTS public.download_logs_downloaded_at_idx;
 CREATE INDEX IF NOT EXISTS download_logs_downloaded_at_idx
   ON public.download_logs (downloaded_at, document_id);
 
--- "Registered users (staff excluded)" scans live profiles by created_at; without
--- this, every dashboard load does a sequential scan of the whole profiles table
--- (round-3 review P1). Partial on deleted_at IS NULL to match the live_users CTE
--- below exactly — a deleted row never needs to be in this index.
+-- "Registered users (staff excluded)". Read this together with the live_users
+-- CTE below, which it exists to serve.
+--
+-- It does NOT turn that scan into a range scan, and an earlier version of this
+-- comment wrongly claimed it did (round-4 review P1). live_users carries no
+-- created_at predicate at all: the 12-month bound is applied afterwards, in
+-- users_before and users_new. The CTE is also referenced twice, so Postgres
+-- materialises rather than inlines it and the bound could not be pushed into
+-- the scan even if one existed. Every live non-staff profile is read on every
+-- dashboard load, and that is inherent — users_before counts all history BEFORE
+-- the window, so no index can bound it.
+--
+-- What this index does do is make that unavoidable read cheap: created_at and
+-- id are the only two columns live_users touches (id for the user_roles
+-- anti-join), so both are in the index and the planner can satisfy the CTE with
+-- an index-only scan of a narrow partial index instead of a sequential scan of
+-- the whole wide profiles heap. Dropping id would make an index-only scan
+-- impossible and leave the index unusable — do not "simplify" it back.
+-- Partial on deleted_at IS NULL to match the live_users CTE exactly.
+-- Dropped first for the same reason as the download_logs index above.
+DROP INDEX IF EXISTS public.profiles_live_customers_idx;
 CREATE INDEX IF NOT EXISTS profiles_live_customers_idx
-  ON public.profiles (created_at)
+  ON public.profiles (created_at, id)
   WHERE deleted_at IS NULL;
 
 -- ─────────────────────────────────────────────────────────────────────────────
