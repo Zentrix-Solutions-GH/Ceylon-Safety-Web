@@ -6,7 +6,7 @@
 -- Run with: supabase test db
 
 BEGIN;
-SELECT plan(7);
+SELECT plan(8);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Seed
@@ -111,8 +111,11 @@ SELECT is(
 
 RESET role;
 
--- 4. The partial index that backs the failed-payments-today query exists
--- (L-003 §8.1 — without it, the query scans every failed order ever).
+-- 4. The partial index that backs the failed-payments-today query exists AND
+-- is a partial index on status = 'failed' (L-003 §8.1 — without it, the
+-- query scans every failed order ever). We check both existence and that
+-- pg_get_indexdef contains the WHERE clause so a plain full index with the
+-- same name cannot pass silently.
 SELECT is(
   (SELECT count(*)::int FROM pg_indexes
    WHERE schemaname = 'public'
@@ -120,6 +123,15 @@ SELECT is(
      AND indexname = 'orders_failed_updated_idx'),
   1,
   'orders_failed_updated_idx index exists'
+);
+
+SELECT ok(
+  pg_get_indexdef(
+    (SELECT indexrelid FROM pg_index
+       JOIN pg_class ic ON ic.oid = pg_index.indexrelid
+      WHERE ic.relname = 'orders_failed_updated_idx')
+  ) LIKE '%WHERE%status%failed%',
+  'orders_failed_updated_idx is a partial index with WHERE status = failed'
 );
 
 RESET role;

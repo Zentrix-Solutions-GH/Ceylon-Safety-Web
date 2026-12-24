@@ -238,6 +238,7 @@ async function countTodayOrders(supabase: Supabase): Promise<TodayOrdersLine> {
     supabase.from("orders").select("gross:total_cents.sum()").eq("status", "paid").gte("paid_at", start).lt("paid_at", end),
   ]);
   type SumRow = { gross: number | null };
+  if (cntRes.error) console.error("[countTodayOrders] count failed:", cntRes.error);
   if (sumRes.error) console.error("[countTodayOrders] aggregate failed:", sumRes.error);
   const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
   return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };

@@ -376,10 +376,48 @@ describe("L-003: access matrix — failedPaymentsToday per role (§8.4)", () => 
     expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
   });
 
-  it("Signed out: not_allowed-style denial (sign-in redirect represented as error code), no failed-payments line", async () => {
+  // reauth_required = "has access, not right now" (design doc §8.4).
+  // A truly signed-out user is redirected by middleware before the page renders;
+  // that path is not exercised by page.tsx code in this diff.
+  it("reauth_required state: session-expired denial, no failed-payments line", async () => {
     mockGetAdminToday.mockResolvedValue({ ok: false, code: "reauth_required" });
     await renderPage();
     expect(screen.queryByText(/Failed payments today/i)).not.toBeInTheDocument();
+  });
+});
+
+// ─── L-003: brand-new site — all fields simultaneously zero/null ─────────────
+
+describe("L-003: brand-new site — all fields simultaneously zero/null", () => {
+  it("renders without throwing and shows the empty queue state when every count is 0 and every oldestAt is null", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 0, oldestAt: null },
+      bankSlips: { count: 0, oldestAt: null, needsSecondApproval: 0 },
+      downloadRequests: { count: 0, oldestAt: null },
+      ordersNeedingReview: { count: 0, oldestAt: null },
+      todayOrders: { count: 0, grossCents: 0 },
+      failedPaymentsToday: { count: 0, grossCents: 0 },
+    });
+    await renderPage();
+    // No queue cards should claim any age line
+    expect(screen.queryByText(/oldest:/i)).not.toBeInTheDocument();
+    // Page heading must still be present
+    expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();
+  });
+});
+
+// ─── L-003: urgency word combined with needsSecondApproval on bank-slips card ─
+
+describe("L-003: urgency word and needsSecondApproval appear together on bank-slips card", () => {
+  it("shows both the urgency label and 'need second approval' when oldestAt is overdue AND needsSecondApproval > 0", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      bankSlips: { count: 4, oldestAt: hoursAgoIso(50), needsSecondApproval: 2 },
+    });
+    await renderPage();
+    expect(screen.getByText(/overdue/i)).toBeInTheDocument();
+    expect(screen.getByText(/need second approval/i)).toBeInTheDocument();
   });
 });
 
