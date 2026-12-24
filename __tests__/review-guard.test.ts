@@ -57,17 +57,24 @@ function run(opts: {
   permError?: boolean;
   eventName?: string;
   isPullRequest?: boolean;
+  /** pulls.get itself throws (e.g. a transient API failure) — not a permission
+   *  lookup failure. Used to prove the step does not swallow the error. */
+  prGetThrows?: boolean;
 }): Promise<{ core: { setFailed: Mock }; calls: string[]; logs: string }> {
   const {
     reviews = [], comments = [], perms = {},
     permError = false, eventName = 'pull_request', isPullRequest = true,
+    prGetThrows = false,
   } = opts;
 
   const calls: string[] = [];
   const github = {
     rest: {
       pulls: {
-        get: async () => ({ data: { head: { sha: HEAD }, user: { login: AUTHOR }, number: 166 } }),
+        get: async () => {
+          if (prGetThrows) throw new Error('GitHub API unavailable');
+          return { data: { head: { sha: HEAD }, user: { login: AUTHOR }, number: 166 } };
+        },
         listReviews: 'LIST_REVIEWS',
         listFiles: 'LIST_FILES',
       },
@@ -389,6 +396,73 @@ describe('Review Guard — a 404 is an answer, not a failed lookup', () => {
       perms: { reviewer: 'ERROR' },
     });
     expectApproved(core, logs);
+  });
+});
+
+describe('Review Guard — round 17: residual coverage gaps', () => {
+  // Found by an independent full-PR review at 39b0aad. None of these are code
+  // bugs; each closes a gap the review named between what the gate actually
+  // does and what the suite could prove about it.
+
+  test('write access revoked between two gate runs on the same PR is re-checked, not cached across runs', async () => {
+    // Each workflow run is its own process with its own permission lookup — there
+    // is no run-to-run cache to go stale. Prove it directly: the SAME review,
+    // approved while the login had write access, is re-evaluated fresh on a
+    // later run and is no longer trusted once that access is gone.
+    const sameReview = review('reviewer', 'APPROVED');
+
+    const firstRun = await run({ reviews: [sameReview], perms: { reviewer: 'write' } });
+    expectApproved(firstRun.core, firstRun.logs, { via: 'formal', by: 'reviewer' });
+
+    const secondRun = await run({ reviews: [sameReview], perms: { reviewer: 'read' } });
+    expect(secondRun.core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('No review on HEAD'),
+    );
+  });
+
+  test('a lowercase recommendation marker still approves', async () => {
+    // APPROVE_RE/REQ_CHANGES_RE carry /im, but nothing had exercised actual
+    // lowercase input — coverage leaned on an untested flag.
+    const { core, logs } = await run({
+      comments: [{
+        user: { login: 'reviewer' },
+        body: `## CeylonSafety PR Review\n\n**Reviewed Head:** ${HEAD}\n\n### Recommendation\n**approve**`,
+      }],
+      perms: { reviewer: 'write' },
+    });
+    expectApproved(core, logs, { via: 'comment', by: 'reviewer' });
+  });
+
+  test('a mixed-case "Request Changes" marker still blocks', async () => {
+    const { core } = await run({
+      comments: [{
+        user: { login: 'reviewer' },
+        body: `## CeylonSafety PR Review\n\n**Reviewed Head:** ${HEAD}\n\n### Recommendation\n**Request Changes**`,
+      }],
+      perms: { reviewer: 'write' },
+    });
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringContaining('Full-review comment requests changes'),
+    );
+  });
+
+  test('a genuine collaborator bot with real write access is trusted, not just the 404 case', async () => {
+    // Only "bot, not a collaborator (404)" was covered. A trusted GitHub App
+    // bot that IS a collaborator must also be able to approve.
+    const { core, logs } = await run({
+      reviews: [review('a-trusted-bot[bot]', 'APPROVED')],
+      perms: { 'a-trusted-bot[bot]': 'write' },
+    });
+    expectApproved(core, logs, { via: 'formal', by: 'a-trusted-bot[bot]' });
+  });
+
+  test('an unexpected pulls.get failure is not swallowed — it propagates', async () => {
+    // actions/github-script fails the step on any uncaught rejection from the
+    // script. The step must not catch-and-continue a genuine API failure here
+    // (unlike the docs step, which deliberately treats its own pulls.get
+    // failure as "require review" — this step has no PR to reason about at
+    // all if pulls.get itself fails).
+    await expect(run({ prGetThrows: true })).rejects.toThrow('GitHub API unavailable');
   });
 });
 
