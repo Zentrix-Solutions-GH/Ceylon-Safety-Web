@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { getAdminTodayCached } from "./today-cache";
 import { formatPrice } from "@/lib/utils/price";
 import { t } from "@/messages/en";
@@ -13,15 +14,6 @@ export const metadata: Metadata = {
 
 // AC4: no caching
 export const dynamic = "force-dynamic";
-
-// ─── Error code → plain sentence ──────────────────────────────────────────────
-
-function mapError(code: string): string {
-  if (code === "mfa_required") return t("admin.today.error_mfa_required");
-  if (code === "reauth_required") return t("admin.today.error_reauth_required");
-  if (code === "rate_limited") return t("admin.today.error_rate_limited");
-  return t("admin.today.error_generic");
-}
 
 // ─── Queue line row ───────────────────────────────────────────────────────────
 
@@ -79,16 +71,12 @@ export default async function AdminTodayPage() {
 
   if (errorCode !== null) {
     return (
-      <div className="max-w-xl">
-        <h1 className="mb-4 text-2xl font-semibold">{t("admin.today.heading")}</h1>
-        <p className="text-destructive">{mapError(errorCode)}</p>
-        <Link
-          href="/admin"
-          className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"
-        >
-          {t("admin.today.retry")}
-        </Link>
-      </div>
+      <AdminLoadError
+        heading={t("admin.today.heading")}
+        code={errorCode}
+        genericMessage={t("admin.today.error_generic")}
+        retryHref="/admin"
+      />
     );
   }
 
