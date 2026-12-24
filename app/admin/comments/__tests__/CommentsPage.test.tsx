@@ -73,6 +73,10 @@ vi.mock("@/app/admin/comments/actions", () => ({
   bulkRejectAction: (ids: unknown) => mockBulkRejectComments(ids),
 }));
 
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode; [key: string]: unknown }) =>
+    React.createElement("a", { href, ...rest }, children),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/admin/comments",
@@ -291,6 +295,30 @@ describe("empty queue", () => {
 });
 
 // ─── Test 12 ──────────────────────────────────────────────────────────────────
+
+describe("state filter tabs (AC7)", () => {
+  it("renders Pending, Approved and Rejected links and marks the active one with aria-current=page", () => {
+    render(
+      React.createElement(CommentQueueClient, {
+        initialComments: [],
+        nextCursor: null,
+        initialState: "approved",
+      })
+    );
+    const pending = screen.getByRole("link", { name: "Pending" });
+    const approved = screen.getByRole("link", { name: "Approved" });
+    const rejected = screen.getByRole("link", { name: "Rejected" });
+
+    expect(pending).toHaveAttribute("href", "?state=pending");
+    expect(approved).toHaveAttribute("href", "?state=approved");
+    expect(rejected).toHaveAttribute("href", "?state=rejected");
+    expect(approved).toHaveAttribute("aria-current", "page");
+    expect(pending).not.toHaveAttribute("aria-current");
+    expect(rejected).not.toHaveAttribute("aria-current");
+  });
+});
+
+// ─── Test 13 ──────────────────────────────────────────────────────────────────
 
 describe("noindex metadata", () => {
   it("exports metadata with robots.index = false", async () => {
