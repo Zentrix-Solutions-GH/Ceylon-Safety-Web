@@ -22,9 +22,21 @@ CREATE INDEX IF NOT EXISTS orders_status_paid_at_idx
   ON public.orders (status, paid_at)
   WHERE paid_at IS NOT NULL;
 
--- Downloads this month, and the top-documents-this-month grouping.
+-- Downloads this month, and the top-documents-this-month grouping. Composite,
+-- not just (downloaded_at): the month_top view groups by document_id after the
+-- range scan, and a single-column index on downloaded_at would still need a
+-- heap fetch per row to read document_id. The leftmost column still serves the
+-- plain downloaded_at-only count on its own. (round-3 review P2)
 CREATE INDEX IF NOT EXISTS download_logs_downloaded_at_idx
-  ON public.download_logs (downloaded_at);
+  ON public.download_logs (downloaded_at, document_id);
+
+-- "Registered users (staff excluded)" scans live profiles by created_at; without
+-- this, every dashboard load does a sequential scan of the whole profiles table
+-- (round-3 review P1). Partial on deleted_at IS NULL to match the live_users CTE
+-- below exactly — a deleted row never needs to be in this index.
+CREATE INDEX IF NOT EXISTS profiles_live_customers_idx
+  ON public.profiles (created_at)
+  WHERE deleted_at IS NULL;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. admin_dashboard_monthly
