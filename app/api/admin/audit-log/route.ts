@@ -32,6 +32,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (result.code === "not_allowed" || result.code === "unauthenticated") {
       return NextResponse.json({ error: result.code }, { status: 403 });
     }
+    // invalid_params → 400 (bad date or cursor supplied by the caller)
+    if (result.code === "invalid_params") {
+      return NextResponse.json({ error: result.code }, { status: 400 });
+    }
+    // db_error (and any other unmapped code) → 500
     return NextResponse.json({ error: result.code }, { status: 500 });
   }
 

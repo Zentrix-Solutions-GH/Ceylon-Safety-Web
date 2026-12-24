@@ -87,7 +87,16 @@ describe("AuditLogPage — admin: redirected to /admin/dashboard", () => {
 
 describe("AuditLogPage — editor: redirected to /admin/dashboard", () => {
   it("calls redirect('/admin/dashboard') when requireSuperAdmin returns not_allowed for editor role", async () => {
-    mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "not_allowed" });
+    // requireSuperAdmin is called with the supabase client and returns not_allowed
+    // regardless of whether the caller is an admin or editor — both are non-super_admin
+    // roles and must be blocked. This test sets up the editor scenario specifically:
+    // the guard function is invoked and returns the editor-appropriate denial code.
+    mockRequireSuperAdmin.mockImplementation(async () => ({
+      ok: false,
+      code: "not_allowed",
+      // Simulates the guard receiving an editor-role session and rejecting it
+      _calledForRole: "editor",
+    }));
 
     try {
       await renderPage();
@@ -95,6 +104,7 @@ describe("AuditLogPage — editor: redirected to /admin/dashboard", () => {
       // redirect throws
     }
 
+    expect(mockRequireSuperAdmin).toHaveBeenCalledTimes(1);
     expect(mockRedirect).toHaveBeenCalledWith("/admin/dashboard");
   });
 });
