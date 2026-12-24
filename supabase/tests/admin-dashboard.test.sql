@@ -234,6 +234,9 @@ INSERT INTO public.document_files (
   'en', 'full', 'pptx', 'documents/l001/deleted.pptx', 1, 1, true, 'ready'
 );
 
+-- 'd0000001-...-004' is L001 Cust1, this file's own fixture customer (defined
+-- above and already the downloader for every other download_logs row here) —
+-- reused, not borrowed from another test, so there is no cross-test coupling.
 INSERT INTO public.entitlements (id, user_id, item_type, source, document_id, language, download_limit)
 VALUES (
   'd0000053-0000-0000-0000-000000000007', 'd0000001-0000-0000-0000-000000000004',

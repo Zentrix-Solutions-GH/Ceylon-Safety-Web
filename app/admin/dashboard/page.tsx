@@ -33,9 +33,12 @@ export default async function AdminDashboardPage() {
     }
   } catch (error) {
     // A thrown client, config or formatting error used to vanish here, leaving
-    // "unknown" on screen and nothing in the log to debug from. No personal
-    // data is logged — only the error itself. (L-001 review)
-    console.error("[admin/dashboard] getAdminDashboard threw:", error);
+    // "unknown" on screen and nothing in the log to debug from. Log only the
+    // name/message, never the raw error object — a future throw path could
+    // carry a request payload on a property this call site can't see.
+    // (L-001 review, round 2)
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error(`[admin/dashboard] getAdminDashboard threw: ${detail}`);
     errorCode = "unknown";
   }
 

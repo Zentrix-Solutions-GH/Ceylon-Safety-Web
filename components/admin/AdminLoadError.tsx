@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { t } from "@/messages/en";
+import { t, type MessageKey } from "@/messages/en";
 
 /**
  * The "could not load" screen shared by /admin and /admin/dashboard.
@@ -19,6 +19,27 @@ interface AdminLoadErrorProps {
   retryHref: string;
 }
 
+/**
+ * One entry per code, so the sentence and the way-forward link can never
+ * silently disagree the way they could when each was its own if-chain
+ * (round-2 full-review P2). A code with a destination (mfa/reauth) sets
+ * `href`/`labelKey`; one that only overrides the sentence (rate_limited)
+ * leaves them unset and falls back to `retryHref`.
+ */
+const LOAD_ERROR_BY_CODE: Record<string, { sentenceKey?: MessageKey; href?: string; labelKey?: MessageKey }> = {
+  mfa_required: {
+    sentenceKey: "admin.load_error.mfa_required",
+    href: "/admin/mfa",
+    labelKey: "admin.load_error.go_to_mfa",
+  },
+  reauth_required: {
+    sentenceKey: "admin.load_error.reauth_required",
+    href: "/sign-in",
+    labelKey: "admin.load_error.go_to_sign_in",
+  },
+  rate_limited: { sentenceKey: "admin.load_error.rate_limited" },
+};
+
 export default function AdminLoadError({
   heading,
   code,
@@ -26,12 +47,11 @@ export default function AdminLoadError({
   notAllowedMessage,
   retryHref,
 }: AdminLoadErrorProps) {
+  const entry = LOAD_ERROR_BY_CODE[code];
+
   function sentence(): string {
     if (code === "not_allowed" && notAllowedMessage) return notAllowedMessage;
-    if (code === "mfa_required") return t("admin.load_error.mfa_required");
-    if (code === "reauth_required") return t("admin.load_error.reauth_required");
-    if (code === "rate_limited") return t("admin.load_error.rate_limited");
-    return genericMessage;
+    return entry?.sentenceKey ? t(entry.sentenceKey) : genericMessage;
   }
 
   /**
@@ -39,11 +59,8 @@ export default function AdminLoadError({
    * is not a way forward — it lands the person straight back on this screen.
    */
   function action(): { href: string; label: string } {
-    if (code === "mfa_required") {
-      return { href: "/admin/mfa", label: t("admin.load_error.go_to_mfa") };
-    }
-    if (code === "reauth_required") {
-      return { href: "/sign-in", label: t("admin.load_error.go_to_sign_in") };
+    if (entry?.href && entry.labelKey) {
+      return { href: entry.href, label: t(entry.labelKey) };
     }
     return { href: retryHref, label: t("admin.load_error.retry") };
   }
