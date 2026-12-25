@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/lib/auth/server";
 import { listAuditLog } from "@/lib/admin/audit-log";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,17 @@ function trimParam(val: string | null): string | undefined {
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  // The route checks independently of the data layer (CLAUDE.md: "the page and the
+  // data layer each check independently") — listAuditLog() also calls
+  // requireSuperAdmin() internally, so this is defense in depth, not the sole gate.
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) {
+    if (auth.code === "reauth_required" || auth.code === "mfa_required") {
+      return NextResponse.json({ error: auth.code }, { status: 401 });
+    }
+    return NextResponse.json({ error: auth.code }, { status: 403 });
+  }
+
   const { searchParams } = req.nextUrl;
 
   const result = await listAuditLog({

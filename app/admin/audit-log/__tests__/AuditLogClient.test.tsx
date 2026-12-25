@@ -243,3 +243,24 @@ describe("AuditLogClient — JSON display is read-only", () => {
     expect(pres.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("AuditLogClient — PII redaction", () => {
+  it("redacts password/token/secret-like keys, leaves other fields visible", async () => {
+    const user = userEvent.setup();
+    const row = makeRow({
+      before: { password: "hunter2", apiKey: "sk-live-abc", email: "user@example.com" },
+      after: null,
+    });
+
+    render(<AuditLogClient initialRows={[row]} initialNextCursor={null} />);
+
+    const tableRow = screen.getByText("Alice Admin").closest("tr")!;
+    await user.click(tableRow);
+
+    const pre = document.querySelector("pre")!;
+    expect(pre.textContent).toContain("[redacted]");
+    expect(pre.textContent).not.toContain("hunter2");
+    expect(pre.textContent).not.toContain("sk-live-abc");
+    expect(pre.textContent).toContain("user@example.com");
+  });
+});

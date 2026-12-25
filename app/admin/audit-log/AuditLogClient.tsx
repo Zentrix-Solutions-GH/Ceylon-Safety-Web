@@ -25,6 +25,23 @@ const AUDIT_ACTIONS = [
 const JSON_TRUNCATE_LENGTH = 500;
 const JSON_THRESHOLD_LENGTH = 5000;
 
+// Keys that commonly carry secrets/PII — redact their values before display, even
+// though this view is Super Admin only (CeylonSafety: "Personal data is not in logs").
+const REDACT_KEY_RE = /password|token|secret|api_?key|card|cvv|ssn/i;
+
+function redact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redact);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        REDACT_KEY_RE.test(k) ? "[redacted]" : redact(v),
+      ])
+    );
+  }
+  return value;
+}
+
 function JsonDisplay({ label, value }: { label: string; value: Record<string, unknown> | null }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -37,7 +54,7 @@ function JsonDisplay({ label, value }: { label: string; value: Record<string, un
     );
   }
 
-  const raw = JSON.stringify(value, null, 2);
+  const raw = JSON.stringify(redact(value), null, 2);
   const isLarge = raw.length > JSON_THRESHOLD_LENGTH;
   const display = isLarge && !expanded ? raw.slice(0, JSON_TRUNCATE_LENGTH) + "…" : raw;
 

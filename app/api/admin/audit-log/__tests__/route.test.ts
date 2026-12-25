@@ -9,6 +9,11 @@ vi.mock("@/lib/admin/audit-log", () => ({
   listAuditLog: vi.fn(),
 }));
 
+const mockRequireSuperAdmin = vi.fn();
+vi.mock("@/lib/auth/server", () => ({
+  requireSuperAdmin: (...args: unknown[]) => mockRequireSuperAdmin(...args),
+}));
+
 import { listAuditLog } from "@/lib/admin/audit-log";
 import { GET } from "@/app/api/admin/audit-log/route";
 
@@ -24,6 +29,25 @@ function makeRequest(params: Record<string, string> = {}): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Default: route-level auth check passes so existing tests exercise listAuditLog's
+  // own result mapping. Auth-denial behavior is tested separately below.
+  mockRequireSuperAdmin.mockResolvedValue({ ok: true, user: { id: "u-1" } });
+});
+
+describe("GET /api/admin/audit-log — route-level auth check", () => {
+  it("returns 401 and never calls listAuditLog when requireSuperAdmin returns reauth_required", async () => {
+    mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "reauth_required" });
+    const res = await GET(makeRequest());
+    expect(res.status).toBe(401);
+    expect(mockListAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 and never calls listAuditLog when requireSuperAdmin returns not_allowed", async () => {
+    mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "not_allowed" });
+    const res = await GET(makeRequest());
+    expect(res.status).toBe(403);
+    expect(mockListAuditLog).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /api/admin/audit-log — status codes", () => {
