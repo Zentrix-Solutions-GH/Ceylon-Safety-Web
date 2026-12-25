@@ -742,8 +742,6 @@ const en = {
   // S-058: Admin articles list
   "admin.articles.page_title": "Articles",
   "admin.articles.error_generic": "Could not load the articles list.",
-  "admin.articles.error_reauth_required": "Please sign in again to continue.",
-  "admin.articles.retry": "Try again",
   "admin.articles.new_button": "New article",
   "admin.articles.col_title": "Title",
   "admin.articles.col_status": "Status",

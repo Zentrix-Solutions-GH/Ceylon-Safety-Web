@@ -1,5 +1,5 @@
-﻿import Link from "next/link";
-import { redirect } from "next/navigation";
+﻿import { redirect } from "next/navigation";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { listAdminArticles } from "@/lib/articles/listAdminArticles";
 import { listCategories } from "@/lib/articles/listCategories";
 import { t } from "@/messages/en";
@@ -34,20 +34,12 @@ export default async function AdminArticlesPage({
     if (articlesResult.code === "not_allowed") redirect("/admin");
     // Rendered inline: redirecting to this page would loop.
     return (
-      <div className="max-w-xl">
-        <h1 className="mb-4 text-2xl font-semibold">{t("admin.articles.page_title")}</h1>
-        <p className="text-destructive">
-          {articlesResult.code === "reauth_required"
-            ? t("admin.articles.error_reauth_required")
-            : t("admin.articles.error_generic")}
-        </p>
-        <Link
-          href="/admin/articles"
-          className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"
-        >
-          {t("admin.articles.retry")}
-        </Link>
-      </div>
+      <AdminLoadError
+        heading={t("admin.articles.page_title")}
+        code={articlesResult.code}
+        genericMessage={t("admin.articles.error_generic")}
+        retryHref="/admin/articles"
+      />
     );
   }
 

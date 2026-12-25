@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { AdminArticleListResponse } from "@/types/article";
+import { t } from "@/messages/en";
 
 const mockRedirect = vi.fn((url: string): never => {
   throw new Error(`NEXT_REDIRECT:${url}`);
@@ -95,7 +96,7 @@ vi.mock("@/lib/articles/listCategories", () => ({
 import AdminArticlesPage from "@/app/admin/articles/page";
 
 const ERROR_SENTENCE = "Could not load the articles list.";
-const REAUTH_SENTENCE = "Please sign in again to continue.";
+const REAUTH_SENTENCE = t("admin.load_error.reauth_required");
 const ONE_ARTICLE = {
   data: [
     {
@@ -122,6 +123,13 @@ function expectInlineError() {
   expect(screen.getByText(ERROR_SENTENCE)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/admin/articles");
   expect(mockRedirect).not.toHaveBeenCalled();
+}
+
+// The way forward is signing in, not reloading the page that just refused.
+function expectSignInLink() {
+  const link = screen.getByRole("link", { name: t("admin.load_error.go_to_sign_in") });
+  expect(link).toHaveAttribute("href", "/sign-in");
+  expect(screen.queryByRole("link", { name: "Try again" })).toBeNull();
 }
 
 beforeEach(() => {
@@ -163,6 +171,7 @@ describe("L-022 AC4 — auth codes are not collapsed into a denial", () => {
     expect(screen.getByText(REAUTH_SENTENCE)).toBeInTheDocument();
     expect(screen.queryByText(ERROR_SENTENCE)).toBeNull();
     expect(mockRedirect).not.toHaveBeenCalled();
+    expectSignInLink();
   });
 });
 
@@ -206,6 +215,7 @@ describe("L-022 — page access per role", () => {
     await renderPage();
     expect(screen.getByText(REAUTH_SENTENCE)).toBeInTheDocument();
     expect(mockRedirect).not.toHaveBeenCalled();
+    expectSignInLink();
     expectNoArticles();
   });
 });

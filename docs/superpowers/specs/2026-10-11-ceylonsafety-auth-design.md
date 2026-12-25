@@ -45,9 +45,9 @@ Note on names: "(provisional, schema v13 will confirm)" marks names that the sch
 
 ## 2. Who can do what
 
-Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles are Super Admin, Admin and Maintainer (REQ-130; names provisional, schema v13 will confirm). What each staff role may do per admin action is the permission table of REQ-130f, which is OPEN (Q62, Q63); the columns below show only what is settled.
+Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles are Super Admin, Admin and Editor (REQ-130; the Editor was called Maintainer before 2026-11-03). What each staff role may do per admin action is the permission table of REQ-130f (Q62 and Q63 CONFIRMED 2026-11-03; section 11 and `lib/auth/permissions.ts`); the columns below show only the main actions.
 
-| Action | Visitor | Customer | Suspended | Super Admin | Admin | Maintainer |
+| Action | Visitor | Customer | Suspended | Super Admin | Admin | Editor |
 |---|---|---|---|---|---|---|
 | Read published articles, videos, documents list, courses, trainers, legal pages | yes | yes | yes | yes | yes | yes |
 | Search, view locked previews | yes | yes | yes | yes | yes | yes |
@@ -61,7 +61,7 @@ Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles a
 | See own orders and invoices | no | yes | no | all orders | all orders | per permission table (assumed none) |
 | Edit own profile (names, saved address), change password | no | yes | no | yes | yes | yes |
 | Delete own account | no | yes (code re-check; REQ-118) | no | no (section 11) | no (section 11) | no (section 11) |
-| Open the admin panel | no | no | no | yes | yes | ASSUMPTION: no access by default (Q62, Q63 open) |
+| Open the admin panel | no | no | no | yes | yes | yes, screens its permissions grant (Q63 CONFIRMED 2026-11-03, L-022) |
 | Create or remove Admin and Maintainer accounts, change roles | no | no | no | yes (only role) | no | no |
 | Technical settings (`/admin/system`) | no | no | no | yes | no | no |
 
@@ -241,14 +241,14 @@ Admin preview of unpublished articles (the admin article preview page; videos ha
 
 ## 11. Staff accounts (Super Admin, Admin, Maintainer)
 
-Role storage (provisional, schema v13 will confirm): roles are a CHECK on `user_roles` with `super_admin`, `admin`, `maintainer`; a customer has no row. Checks use `requireStaff(permission)` in server code and a database function `has_permission(action)` backed by a `role_permissions` table. Deny by default: a role passes only if the table gives it the action. Permission names and defaults are owned by the admin panel design section 4 (the matrix); the schema seeds them from a migration; matching is by prefix (`articles.*` covers `articles.publish`). Only the Super Admin may write `role_permissions` (a database rule, not only a screen check). The Super Admin passes everything without rows.
+Role storage (provisional, schema v13 will confirm): roles are a CHECK on `user_roles` with `super_admin`, `admin`, `editor` (renamed from `maintainer` by migration `20261103000001`); a customer has no row. Checks use `requireStaff(permission)` in server code and a database function `has_permission(action)` backed by a `role_permissions` table. Deny by default: a role passes only if the table gives it the action. Permission names and defaults are owned by the admin panel design section 4 (the matrix); the schema seeds them from a migration; matching is by prefix (`articles.*` covers `articles.publish`). Only the Super Admin may write `role_permissions` (a database rule, not only a screen check). The Super Admin passes everything without rows.
 
 Names (dotted area style): `articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`, `documents.*`, `courses.*`, `trainers.*`, `pages.publish`, `pages.publish_legal`, `settings.site`, `settings.contact`, `settings.business`, `settings.analytics`, `ads.settings`, `banners.read`, `banners.write`, `coupons.*`, `bank_transfers.review`, `download_requests.review`, `orders.read`, `orders.grant`, `users.read`, `users.suspend`, `staff.*`, `audit.read`.
 
 PROPOSED defaults (pending owner decisions, M16, M18, Q63):
 - Admin: `articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`, `documents.*`, `courses.*` (M16), `trainers.*`, `pages.publish`, `settings.site`, `banners.read`, `banners.write`, `coupons.*`, `bank_transfers.review`, `download_requests.review`, `orders.read`, `users.read`, `users.suspend`.
 - Super Admin only: `pages.publish_legal`, `settings.contact`, `settings.business`, `settings.analytics`, `ads.settings`, `orders.grant`, `staff.*`, changing a customer's email (S7, M8), audit export.
-- Editor (formerly Maintainer): CONFIRMED (Q62 and Q63, 2026-11-03; REQ-130f; L-022): full access except User Roles and Settings, including `articles.*`. An Editor reaches the admin panel; the middleware must not answer "not found" for the `editor` claim. The seeded rows are in `supabase/migrations/20261103000001_rename_maintainer_to_editor.sql`.
+- Editor (formerly Maintainer): CONFIRMED (Q62 and Q63, 2026-11-03; REQ-130f; L-022): full access except User Roles and Settings, including `articles.*`. An Editor reaches the admin panel; the middleware must not answer "not found" for the `editor` claim. It also does not hold `dashboard.view` or `orders.export` (`EDITOR_PERMISSIONS` in `lib/auth/permissions.ts` is the exact list). The seeded rows are in `supabase/migrations/20261103000001_rename_maintainer_to_editor.sql`.
 
 Roles (REQ-130):
 - Super Admin: held by our development team, not the client (REQ-130b). Can create and remove Admin and Maintainer accounts, change roles, do everything an Admin can, and reach technical settings (REQ-130c).

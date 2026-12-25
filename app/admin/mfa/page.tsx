@@ -27,7 +27,7 @@ export default async function MfaPage() {
   // EC1: already at authenticator level → middleware redirects before we get here,
   // but guard defensively in case of a direct navigation.
   if (auth.user.hasAuthenticatorLevel) {
-    redirect("/admin/dashboard");
+    redirect("/admin");
   }
 
   // AC3: read the pending-redirect cookie set by middleware before the redirect

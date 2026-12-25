@@ -290,6 +290,23 @@ describe("L-022 — /admin/articles per role", () => {
     expect(res.status).toBe(404);
   });
 
+  // "maintainer" is the pre-rename name of the editor role
+  it.each(["customer", "maintainer"])("unrecognised role claim %s → 404", async (role) => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u1",
+          email: "u@example.com",
+          app_metadata: { user_role: role, account_status: "active" },
+          factors: [{ factor_type: "totp", status: "verified" }],
+        },
+      },
+      error: null,
+    });
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(404);
+  });
+
   it("signed out → 307 to /sign-in", async () => {
     noUser();
     const res = await middleware(req("/admin/articles"));

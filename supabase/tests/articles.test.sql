@@ -1,13 +1,13 @@
 -- S-048: pgTAP RLS tests — articles and article_refs tables.
 -- Run with: supabase test db (requires Docker + local Supabase stack).
 --
--- Assertion count: 54
+-- Assertion count: 55
 --   articles table: 6, article_refs table: 4, RLS anon: 4, RLS customer: 4,
---   RLS staff: 6, RLS article_refs: 8, S-049 visibility: 3,
+--   RLS staff: 6, RLS article_refs: 9, S-049 visibility: 3,
 --   L-022 seed grants: 1, editor: 7, super_admin: 7, negative controls: 4
 
 BEGIN;
-SELECT plan(54);
+SELECT plan(55);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- L-022: the migrations themselves must grant articles.* to admin and editor.
@@ -224,12 +224,14 @@ SELECT results_eq(
 RESET ROLE;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- RLS: article_refs — anon sees refs for published articles only — 8 assertions
+-- RLS: article_refs — staff read all (drafts too), anon and customer none — 9 assertions
 -- ─────────────────────────────────────────────────────────────────────────────
 
--- seed a ref for the published article (service role)
+-- seed a ref for the published and for the draft article (service role)
 INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
-  VALUES ('48aaaaaa-0000-4000-8000-000000000002'::uuid, 'node-1', 'media', 'img/test.webp');
+  VALUES
+    ('48aaaaaa-0000-4000-8000-000000000002'::uuid, 'node-1', 'media', 'img/test.webp'),
+    ('48aaaaaa-0000-4000-8000-000000000001'::uuid, 'node-draft', 'media', 'img/draft.webp');
 
 SET LOCAL ROLE anon;
 
@@ -268,13 +270,25 @@ SELECT results_eq(
 RESET ROLE;
 
 SET LOCAL ROLE authenticated;
-SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000003","role":"authenticated"}';
 
 SELECT results_eq(
   $$SELECT COUNT(*)::int FROM public.article_refs
     WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
   ARRAY[0],
-  'S-048 RLS: staff sees refs only for non-draft articles (or via service role in actions)'
+  'S-048 RLS: customer cannot read refs for draft article'
+);
+
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000002","role":"authenticated"}';
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.article_refs
+    WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[1],
+  'S-048 RLS: staff can read refs for draft article'
 );
 
 SELECT results_eq(
@@ -353,13 +367,6 @@ SELECT results_eq(
 );
 
 RESET ROLE;
-
--- ─────────────────────────────────────────────────────────────────────────────
--- L-022 fixture: a ref on the DRAFT article (public readers never see drafts)
--- ─────────────────────────────────────────────────────────────────────────────
-
-INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
-  VALUES ('48aaaaaa-0000-4000-8000-000000000001'::uuid, 'node-draft', 'media', 'img/draft.webp');
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- L-022: editor — read, insert, update on articles and article_refs — 7 assertions
