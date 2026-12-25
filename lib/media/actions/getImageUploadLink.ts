@@ -17,12 +17,16 @@ const PRESIGN_TTL = 300; // 5 minutes
 
 const ALLOWED_MIME_SCHEMA = z.enum(["image/jpeg", "image/png", "image/webp"]);
 
+// Same caps confirmImageUpload enforces (content design 14.1). The size is signed
+// into the URL, so R2 accepts exactly the bytes approved here.
+const maxBytesFor = (width: number) => (width <= 480 ? 120 : 400) * 1024;
+
 const VariantSchema = z.object({
   // 1–1200 px: narrow images (< 480 px) produce a single copy at their original width (AC11)
   width: z.number().int().min(1).max(1200),
   sizeCap: z.number().int().min(1),
   mimeType: ALLOWED_MIME_SCHEMA,
-});
+}).refine((v) => v.sizeCap <= maxBytesFor(v.width), { message: "Variant is too large" });
 
 const GetImageUploadLinkSchema = z.object({
   mimeType: ALLOWED_MIME_SCHEMA,
@@ -92,7 +96,8 @@ export async function getImageUploadLink(
           variantKey(existing.file_key as string, v.width),
           v.mimeType,
           PRESIGN_TTL,
-          v.sizeCap
+          v.sizeCap,
+          { signContentType: true }
         ),
       }))
     );
@@ -133,7 +138,8 @@ export async function getImageUploadLink(
         variantKey(fileKey, v.width),
         v.mimeType,
         PRESIGN_TTL,
-        v.sizeCap
+        v.sizeCap,
+        { signContentType: true }
       ),
     }))
   );

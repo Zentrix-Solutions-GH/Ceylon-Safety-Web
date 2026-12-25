@@ -64,10 +64,10 @@ export async function getArticleForEdit(id: string): Promise<GetArticleForEditRe
   if (videoIds.length > 0) {
     const { data: videoRows } = await supabase
       .from("videos")
-      .select("id, status")
+      .select("id, status, deleted_at")
       .in("id", videoIds);
     for (const v of videoRows ?? []) {
-      videoStatusMap.set(v.id as string, v.status as string);
+      videoStatusMap.set(v.id as string, v.deleted_at ? "deleted" : (v.status as string));
     }
   }
 

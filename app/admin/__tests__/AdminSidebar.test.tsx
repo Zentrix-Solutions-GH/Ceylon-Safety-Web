@@ -49,3 +49,15 @@ describe("AdminSidebar — Audit log link visibility by role", () => {
     expect(screen.queryByRole("link", { name: /audit log/i })).not.toBeInTheDocument();
   });
 });
+
+describe("AdminSidebar — Videos link visibility by role (L-011)", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s: Videos link is visible", (role) => {
+    renderSidebar(role);
+    expect(screen.getByRole("link", { name: "Videos" })).toHaveAttribute("href", "/admin/videos");
+  });
+
+  it("customer: Videos link is NOT visible", () => {
+    renderSidebar("customer" as UserRole);
+    expect(screen.queryByRole("link", { name: "Videos" })).not.toBeInTheDocument();
+  });
+});

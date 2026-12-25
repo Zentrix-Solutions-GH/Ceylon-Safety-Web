@@ -136,6 +136,8 @@ describe("startDocumentFileUpload — AC1 happy path", () => {
     const [bucket, key] = mockPresignedPut.mock.calls[0];
     expect(bucket).toBe("priv");
     expect(key).toMatch(/^documents\/11111111-1111-4111-8111-111111111111\/en\/v\d+\//);
+    // L-011: the document uploader does not send an exact type, so none is signed
+    expect(mockPresignedPut.mock.calls[0][5]).toBeUndefined();
   });
 
   it("preview file (jpg): key path uses previews/ prefix with language and sort_order", async () => {

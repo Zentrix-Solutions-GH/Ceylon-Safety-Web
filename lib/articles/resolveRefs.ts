@@ -21,11 +21,11 @@ export async function resolveArticleRefs(rawRefs: RawRef[]): Promise<{
   if (videoRefIds.length > 0) {
     const { data: videos } = await supabase
       .from("videos")
-      .select("id, status")
+      .select("id, status, deleted_at")
       .in("id", videoRefIds);
     if (videos) {
-      for (const v of videos as Array<{ id: string; status: string }>) {
-        videoStatusMap.set(v.id, v.status);
+      for (const v of videos as Array<{ id: string; status: string; deleted_at: string | null }>) {
+        videoStatusMap.set(v.id, v.deleted_at ? "deleted" : v.status);
       }
     }
   }

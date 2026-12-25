@@ -3,7 +3,7 @@
 -- Run via: supabase test db
 
 begin;
-select plan(9);
+select plan(23);
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -120,6 +120,162 @@ select ok(
 );
 
 set local role anon;
+
+-- ── L-011 B11: the real roles ────────────────────────────────────────────────
+-- Permissions come from the seeded role_permissions rows, not from this file.
+
+reset role;
+
+insert into public.profiles (id, display_name, email, status) values
+  ('bbbbbbbb-0000-4000-9000-000000000001', 'Video SA',       'sa_l011@test.com',     'active'),
+  ('bbbbbbbb-0000-4000-9000-000000000002', 'Video Admin',    'admin_l011@test.com',  'active'),
+  ('bbbbbbbb-0000-4000-9000-000000000003', 'Video Editor',   'editor_l011@test.com', 'active'),
+  ('bbbbbbbb-0000-4000-9000-000000000004', 'Video Customer', 'cust_l011@test.com',   'active');
+
+insert into public.user_roles (user_id, role) values
+  ('bbbbbbbb-0000-4000-9000-000000000001', 'super_admin'),
+  ('bbbbbbbb-0000-4000-9000-000000000002', 'admin'),
+  ('bbbbbbbb-0000-4000-9000-000000000003', 'editor');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-9000-000000000001","role":"authenticated"}';
+
+select results_eq(
+  $$ select count(*)::int from public.videos
+     where id in ('bbbbbbbb-0000-4000-8000-000000000002',
+                  'bbbbbbbb-0000-4000-8000-000000000003',
+                  'bbbbbbbb-0000-4000-8000-000000000004') $$,
+  $$ values(3) $$,
+  'super_admin reads draft, hidden and deleted videos'
+);
+
+select lives_ok(
+  $$ insert into public.videos (youtube_id, title, category_id, thumbnail_key, thumbnail_source, locale, status)
+     values ('testid00011', 'By super_admin', (select id from public.categories limit 1), 'thumbnails/r.jpg', 'youtube_copy', 'en', 'draft') $$,
+  'super_admin can insert a video'
+);
+
+select results_eq(
+  $$ with changed as (
+       update public.videos set title = 'Edited by super_admin'
+       where id = 'bbbbbbbb-0000-4000-8000-000000000002' returning 1
+     ) select count(*)::int from changed $$,
+  $$ values(1) $$,
+  'super_admin can update a video'
+);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-9000-000000000002","role":"authenticated"}';
+
+select results_eq(
+  $$ select count(*)::int from public.videos
+     where id in ('bbbbbbbb-0000-4000-8000-000000000002',
+                  'bbbbbbbb-0000-4000-8000-000000000003',
+                  'bbbbbbbb-0000-4000-8000-000000000004') $$,
+  $$ values(3) $$,
+  'admin reads draft, hidden and deleted videos'
+);
+
+select lives_ok(
+  $$ insert into public.videos (youtube_id, title, category_id, thumbnail_key, thumbnail_source, locale, status)
+     values ('testid00012', 'By admin', (select id from public.categories limit 1), 'thumbnails/r.jpg', 'youtube_copy', 'en', 'draft') $$,
+  'admin can insert a video'
+);
+
+select results_eq(
+  $$ with changed as (
+       update public.videos set title = 'Edited by admin'
+       where id = 'bbbbbbbb-0000-4000-8000-000000000002' returning 1
+     ) select count(*)::int from changed $$,
+  $$ values(1) $$,
+  'admin can update a video'
+);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-9000-000000000003","role":"authenticated"}';
+
+select results_eq(
+  $$ select count(*)::int from public.videos
+     where id in ('bbbbbbbb-0000-4000-8000-000000000002',
+                  'bbbbbbbb-0000-4000-8000-000000000003',
+                  'bbbbbbbb-0000-4000-8000-000000000004') $$,
+  $$ values(3) $$,
+  'editor reads draft, hidden and deleted videos'
+);
+
+select lives_ok(
+  $$ insert into public.videos (youtube_id, title, category_id, thumbnail_key, thumbnail_source, locale, status)
+     values ('testid00013', 'By editor', (select id from public.categories limit 1), 'thumbnails/r.jpg', 'youtube_copy', 'en', 'draft') $$,
+  'editor can insert a video'
+);
+
+select results_eq(
+  $$ with changed as (
+       update public.videos set title = 'Edited by editor'
+       where id = 'bbbbbbbb-0000-4000-8000-000000000002' returning 1
+     ) select count(*)::int from changed $$,
+  $$ values(1) $$,
+  'editor can update a video'
+);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-9000-000000000004","role":"authenticated"}';
+
+select is_empty(
+  $$ select 1 from public.videos
+     where id in ('bbbbbbbb-0000-4000-8000-000000000002',
+                  'bbbbbbbb-0000-4000-8000-000000000003',
+                  'bbbbbbbb-0000-4000-8000-000000000004') $$,
+  'customer cannot read draft, hidden or deleted videos'
+);
+
+select throws_ok(
+  $$ insert into public.videos (youtube_id, title, category_id, thumbnail_key, thumbnail_source, locale, status)
+     values ('testid00021', 'By customer', (select id from public.categories limit 1), 'thumbnails/r.jpg', 'youtube_copy', 'en', 'draft') $$,
+  '42501',
+  NULL,
+  'customer cannot insert a video'
+);
+
+-- RLS hides the row from the write, so nothing changes (or the grant refuses it).
+do $$
+begin
+  update public.videos set title = 'Hacked' where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+  delete from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+exception when insufficient_privilege then null;
+end$$;
+
+reset role;
+select results_eq(
+  $$ select title from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
+  $$ values('Re-added'::text) $$,
+  'customer cannot update or delete a video'
+);
+
+set local role anon;
+set local request.jwt.claims = '{"role":"anon"}';
+
+select throws_ok(
+  $$ insert into public.videos (youtube_id, title, category_id, thumbnail_key, thumbnail_source, locale, status)
+     values ('testid00022', 'By anon', (select id from public.categories limit 1), 'thumbnails/r.jpg', 'youtube_copy', 'en', 'draft') $$,
+  '42501',
+  NULL,
+  'anon cannot insert a video'
+);
+
+do $$
+begin
+  update public.videos set title = 'Hacked' where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+  delete from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+exception when insufficient_privilege then null;
+end$$;
+
+reset role;
+select results_eq(
+  $$ select title from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
+  $$ values('Re-added'::text) $$,
+  'anon cannot update or delete a video'
+);
 
 select * from finish();
 rollback;

@@ -25,6 +25,7 @@ import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { validateMediaAsset } from "@/lib/media/validateMediaAsset";
 import { updateVideo } from "@/lib/videos/actions/updateVideo";
+import { fakeVideoTable } from "./fakeVideoTable";
 
 const STAFF = { ok: true as const, user: { id: "staff-1", claimedRole: "admin" as const } };
 const VIDEO_ID = "00000000-0000-4000-8000-000000000030";
@@ -50,7 +51,8 @@ function makeSupabase(overrides: { data?: unknown; error?: unknown } = {}) {
   const single = vi.fn().mockResolvedValue({ data: overrides.data ?? SAVED_ROW, error: overrides.error ?? null });
   const select = vi.fn().mockReturnValue({ single });
   const eq: ReturnType<typeof vi.fn> = vi.fn();
-  eq.mockReturnValue({ select, single, eq });
+  const is = vi.fn().mockReturnValue({ select });
+  eq.mockReturnValue({ select, single, eq, is });
   const update = vi.fn().mockReturnValue({ eq });
   return { from: vi.fn().mockReturnValue({ update }) } as unknown as ReturnType<typeof createSupabaseServiceRoleClient>;
 }
@@ -106,7 +108,8 @@ describe("updateVideo — version guard", () => {
     const singleUpdate = vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST116" } });
     const selectUpdate = vi.fn().mockReturnValue({ single: singleUpdate });
     const eqUpdate: ReturnType<typeof vi.fn> = vi.fn();
-    eqUpdate.mockReturnValue({ select: selectUpdate, single: singleUpdate, eq: eqUpdate });
+    const isUpdate = vi.fn().mockReturnValue({ select: selectUpdate });
+    eqUpdate.mockReturnValue({ select: selectUpdate, single: singleUpdate, eq: eqUpdate, is: isUpdate });
     const update = vi.fn().mockReturnValue({ eq: eqUpdate });
 
     let callCount = 0;
@@ -120,5 +123,77 @@ describe("updateVideo — version guard", () => {
     const result = await updateVideo({ id: VIDEO_ID, title: "T", updatedAt: UPDATED_AT });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(["not_found", "version_conflict"]).toContain(result.code);
+  });
+});
+
+// ─── L-011 ──────────────────────────────────────────────────────────────────
+
+// Exactly what PostgREST returns for a timestamptz column.
+const DB_TIMESTAMP = "2026-12-25T13:13:43.567446+00:00";
+
+describe("updateVideo — L-011 B1: database timestamps", () => {
+  it("accepts an offset microsecond updatedAt and matches it unchanged", async () => {
+    const table = fakeVideoTable({ ...SAVED_ROW, updated_at: DB_TIMESTAMP, deleted_at: null });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    const result = await updateVideo({ id: VIDEO_ID, title: "T", updatedAt: DB_TIMESTAMP });
+    expect(result.ok).toBe(true);
+    expect(table.eqCalls).toContainEqual(["updated_at", DB_TIMESTAMP]);
+  });
+});
+
+describe("updateVideo — L-011 B5: soft-deleted video", () => {
+  it("returns not_found and writes no video.update row", async () => {
+    vi.mocked(writeAuditRow).mockClear();
+    const table = fakeVideoTable({ ...SAVED_ROW, updated_at: DB_TIMESTAMP, deleted_at: DB_TIMESTAMP });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    const result = await updateVideo({ id: VIDEO_ID, title: "T", updatedAt: DB_TIMESTAMP });
+    expect(result).toEqual({ ok: false, code: "not_found" });
+    expect(writeAuditRow).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateVideo — L-011: nothing to change / unknown category", () => {
+  it("returns validation_failed, not a conflict, when there is no change", async () => {
+    const table = fakeVideoTable({ ...SAVED_ROW, updated_at: DB_TIMESTAMP, deleted_at: null });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    const result = await updateVideo({ id: VIDEO_ID, updatedAt: DB_TIMESTAMP });
+    expect(result).toEqual({ ok: false, code: "validation_failed", field: "id" });
+    expect(table.updates).toEqual([]);
+  });
+
+  it("maps a foreign key error to the categoryId field", async () => {
+    const single = vi.fn().mockResolvedValue({ data: null, error: { code: "23503" } });
+    const chain: Record<string, unknown> = { single };
+    for (const m of ["update", "eq", "is", "select"]) chain[m] = () => chain;
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from: () => chain } as never);
+    const result = await updateVideo({ id: VIDEO_ID, categoryId: SAVED_ROW.category_id, updatedAt: DB_TIMESTAMP });
+    expect(result).toEqual({ ok: false, code: "validation_failed", field: "categoryId" });
+  });
+});
+
+describe("updateVideo — L-011: audit write failure", () => {
+  it("keeps the change and logs the action and id only", async () => {
+    vi.mocked(requireStaff).mockResolvedValue(STAFF as never);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(makeSupabase());
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("db down"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await updateVideo({ id: VIDEO_ID, title: "T", updatedAt: UPDATED_AT });
+    expect(result.ok).toBe(true);
+    expect(log).toHaveBeenCalledWith(`[video] audit write failed: video.update ${SAVED_ROW.id}`);
+    log.mockRestore();
+  });
+});
+
+describe("updateVideo — L-011: server trims title and description", () => {
+  it("refuses a title of only spaces", async () => {
+    const result = await updateVideo({ id: VIDEO_ID, title: "   ", updatedAt: UPDATED_AT });
+    expect(result).toEqual({ ok: false, code: "validation_failed", field: "title" });
+  });
+
+  it("stores trimmed values", async () => {
+    const table = fakeVideoTable({ ...SAVED_ROW, updated_at: DB_TIMESTAMP, deleted_at: null });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    await updateVideo({ id: VIDEO_ID, title: "  T  ", description: "  D  ", updatedAt: DB_TIMESTAMP });
+    expect(table.updates[0]).toEqual({ title: "T", description: "D" });
   });
 });

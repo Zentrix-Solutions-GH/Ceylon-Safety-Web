@@ -37,8 +37,11 @@ export interface AddVideoInput {
   customThumbnailMediaId?: string | null;
 }
 
+/** Auth refusals. mfa_required / reauth_required mean "has access, not right now". */
+export type VideoAuthCode = "not_allowed" | "mfa_required" | "reauth_required";
+
 export type AddVideoErrorCode =
-  | "not_allowed"
+  | VideoAuthCode
   | "validation_failed"
   | "unknown";
 
@@ -56,7 +59,7 @@ export interface UpdateVideoInput {
 }
 
 export type UpdateVideoErrorCode =
-  | "not_allowed"
+  | VideoAuthCode
   | "validation_failed"
   | "not_found"
   | "version_conflict"
@@ -76,7 +79,7 @@ export interface SetVideoStatusInput {
 }
 
 export type SetVideoStatusErrorCode =
-  | "not_allowed"
+  | VideoAuthCode
   | "validation_failed"
   | "not_found"
   | "version_conflict"
@@ -108,15 +111,28 @@ export type ListPickerItemsResult =
 export interface ListAdminVideosInput {
   status?: VideoStatus | "scheduled";
   page?: number;
+  search?: string;
+  categoryId?: string;
+  deleted?: boolean;
 }
 
 export type AdminVideoRow = Video & {
   computedStatus: VideoStatus | "scheduled";
+  categoryName: string | null;
 };
 
 export type ListAdminVideosResult =
   | { ok: true; videos: AdminVideoRow[]; hasMore: boolean }
-  | { ok: false; code: "not_allowed" | "unknown" };
+  | { ok: false; code: VideoAuthCode | "unknown" };
+
+export type GetVideoForEditResult =
+  | {
+      ok: true;
+      video: Video & { computedStatus: VideoStatus | "scheduled" };
+      /** Distinct live articles using the video; null when the count failed. */
+      articleCount: number | null;
+    }
+  | { ok: false; code: VideoAuthCode | "not_found" | "unknown" };
 
 export type GetPublicVideoResult =
   | { ok: true; video: PublicVideo }
