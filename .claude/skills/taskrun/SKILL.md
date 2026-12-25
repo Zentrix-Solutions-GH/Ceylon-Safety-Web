@@ -893,3 +893,11 @@ propose a fix — then ASK before updating.
   finding quality. Zero-findings loop enforces FULL re-review after each fix
   (not subset). Max 6 loops before escalating design problem to human. Never
   silent deferrals. Result: higher accuracy, better trend visibility.
+- 2026-12-24 (Step 3 stale-dev bug) — L-003 run found `scripts/new-story-branch.sh`
+  created the worktree from local `dev`, which was one merged PR behind
+  `origin/dev` — the missing commit was the very doc PR the story depended on.
+  An architect review agent spawned against that worktree reported the design
+  doc as "missing" and nearly caused a false re-baseline. Fixed: the script now
+  branches from `origin/dev` directly and leaves local `dev` alone. Only if the
+  fetch fails does it fall back to local `dev`, with a warning — if you see that
+  warning in Step 3, treat the base as possibly stale.

@@ -1,0 +1,51 @@
+// L-017: AdminSidebar — per-role nav link visibility tests (audit log link)
+
+import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import * as React from "react";
+
+// ─── Mocks ───────────────────────────────────────────────────────────────────
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin",
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock("@/lib/config", () => ({
+  publicConfig: { appUrl: "http://localhost:3000" },
+}));
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+import AdminSidebar from "../AdminSidebar";
+import type { UserRole } from "@/types/auth";
+
+function renderSidebar(role: UserRole) {
+  return render(
+    <AdminSidebar
+      role={role}
+      badgeCounts={null}
+      open={true}
+      onClose={vi.fn()}
+    />
+  );
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
+
+describe("AdminSidebar — Audit log link visibility by role", () => {
+  it("super_admin: Audit log link is visible", () => {
+    renderSidebar("super_admin");
+    expect(screen.getByRole("link", { name: /audit log/i })).toBeInTheDocument();
+  });
+
+  it("admin: Audit log link is NOT visible (superAdminOnly group)", () => {
+    renderSidebar("admin");
+    expect(screen.queryByRole("link", { name: /audit log/i })).not.toBeInTheDocument();
+  });
+
+  it("editor: Audit log link is NOT visible (superAdminOnly group)", () => {
+    renderSidebar("editor");
+    expect(screen.queryByRole("link", { name: /audit log/i })).not.toBeInTheDocument();
+  });
+});
