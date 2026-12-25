@@ -501,8 +501,16 @@ function ordersFilterAwareMock(byStatus: Record<string, { count: number; grossCe
     let isHead = false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: Record<string, any> = {};
-    const passthrough = ["gte", "lt", "order", "limit", "single", "not", "in", "is", "neq"];
+    const passthrough = ["order", "limit", "single", "not", "in", "is", "neq"];
     for (const m of passthrough) chain[m] = vi.fn(() => chain);
+    chain.gte = vi.fn((col: string, val: unknown) => {
+      filters[`gte:${col}`] = val;
+      return chain;
+    });
+    chain.lt = vi.fn((col: string, val: unknown) => {
+      filters[`lt:${col}`] = val;
+      return chain;
+    });
     chain.eq = vi.fn((col: string, val: unknown) => {
       filters[col] = val;
       return chain;
@@ -583,6 +591,77 @@ describe("L-003 8.5: failedPaymentsToday (data layer, not yet implemented)", () 
     if (!result.ok) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((result as any).failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+  });
+
+  it("does NOT count a chargeback order", async () => {
+    setupAdminWithAllPerms();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        return ordersFilterAwareMock({
+          paid: { count: 0, grossCents: 0 },
+          failed: { count: 0, grossCents: 0 },
+          chargeback: { count: 1, grossCents: 9900 },
+        })();
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+  });
+
+  it("failed-payments query filters on updated_at, not paid_at (design doc §5.2)", async () => {
+    setupAdminWithAllPerms();
+    const capturedFilterSets: Array<Record<string, unknown>> = [];
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        const filters: Record<string, unknown> = {};
+        let isHead = false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const chain: Record<string, any> = {};
+        const passthrough = ["order", "limit", "single", "not", "in", "is", "neq"];
+        for (const m of passthrough) chain[m] = vi.fn(() => chain);
+        chain.eq = vi.fn((col: string, val: unknown) => { filters[col] = val; return chain; });
+        chain.gte = vi.fn((col: string, val: unknown) => { filters[`gte:${col}`] = val; return chain; });
+        chain.lt = vi.fn((col: string, val: unknown) => { filters[`lt:${col}`] = val; return chain; });
+        chain.select = vi.fn((cols: string, options?: { head?: boolean }) => {
+          if (options?.head) isHead = true;
+          filters.__cols = cols;
+          return chain;
+        });
+        chain.maybeSingle = vi.fn(() => Promise.resolve({ data: null, error: null }));
+        chain.then = (resolve: (v: unknown) => void) => {
+          capturedFilterSets.push({ ...filters });
+          const isSum = typeof filters.__cols === "string" && (filters.__cols as string).includes("sum()");
+          const result = isHead
+            ? { data: null, count: 0, error: null }
+            : isSum
+              ? { data: [{ gross: 0 }], error: null }
+              : { data: null, error: null };
+          return Promise.resolve(result).then(resolve);
+        };
+        return chain;
+      }
+      return qb({ count: 0, oldest: null });
+    });
+
+    await getAdminToday();
+
+    // The failed-payments query (status === "failed") must filter on updated_at,
+    // not paid_at — a failed order has no paid_at (design doc §5.2).
+    const failedFilters = capturedFilterSets.filter((f) => f.status === "failed");
+    expect(failedFilters.length).toBeGreaterThan(0);
+    for (const f of failedFilters) {
+      const gteKeys = Object.keys(f).filter((k) => k.startsWith("gte:"));
+      const ltKeys = Object.keys(f).filter((k) => k.startsWith("lt:"));
+      expect(gteKeys).toEqual(["gte:updated_at"]);
+      expect(ltKeys).toEqual(["lt:updated_at"]);
+    }
   });
 
   it("does NOT count a failed order whose updated_at was yesterday (Colombo day boundary)", async () => {
