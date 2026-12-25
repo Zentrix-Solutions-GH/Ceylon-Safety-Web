@@ -52,7 +52,7 @@ Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles a
 | Read published articles, videos, documents list, courses, trainers, legal pages | yes | yes | yes | yes | yes | yes |
 | Search, view locked previews | yes | yes | yes | yes | yes | yes |
 | Add to cart (saved on the account; REQ-044d, 044e) | no (sent to sign in) | yes | no | no purchases by staff accounts are expected; same rule as a customer if used | same | same |
-| Like and comment (REQ-194; comments wait for approval, REQ-195) | no | yes | no | ASSUMPTION: never comments publicly | yes (shown with an "Admin" badge) | ASSUMPTION: as a customer, no badge until defined |
+| Like and comment (REQ-194; comments wait for approval, REQ-195) | no | yes | no | ASSUMPTION: never comments publicly | yes (shown with an "Admin" badge) | yes (`public_profiles.is_staff` is true for an Editor too) |
 | Check out and pay | no | yes | no | as customer | as customer | as customer |
 | Download a purchased document (one-time link; REQ-049) | no | yes, only own entitlements | no | no | no | no |
 | Ask for a new download (Request download button; REQ-053b) | no | yes, own purchases | no | no | no | no |
@@ -233,7 +233,7 @@ There is no `/api/enquiry` route: the enquiry form is not in v1 (REQ-076).
 - A writer sees their own pending and rejected comments ("Waiting for approval", "Not published") through a route that is never cached. The database rule, not the page, limits a user to approved comments plus their own.
 - Limits in the database: 10 comments per hour per user, and at most 5 pending comments per user at once, article and video comments counted together (new rule, ASSUMPTION; the insert is refused and the action maps it to the error code `rate_limited`; the content design uses the same code).
 - Staff with the `comments.moderate` permission may approve or reject, delete a published comment, or move a rejected comment back to approved. The moderator and the time are recorded on the comment and in the audit log.
-- Display names are normalised (NFKC, zero-width characters and confusable characters stripped or folded) BEFORE the reserved staff-name check (section 16). The "Admin" badge comes only from the staff flag (`public_profiles.is_staff`), never from a name; it is for the Admin role only, and a Maintainer badge is open (Q62). The Super Admin never appears in any public profile view.
+- Display names are normalised (NFKC, zero-width characters and confusable characters stripped or folded) BEFORE the reserved staff-name check (section 16). The "Admin" badge comes only from the staff flag (`public_profiles.is_staff`), never from a name; the flag is true for Admin and Editor (migration `20261108000001`). The Super Admin never appears in any public profile view.
 
 ### 10.2 Preview routes
 
@@ -278,7 +278,7 @@ Protection:
   - Changing a customer's email is Super Admin only (S7, M8).
 - A row is written to the audit log the first time each session reaches a staff page (a sign-in made straight against Supabase cannot be intercepted earlier).
 - Staff cannot delete their own account from the profile page; the Super Admin removes the role first. The Super Admin account is removed only by our own process.
-- Admin comments show an "Admin" badge (from `public_profiles.is_staff`, schema v7); no other user may use a display name that looks like staff (section 16). Whether a Maintainer gets a badge is open (Q62).
+- Admin comments show an "Admin" badge (from `public_profiles.is_staff`, schema v7); no other user may use a display name that looks like staff (section 16). The same flag is true for an Editor (migration `20261108000001`).
 - Lockout recovery. Supabase authenticator codes may have no backup codes, so a lost phone can lock someone out:
   1. Admin or Maintainer: the Super Admin removes the authenticator from the Users screen (Supabase admin API, audit-logged); the person enrols again.
   2. Super Admin: our team uses a documented, tested service-role script (kept outside the repository, run from a trusted machine); at least two team members can run it.
