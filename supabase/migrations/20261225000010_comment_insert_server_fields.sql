@@ -29,3 +29,8 @@ CREATE POLICY "video_comments_customer_insert"
     AND moderated_by IS NULL
     AND moderated_at IS NULL
   );
+
+-- Repair rows whose created_at was forged before this rule. An infinite date breaks the
+-- queue's order and paging, and a future one stays on top. The real time is not known.
+UPDATE public.article_comments SET created_at = now() WHERE NOT isfinite(created_at) OR created_at > now();
+UPDATE public.video_comments   SET created_at = now() WHERE NOT isfinite(created_at) OR created_at > now();

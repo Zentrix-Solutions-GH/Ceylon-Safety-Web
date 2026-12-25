@@ -3,9 +3,9 @@ import "server-only";
 import { z } from "zod";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
+import { auditOrLog } from "@/lib/engagement/actions/auditOrLog";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import type { CommentStatus, ModerateAction, ModerateCommentResult } from "@/types/comment";
@@ -77,15 +77,13 @@ export async function moderateComment(input: unknown): Promise<ModerateCommentRe
     return failed({ code: "super_admin_ids", message: (e as Error).message });
   }
   if (saIds.includes(comment.user_id)) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId,
-        entityType: "comment",
-        entityId: id,
-        after: { permission: "comments.moderate", contentType },
-      });
-    } catch {}
+    await auditOrLog({
+      action: "permission.denied",
+      actorId,
+      entityType: "comment",
+      entityId: id,
+      after: { permission: "comments.moderate", contentType },
+    });
     return { ok: false, code: "not_found" };
   }
 
@@ -122,19 +120,17 @@ export async function moderateComment(input: unknown): Promise<ModerateCommentRe
     return { ok: false, code: "validation_failed", reason: "already_done" };
   }
 
-  try {
-    await writeAuditRow({
-      action: AUDIT_ACTION[action],
-      actorId,
-      entityType: "comment",
-      entityId: id,
-      after: {
-        ...(action !== "delete" && { status: TARGET_STATUS[action] }),
-        contentType,
-        contentId,
-      },
-    });
-  } catch {}
+  await auditOrLog({
+    action: AUDIT_ACTION[action],
+    actorId,
+    entityType: "comment",
+    entityId: id,
+    after: {
+      ...(action !== "delete" && { status: TARGET_STATUS[action] }),
+      contentType,
+      contentId,
+    },
+  });
 
   const purgeResult = isArticle
     ? await purgeArticle(contentId, "publish", actorId)

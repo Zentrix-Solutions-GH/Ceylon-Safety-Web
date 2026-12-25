@@ -4,7 +4,7 @@ import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { countComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
+import { countPendingComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import type { ErrorCode } from "@/types/auth";
@@ -102,7 +102,7 @@ export async function listCommentsForModeration(
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(PAGE_SIZE + 1),
-      countComments(sb, saIds),
+      countPendingComments(sb, saIds),
     ]);
 
     const error = articles.error ?? videos.error;

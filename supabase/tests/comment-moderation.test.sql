@@ -6,10 +6,10 @@
 -- user_id or set created_at, moderated_by or moderated_at (migration 20261225000010).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 38
+-- Assertion count: 40
 
 BEGIN;
-SELECT plan(38);
+SELECT plan(40);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -197,6 +197,12 @@ SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c0
   'video: an approved comment can be deleted');
 SELECT is((SELECT comment_count FROM public.videos WHERE id = '10c00000-0000-4000-8000-000000000030'), 0,
   'video: comment_count drops after the delete');
+
+RESET role;
+SELECT has_index('public', 'article_comments', 'idx_article_comments_status_date', ARRAY['status', 'created_at', 'id'],
+  'article: index for the Approved and Rejected tabs');
+SELECT has_index('public', 'video_comments', 'idx_video_comments_status_date', ARRAY['status', 'created_at', 'id'],
+  'video: index for the Approved and Rejected tabs');
 
 SELECT * FROM finish();
 ROLLBACK;

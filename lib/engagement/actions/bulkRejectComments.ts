@@ -3,9 +3,9 @@ import "server-only";
 import { z } from "zod";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
+import { auditOrLog } from "@/lib/engagement/actions/auditOrLog";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
@@ -70,13 +70,13 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
   // Audit and purge what did change, even if the other table's update failed.
   await Promise.all(
     changed.map(({ id, contentType, contentId }) =>
-      writeAuditRow({
+      auditOrLog({
         action: "comment.reject",
         actorId,
         entityType: "comment",
         entityId: id,
         after: { status: "rejected", contentType, contentId },
-      }).catch(() => {})
+      })
     )
   );
 
@@ -96,6 +96,9 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
   if (purgeResults.some((r) => !r.ok)) return { ok: false, code: "purge_failed" };
 
   const rejected = changed.map((c) => c.id);
-  const skipped = [...articleIds, ...videoIds].filter((id) => !rejected.includes(id));
+  // Per table: a customer can give an article and a video comment the same id.
+  const skippedOf = (type: CommentContentType, ids: string[]) =>
+    ids.filter((id) => !changed.some((c) => c.contentType === type && c.id === id));
+  const skipped = [...skippedOf("article", articleIds), ...skippedOf("video", videoIds)];
   return { ok: true, rejected, skipped };
 }

@@ -79,6 +79,11 @@ function writerName(row: ModerationRow): string {
   return row.writerDisplayName ?? t("admin.comments.deleted_user");
 }
 
+/** A customer can give an article and a video comment the same id, so the id alone is not unique. */
+function rowKey(row: ModerationRow): string {
+  return `${row.contentType}-${row.id}`;
+}
+
 const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function FailureAlert({ failure }: { failure: Failure }) {
@@ -132,23 +137,23 @@ export function CommentQueueClient({ state, comments }: Props) {
     setHandled(new Set());
   }
 
-  const rows = comments.filter((row) => !handled.has(row.id));
-  const selectedRows = rows.filter((row) => selected.has(row.id));
+  const rows = comments.filter((row) => !handled.has(rowKey(row)));
+  const selectedRows = rows.filter((row) => selected.has(rowKey(row)));
   const canSelect = state === "pending";
   const allSelected = rows.length > 0 && selectedRows.length === rows.length;
 
-  function setInFlight(ids: string[], on: boolean) {
-    for (const id of ids) {
-      if (on) inFlight.current.add(id);
-      else inFlight.current.delete(id);
+  function setInFlight(keys: string[], on: boolean) {
+    for (const key of keys) {
+      if (on) inFlight.current.add(key);
+      else inFlight.current.delete(key);
     }
     setBusy(new Set(inFlight.current));
   }
 
   /** The decision is stored: drop the rows and fetch the new list and sidebar badge. */
-  function finish(ids: string[], message: string) {
-    setHandled((prev) => new Set([...prev, ...ids]));
-    setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+  function finish(keys: string[], message: string) {
+    setHandled((prev) => new Set([...prev, ...keys]));
+    setSelected((prev) => new Set([...prev].filter((key) => !keys.includes(key))));
     setNotice(message);
     router.refresh();
   }
@@ -158,66 +163,67 @@ export function CommentQueueClient({ state, comments }: Props) {
     if (code === undefined || code === "unknown") router.refresh();
   }
 
-  function clearMessages(id?: string) {
+  function clearMessages(rowId?: string) {
     setNotice("");
     setBulkFailure(null);
-    if (id) {
-      setRowFailures((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)));
+    if (rowId) {
+      setRowFailures((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== rowId)));
     }
   }
 
   async function moderate(row: ModerationRow, action: ModerateAction, control: HTMLButtonElement | null) {
     const { id, contentType } = row;
-    if (inFlight.current.has(id)) return;
+    const key = rowKey(row);
+    if (inFlight.current.has(key)) return;
     acted.current = control;
-    setInFlight([id], true);
-    clearMessages(id);
+    setInFlight([key], true);
+    clearMessages(key);
     const fail = (code?: ErrorCode) => {
-      setRowFailures((prev) => ({ ...prev, [id]: failureFor(code) }));
+      setRowFailures((prev) => ({ ...prev, [key]: failureFor(code) }));
       refreshIfUnsure(code);
     };
     try {
       const result = await moderateCommentAction({ id, contentType, action, fromStatus: row.status });
       if (result.ok) {
-        finish([id], t(`admin.comments.success.${action}`));
+        finish([key], t(`admin.comments.success.${action}`));
       } else if (result.code === "purge_failed") {
-        finish([id], t("errors.purge_failed"));
+        finish([key], t("errors.purge_failed"));
       } else if (
         result.code === "not_found" ||
         (result.code === "validation_failed" &&
           (result.reason === "already_done" || result.reason === "wrong_state"))
       ) {
-        finish([id], t("admin.comments.already_handled"));
+        finish([key], t("admin.comments.already_handled"));
       } else {
         fail(result.code);
       }
     } catch {
       fail();
     } finally {
-      setInFlight([id], false);
+      setInFlight([key], false);
     }
   }
 
   async function bulkReject(control: HTMLButtonElement) {
-    const targets = selectedRows.filter((row) => !inFlight.current.has(row.id));
+    const targets = selectedRows.filter((row) => !inFlight.current.has(rowKey(row)));
     if (bulkBusy || targets.length === 0) return;
-    const ids = targets.map((row) => row.id);
+    const keys = targets.map(rowKey);
     acted.current = control;
-    setInFlight(ids, true);
+    setInFlight(keys, true);
     setBulkBusy(true);
     clearMessages();
     try {
       const result = await bulkRejectAction(targets.map(({ id, contentType }) => ({ id, contentType })));
       if (result.ok) {
         finish(
-          ids,
+          keys,
           t("admin.comments.bulk_reject_success", {
             rejected: String(result.rejected.length),
             skipped: String(result.skipped.length),
           }),
         );
       } else if (result.code === "purge_failed") {
-        finish(ids, t("errors.purge_failed"));
+        finish(keys, t("errors.purge_failed"));
       } else {
         setBulkFailure(failureFor(result.code));
         refreshIfUnsure(result.code);
@@ -226,21 +232,21 @@ export function CommentQueueClient({ state, comments }: Props) {
       setBulkFailure(failureFor());
       refreshIfUnsure();
     } finally {
-      setInFlight(ids, false);
+      setInFlight(keys, false);
       setBulkBusy(false);
     }
   }
 
-  function toggle(id: string) {
+  function toggle(key: string) {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
+      if (!next.delete(key)) next.add(key);
       return next;
     });
   }
 
   function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+    setSelected(allSelected ? new Set() : new Set(rows.map(rowKey)));
   }
 
   return (
@@ -253,7 +259,11 @@ export function CommentQueueClient({ state, comments }: Props) {
       {canSelect && rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
-            <Checkbox checked={allSelected} onCheckedChange={toggleAll} disabled={bulkBusy} />
+            <Checkbox
+              checked={allSelected || (selectedRows.length > 0 && "indeterminate")}
+              onCheckedChange={toggleAll}
+              disabled={bulkBusy}
+            />
             {t("admin.comments.bulk_select_all")}
           </label>
           <span className="text-sm text-muted-foreground">
@@ -279,20 +289,21 @@ export function CommentQueueClient({ state, comments }: Props) {
       ) : (
         <ul className="space-y-3">
           {rows.map((row) => {
+            const key = rowKey(row);
             const name = writerName(row);
-            const rowBusy = busy.has(row.id);
-            const failure = rowFailures[row.id];
-            const bodyId = `comment-body-${row.id}`;
+            const rowBusy = busy.has(key);
+            const failure = rowFailures[key];
+            const bodyId = `comment-body-${key}`;
             const title =
               row.contentTitle ??
               t(row.contentType === "video" ? "admin.comments.deleted_video" : "admin.comments.deleted_article");
             return (
-              <li key={row.id} className="flex gap-3 rounded-md border border-border p-4">
+              <li key={key} className="flex gap-3 rounded-md border border-border p-4">
                 {canSelect && (
                   <Checkbox
                     aria-label={t("admin.comments.select_comment", { name })}
-                    checked={selected.has(row.id)}
-                    onCheckedChange={() => toggle(row.id)}
+                    checked={selected.has(key)}
+                    onCheckedChange={() => toggle(key)}
                     disabled={rowBusy}
                   />
                 )}
@@ -347,7 +358,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                         aria-disabled={rowBusy || undefined}
                         onClick={(event) => {
                           if (action !== "delete") return void moderate(row, action, event.currentTarget);
-                          if (inFlight.current.has(row.id)) return;
+                          if (inFlight.current.has(key)) return;
                           deleteTrigger.current = event.currentTarget;
                           setDeleteRow(row);
                         }}

@@ -7,11 +7,11 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: vi.fn
 vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countComments: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countPendingComments: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { getSuperAdminIdsStrict, countComments } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict, countPendingComments } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: uuid(99) } } as never);
   vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
-  vi.mocked(countComments).mockResolvedValue({ count: 0, oldestAt: null, failed: false });
+  vi.mocked(countPendingComments).mockResolvedValue({ count: 0, failed: false });
 });
 
 describe("queries", () => {
@@ -284,14 +284,14 @@ describe("article link, moderator name and pending count", () => {
 
   it("returns the pending count with the same Super Admin exclusion", async () => {
     vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([uuid(1)]);
-    vi.mocked(countComments).mockResolvedValue({ count: 7, oldestAt: null, failed: false });
+    vi.mocked(countPendingComments).mockResolvedValue({ count: 7, failed: false });
     const fake = setup();
     expect((await list({ state: "approved" })).pendingCount).toBe(7);
-    expect(countComments).toHaveBeenCalledWith(expect.objectContaining({ from: fake.client.from }), [uuid(1)]);
+    expect(countPendingComments).toHaveBeenCalledWith(expect.objectContaining({ from: fake.client.from }), [uuid(1)]);
   });
 
   it("pendingCount is null when the count failed", async () => {
-    vi.mocked(countComments).mockResolvedValue({ count: 3, oldestAt: null, failed: true });
+    vi.mocked(countPendingComments).mockResolvedValue({ count: 3, failed: true });
     setup([artRow(1, at("10:00:00"))]);
     const result = await list();
     expect(result.pendingCount).toBeNull();

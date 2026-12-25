@@ -131,6 +131,15 @@ describe("bulkRejectComments", () => {
     expect(fake.queries[1].calls[0]).toEqual(["in", "id", [VID_1]]);
   });
 
+  it("the same id in both tables is counted once per table", async () => {
+    setup({ article: { data: [artRow(ART_1)] }, video: { data: [] } });
+    expect(await bulkRejectComments([art(ART_1), vid(ART_1)])).toEqual({
+      ok: true,
+      rejected: [ART_1],
+      skipped: [ART_1],
+    });
+  });
+
   it("a failing audit write keeps the saved result and still purges", async () => {
     vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
     setup({ article: { data: [artRow(ART_1)] }, video: { data: [vidRow(VID_1)] } });
@@ -139,6 +148,7 @@ describe("bulkRejectComments", () => {
       rejected: [ART_1, VID_1],
       skipped: [],
     });
+    expect(vi.mocked(console.error).mock.calls.map((c) => (c[2] as { entityId: string }).entityId)).toEqual([ART_1, VID_1]);
     expect(purgeArticle).toHaveBeenCalledTimes(1);
     expect(purgeVideo).toHaveBeenCalledTimes(1);
   });

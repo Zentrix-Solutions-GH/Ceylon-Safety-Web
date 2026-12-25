@@ -96,6 +96,7 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
       [table, "update"],
     ]);
     expect(fake.queries[0].select).toBe(`id, status, user_id, ${fk}`);
+    expect(fake.queries[0].calls).toEqual([["eq", "id", COMMENT_ID], ["maybeSingle"]]);
     const [update] = writes(fake);
     expect(update.values).toEqual({
       status: to,
@@ -193,9 +194,11 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
 
   it("a Super Admin target is still not_found when the audit write fails", async () => {
     vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([WRITER_ID]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
     setup({ fk });
     expect(await run("approve")).toEqual({ ok: false, code: "not_found" });
+    expect(log).toHaveBeenCalledWith("[audit]", "write failed", expect.objectContaining({ action: "permission.denied" }));
   });
 
   it("an unreadable Super Admin list is unknown and nothing is written", async () => {
@@ -207,10 +210,31 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
   });
 
   it("a failing audit write keeps the saved result and still purges", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
     setup({ fk });
     expect(await run("approve")).toEqual({ ok: true });
     expectPurged();
+  });
+
+  it("a delete whose audit write fails is logged with who, what and which comment", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ status: "approved", fk });
+    expect(await run("delete")).toEqual({ ok: true });
+    expect(log.mock.calls).toEqual([
+      [
+        "[audit]",
+        "write failed",
+        {
+          action: "comment.delete",
+          actorId: STAFF_USER.id,
+          entityId: COMMENT_ID,
+          after: { contentType, contentId: CONTENT_ID },
+          message: "audit down",
+        },
+      ],
+    ]);
   });
 
   it("a comment that is gone is not_found", async () => {

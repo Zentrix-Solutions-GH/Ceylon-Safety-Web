@@ -160,37 +160,49 @@ type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
  * Pending article + video comments. `failed` means `count` is not the real
  * total (zero or partial), so a caller must not present it as one.
  */
-export async function countComments(
+export async function countPendingComments(
   supabase: Supabase,
   saIds: string[]
-): Promise<QueueLine & { failed: boolean }> {
+): Promise<{ count: number; failed: boolean }> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
     return excludeSuperAdmins(q, saIds) as Promise<{ count: number | null; error: unknown }>;
   }
+
+  const results = await Promise.all([countQ("article_comments"), countQ("video_comments")]);
+
+  // A count can also come back missing with no error (a bodyless 404).
+  const failed = results.some((res) => res.error || res.count === null);
+  if (failed && !results.some((res) => res.error)) console.error("[countComments] count missing");
+  for (const res of results) {
+    if (res.error) console.error("[countComments] query failed:", res.error);
+  }
+
+  return { count: results.reduce((sum, res) => sum + (res.count ?? 0), 0), failed };
+}
+
+/** The pending count plus the date of the oldest one. */
+export async function countComments(
+  supabase: Supabase,
+  saIds: string[]
+): Promise<QueueLine & { failed: boolean }> {
   function oldestQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
     return excludeSuperAdmins(q, saIds).maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
   }
 
-  const [artCnt, artOld, vidCnt, vidOld] = await Promise.all([
-    countQ("article_comments"),
+  const [{ count, failed }, artOld, vidOld] = await Promise.all([
+    countPendingComments(supabase, saIds),
     oldestQ("article_comments"),
-    countQ("video_comments"),
     oldestQ("video_comments"),
   ]);
 
-  // A count can also come back missing with no error (a bodyless 404).
-  const failed = [artCnt, vidCnt].some((res) => res.error || res.count === null);
-  if (failed && !artCnt.error && !vidCnt.error) console.error("[countComments] count missing");
-
-  for (const res of [artCnt, artOld, vidCnt, vidOld]) {
+  for (const res of [artOld, vidOld]) {
     if (res.error) console.error("[countComments] query failed:", res.error);
   }
 
-  const count = (artCnt.count ?? 0) + (vidCnt.count ?? 0);
   const artOldestAt = artOld.data?.created_at ?? null;
   const vidOldestAt = vidOld.data?.created_at ?? null;
   let oldestAt: string | null = null;

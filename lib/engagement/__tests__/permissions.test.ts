@@ -11,7 +11,7 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countComments: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countPendingComments: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
@@ -19,7 +19,7 @@ import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
-import { getSuperAdminIdsStrict, countComments } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict, countPendingComments } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
 import { bulkRejectComments } from "@/lib/engagement/actions/bulkRejectComments";
@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
   vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
   vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
-  vi.mocked(countComments).mockResolvedValue({ count: 0, oldestAt: null, failed: false });
+  vi.mocked(countPendingComments).mockResolvedValue({ count: 0, failed: false });
   fake = fakeSupabase((q) => {
     if (q.calls.some(([m]) => m === "maybeSingle")) {
       return { data: { id: COMMENT_ID, status: "pending", article_id: COMMENT_ID } };
@@ -64,12 +64,16 @@ describe.each(ACTIONS)("permissions — %s", (_name, run) => {
   it("not_allowed is returned and audited", async () => {
     vi.mocked(requireStaff).mockResolvedValue({ ok: false, code: "not_allowed" });
     expect(await run()).toEqual({ ok: false, code: "not_allowed" });
-    expect(writeAuditRow).toHaveBeenCalledWith(expect.objectContaining({ action: "permission.denied" }));
+    // No actor: requireStaff does not say who it refused, and a made-up id breaks the foreign key.
+    expect(vi.mocked(writeAuditRow).mock.calls).toEqual([
+      [{ action: "permission.denied", entityType: "comment", entityId: "", after: { permission: "comments.moderate" } }],
+    ]);
     expect(fake.queries).toEqual([]);
   });
 
   it("not_allowed is still returned when the audit write fails", async () => {
     vi.mocked(requireStaff).mockResolvedValue({ ok: false, code: "not_allowed" });
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
     expect(await run()).toEqual({ ok: false, code: "not_allowed" });
   });

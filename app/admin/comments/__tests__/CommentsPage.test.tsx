@@ -369,6 +369,39 @@ describe("bulk reject", () => {
   });
 });
 
+describe("an article and a video comment with the same id", () => {
+  const VIDEO_TWIN = makeRow({ body: "Second body", writerDisplayName: "Bob", contentType: "video", contentSlug: null });
+
+  it("acting on one keeps the other", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<CommentQueueClient state="pending" comments={[ALICE, VIDEO_TWIN]} />);
+    await click(button(approveName("Alice")));
+    expect(screen.queryByText("First body")).not.toBeInTheDocument();
+    expect(screen.getByText("Second body")).toBeInTheDocument();
+    expect(log).not.toHaveBeenCalled(); // no duplicate React keys
+    log.mockRestore();
+  });
+
+  it("ticking one does not tick the other", async () => {
+    render(<CommentQueueClient state="pending" comments={[ALICE, VIDEO_TWIN]} />);
+    await click(screen.getByRole("checkbox", { name: selectName("Alice") }));
+    expect(screen.getByRole("checkbox", { name: selectName("Bob") })).not.toBeChecked();
+    await click(button(t("admin.comments.action.bulk_reject")));
+    expect(mockBulk).toHaveBeenCalledWith([{ id: ALICE.id, contentType: "article" }]);
+  });
+});
+
+it("select-all shows a partial state when only some rows are ticked, and then ticks the rest", async () => {
+  render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+  const all = screen.getByRole("checkbox", { name: t("admin.comments.bulk_select_all") });
+  await click(screen.getByRole("checkbox", { name: selectName("Alice") }));
+  expect(all).toHaveAttribute("aria-checked", "mixed");
+  expect(all.querySelector(".lucide-minus")).not.toBeNull();
+  await click(all);
+  expect(all).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: selectName("Bob") })).toBeChecked();
+});
+
 describe("video rows", () => {
   it.each([
     ["pending", approveName("Bob"), "approve"],
