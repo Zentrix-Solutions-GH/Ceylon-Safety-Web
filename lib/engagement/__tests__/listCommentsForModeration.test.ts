@@ -228,8 +228,8 @@ describe("merge and pagination", () => {
 
   it.each(["pending", "approved", "rejected"])("%s: newest first, microseconds respected, ties broken by id across tables", async (state) => {
     setup(
-      [artRow(3, micro2), artRow(2, early)],
-      [vidRow(4, micro1), vidRow(1, early)]
+      [artRow(3, micro2), artRow(1, early)],
+      [vidRow(4, micro1), vidRow(2, early)]
     );
     const { comments, nextCursor } = await list({ state });
     expect(comments.map((c) => c.id)).toEqual([uuid(3), uuid(4), uuid(2), uuid(1)]);
