@@ -40,9 +40,9 @@ vi.mock("@/hooks/useMediaUpload", () => ({
 }));
 vi.mock("@/lib/articles/listCategories", () => ({ listCategories: m.listCategories }));
 
-import ListPage from "@/app/admin/videos/page";
-import NewPage from "@/app/admin/videos/new/page";
-import EditPage from "@/app/admin/videos/[id]/edit/page";
+import ListPage, { metadata as listMetadata } from "@/app/admin/videos/page";
+import NewPage, { metadata as newMetadata } from "@/app/admin/videos/new/page";
+import EditPage, { metadata as editMetadata } from "@/app/admin/videos/[id]/edit/page";
 
 const VIDEO = makeVideo();
 
@@ -188,5 +188,15 @@ describe("repeated query parameters arrive as arrays", () => {
     });
     render(<>{element}</>);
     expect(screen.getByText(/thumbnail could not be copied/i)).toBeInTheDocument();
+  });
+});
+
+describe("AC5: admin videos pages are not indexed", () => {
+  it.each([
+    ["list", listMetadata],
+    ["new", newMetadata],
+    ["edit", editMetadata],
+  ])("%s page", (_name, metadata) => {
+    expect(metadata.robots).toEqual({ index: false, follow: false });
   });
 });

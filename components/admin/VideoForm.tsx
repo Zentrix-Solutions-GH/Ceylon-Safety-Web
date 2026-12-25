@@ -159,7 +159,6 @@ export default function VideoForm({
   function discardThumbnail() {
     pickRef.current += 1;
     setDiscarded(true);
-    setResizing(false);
     setResizeFailed(false);
     setMediaId(null);
     setPreview(null);

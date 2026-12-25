@@ -310,7 +310,7 @@ describe("thumbnail picking", () => {
   const fileInput = () => screen.getByLabelText(/custom thumbnail/i);
   const FAILED = "The thumbnail upload failed. Choose the file again.";
   const REFUSED =
-    "This image could not be used. Choose a JPEG, PNG or WebP of up to 5 MB and 6000 px on a side.";
+    "This image could not be used. Choose a JPEG, PNG or WebP of up to 5 MB and 6000 px on a side. If it is within those limits, try a simpler image.";
   const DISCARD = "Continue without this thumbnail";
 
   /** resizeImage stays pending until the test settles it, per file. */
