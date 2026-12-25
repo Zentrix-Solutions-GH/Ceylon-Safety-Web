@@ -39,8 +39,9 @@ const TARGET_STATUS: Record<Exclude<ModerateAction, "delete">, CommentStatus> = 
   restore: "approved",
 };
 
-// approve and delete both use the stricter 10/min destructive bucket (AC9)
-const DESTRUCTIVE: ModerateAction[] = ["delete", "approve"];
+// The stricter 10/min destructive bucket (AC9): deletes and approvals. A restore
+// publishes a comment, so it counts as an approval.
+const DESTRUCTIVE: ModerateAction[] = ["delete", "approve", "restore"];
 
 export async function moderateComment(input: unknown): Promise<ModerateCommentResult> {
   // Auth first — actor identity must come from the verified session, not the caller

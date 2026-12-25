@@ -87,9 +87,10 @@ export async function listCommentsForModeration(
       )
       .eq("status", state);
 
-    if (after) {
-      articleQuery = articleQuery.or(after);
-      videoQuery = videoQuery.or(after);
+    if (cursor && after) {
+      // An OR cannot bound an index scan; the date limit lets a deep page start at its own rows.
+      articleQuery = articleQuery.lte("created_at", cursor.createdAt).or(after);
+      videoQuery = videoQuery.lte("created_at", cursor.createdAt).or(after);
     }
 
     // One row more than a page from each table tells whether anything is left.

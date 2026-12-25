@@ -1,4 +1,5 @@
-// L-010: /admin/comments server page — load states, URL parameters, access per role.
+// L-010: /admin/comments server page — load states and URL parameters.
+// Access per role is in access.test.tsx.
 
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -7,10 +8,6 @@ import { t } from "@/messages/en";
 
 const mockList = vi.fn();
 const mockModerate = vi.fn();
-const mockGetCurrentUser = vi.fn();
-const mockRedirect = vi.fn((url: string) => {
-  throw new Error(`redirect:${url}`);
-});
 
 vi.mock("@/lib/engagement/actions/listCommentsForModeration", () => ({
   listCommentsForModeration: (...args: unknown[]) => mockList(...args),
@@ -21,16 +18,9 @@ vi.mock("@/app/admin/comments/actions", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
-  redirect: (url: string) => mockRedirect(url),
 }));
-// Only the layout uses these.
-vi.mock("@/lib/auth/server", () => ({ getCurrentUser: () => mockGetCurrentUser() }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn() }));
-vi.mock("@/app/admin/today-cache", () => ({ getAdminTodayCached: vi.fn() }));
-vi.mock("@/app/admin/AdminShell", () => ({ default: () => null }));
 
 import Page, { metadata, dynamic } from "@/app/admin/comments/page";
-import AdminLayout from "@/app/admin/layout";
 
 const ID = "0b8f6a52-1111-4222-8333-944455556666";
 const AT = "2026-11-01T10:00:00.123456+00:00";
@@ -57,8 +47,6 @@ async function renderPage(params: Record<string, string | string[]> = {}) {
 beforeEach(() => {
   mockList.mockReset();
   mockModerate.mockReset();
-  mockGetCurrentUser.mockReset();
-  mockRedirect.mockClear();
   mockList.mockResolvedValue({ ok: true, comments: [ROW], nextCursor: null, pendingCount: null });
   mockModerate.mockResolvedValue({ ok: true });
 });
@@ -141,13 +129,37 @@ describe("page", () => {
     }
   });
 
-  it("a thrown error shows the error screen and logs name and message only", async () => {
+  it("a thrown error shows the error screen and logs only its name", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    mockList.mockRejectedValue(Object.assign(new Error("boom"), { payload: "secret" }));
+    mockList.mockRejectedValue(new TypeError("comment by alice@example.test"));
     await renderPage();
     expect(screen.getByText(t("admin.comments.error_generic_load"))).toBeInTheDocument();
     expect(screen.queryByText(t("admin.comments.empty"))).not.toBeInTheDocument();
-    expect(log).toHaveBeenCalledWith("[admin/comments] listCommentsForModeration threw: Error: boom");
+    expect(log).toHaveBeenCalledWith("[admin/comments] listCommentsForModeration threw: TypeError");
+  });
+});
+
+describe("empty queue", () => {
+  const next = { createdAt: AT, id: ID };
+
+  it.each([
+    ["the only page", {}, null, "admin.comments.empty"],
+    ["a later page", { cursor: `${AT}|${ID}` }, null, "admin.comments.empty_page"],
+    ["a page with more after it", {}, next, "admin.comments.empty_page"],
+  ] as const)("%s", async (_label, params, nextCursor, key) => {
+    mockList.mockResolvedValue({ ok: true, comments: [], nextCursor, pendingCount: null });
+    await renderPage(params);
+    expect(screen.getByText(t(key))).toBeInTheDocument();
+  });
+
+  it("handling the last row of a page does not say the whole queue is empty", async () => {
+    mockList.mockResolvedValue({ ok: true, comments: [ROW], nextCursor: next, pendingCount: null });
+    await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: t("admin.comments.action.approve_aria", { name: "Alice" }) }));
+    });
+    expect(screen.getByText(t("admin.comments.empty_page"))).toBeInTheDocument();
+    expect(screen.queryByText(t("admin.comments.empty"))).not.toBeInTheDocument();
   });
 });
 
@@ -193,23 +205,5 @@ describe("switching tab or page", () => {
     expect(screen.getByRole("status")).toHaveTextContent(t("admin.comments.success.approve"));
     view.rerender(await Page({ searchParams: Promise.resolve(params) }));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
-  });
-});
-
-describe("access per role", () => {
-  it.each(["super_admin", "admin", "editor"])("%s passes the admin layout and gets the queue", async (role) => {
-    mockGetCurrentUser.mockResolvedValue({ id: "u1", email: "s@example.test", claimedRole: role });
-    await expect(AdminLayout({ children: null })).resolves.toBeTruthy();
-    expect(mockRedirect).not.toHaveBeenCalled();
-    await renderPage();
-    expect(screen.getByText("Queue body")).toBeInTheDocument();
-  });
-
-  it.each([
-    ["customer", { id: "u2", email: "c@example.test" }],
-    ["signed out", null],
-  ])("%s is redirected by the admin layout", async (_role, user) => {
-    mockGetCurrentUser.mockResolvedValue(user);
-    await expect(AdminLayout({ children: null })).rejects.toThrow("redirect:/sign-in");
   });
 });

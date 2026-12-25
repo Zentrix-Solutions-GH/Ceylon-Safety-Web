@@ -80,6 +80,13 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
     )
   );
 
+  // Per table: a customer can give an article and a video comment the same id.
+  const skippedOf = (type: CommentContentType, ids: string[]) =>
+    ids.filter((id) => !changed.some((c) => c.contentType === type && c.id === id));
+  const skippedArticles = skippedOf("article", articleIds);
+  const skippedVideos = skippedOf("video", videoIds);
+  await auditDenied(sb, actorId, saIds, skippedArticles, skippedVideos);
+
   const contentOf = (type: CommentContentType) => [
     ...new Set(changed.filter((c) => c.contentType === type).map((c) => c.contentId)),
   ];
@@ -96,9 +103,35 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
   if (purgeResults.some((r) => !r.ok)) return { ok: false, code: "purge_failed" };
 
   const rejected = changed.map((c) => c.id);
-  // Per table: a customer can give an article and a video comment the same id.
-  const skippedOf = (type: CommentContentType, ids: string[]) =>
-    ids.filter((id) => !changed.some((c) => c.contentType === type && c.id === id));
-  const skipped = [...skippedOf("article", articleIds), ...skippedOf("video", videoIds)];
-  return { ok: true, rejected, skipped };
+  return { ok: true, rejected, skipped: [...skippedArticles, ...skippedVideos] };
+}
+
+/** One permission.denied row per skipped Super Admin comment, as in moderateComment. */
+async function auditDenied(
+  sb: ReturnType<typeof createSupabaseServiceRoleClient>,
+  actorId: string,
+  saIds: string[],
+  articleIds: string[],
+  videoIds: string[],
+): Promise<void> {
+  if (saIds.length === 0) return;
+  const lookup = async (contentType: CommentContentType, ids: string[]) => {
+    if (ids.length === 0) return;
+    const table = contentType === "article" ? "article_comments" : "video_comments";
+    const { data, error } = await sb.from(table).select("id").in("id", ids).in("user_id", saIds);
+    // The rejects are already saved, so a failed lookup must not fail the request.
+    if (error) console.error("[bulkRejectComments]", "denied lookup failed", { code: error.code });
+    await Promise.all(
+      (data ?? []).map(({ id }) =>
+        auditOrLog({
+          action: "permission.denied",
+          actorId,
+          entityType: "comment",
+          entityId: id,
+          after: { permission: "comments.moderate", contentType },
+        })
+      )
+    );
+  };
+  await Promise.all([lookup("article", articleIds), lookup("video", videoIds)]);
 }

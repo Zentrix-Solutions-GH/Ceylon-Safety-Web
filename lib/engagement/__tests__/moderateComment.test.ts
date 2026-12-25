@@ -299,8 +299,8 @@ describe("moderateComment — state, input and limits", () => {
     expect(fake.queries).toEqual([]);
   });
 
-  it.each(["approve", "delete"])("%s uses the destructive rate limit bucket", async (action) => {
-    const fromStatus = action === "delete" ? "approved" : "pending";
+  it.each(["approve", "delete", "restore"])("%s uses the destructive rate limit bucket", async (action) => {
+    const fromStatus = { approve: "pending", delete: "approved", restore: "rejected" }[action];
     const fake = setup({ status: fromStatus });
     vi.mocked(checkAdminDestructiveLimit).mockResolvedValue({ ok: false, reason: "rate_limited" } as never);
     expect(await moderateComment({ ...input, action, fromStatus })).toEqual({ ok: false, code: "rate_limited" });
@@ -309,10 +309,9 @@ describe("moderateComment — state, input and limits", () => {
     expect(fake.queries).toEqual([]);
   });
 
-  it.each(["reject", "restore"])("%s uses the write rate limit bucket", async (action) => {
-    const fromStatus = action === "restore" ? "rejected" : "pending";
-    setup({ status: fromStatus });
-    await moderateComment({ ...input, action, fromStatus });
+  it("reject uses the write rate limit bucket", async () => {
+    setup({ status: "pending" });
+    await moderateComment({ ...input, action: "reject", fromStatus: "pending" });
     expect(checkAdminWriteLimit).toHaveBeenCalledWith(STAFF_USER.id);
     expect(checkAdminDestructiveLimit).not.toHaveBeenCalled();
   });

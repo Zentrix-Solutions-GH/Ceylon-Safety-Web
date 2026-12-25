@@ -48,9 +48,9 @@ export default async function Page({
     if (result.ok) data = result;
     else errorCode = result.code;
   } catch (error) {
-    // Name and message only: the raw object could carry comment text or personal data.
-    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    console.error(`[admin/comments] listCommentsForModeration threw: ${detail}`);
+    // Name only: the message or the raw object could carry comment text or personal data.
+    const name = error instanceof Error ? error.name : typeof error;
+    console.error(`[admin/comments] listCommentsForModeration threw: ${name}`);
   }
 
   if (data === null) {
@@ -94,6 +94,7 @@ export default async function Page({
         key={`${state}|${cursor?.createdAt ?? ""}|${cursor?.id ?? ""}`}
         state={state}
         comments={data.comments}
+        hasOtherPages={Boolean(cursor || next)}
       />
 
       {(cursor || next) && (

@@ -84,6 +84,11 @@ function rowKey(row: ModerationRow): string {
   return `${row.contentType}-${row.id}`;
 }
 
+/** One decision on a row: a comment that somebody decides again is a new version. */
+function rowVersion(row: ModerationRow): string {
+  return `${rowKey(row)}|${row.moderatedAt ?? ""}`;
+}
+
 const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function FailureAlert({ failure }: { failure: Failure }) {
@@ -102,11 +107,13 @@ function FailureAlert({ failure }: { failure: Failure }) {
 interface Props {
   state: ListableCommentState;
   comments: ModerationRow[];
+  /** An empty page then does not mean an empty queue. */
+  hasOtherPages?: boolean;
 }
 
-export function CommentQueueClient({ state, comments }: Props) {
+export function CommentQueueClient({ state, comments, hasOtherPages = false }: Props) {
   const router = useRouter();
-  // Only what was handled is kept locally; a new list from the server replaces it.
+  // The versions handled here, hidden until the server's list no longer has them.
   const [handled, setHandled] = React.useState<ReadonlySet<string>>(new Set());
   const [seenComments, setSeenComments] = React.useState(comments);
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
@@ -134,10 +141,12 @@ export function CommentQueueClient({ state, comments }: Props) {
 
   if (seenComments !== comments) {
     setSeenComments(comments);
-    setHandled(new Set());
+    // This list may have been fetched before the last action, so a handled row that is
+    // still in it stays hidden.
+    setHandled(new Set(comments.map(rowVersion).filter((version) => handled.has(version))));
   }
 
-  const rows = comments.filter((row) => !handled.has(rowKey(row)));
+  const rows = comments.filter((row) => !handled.has(rowVersion(row)));
   const selectedRows = rows.filter((row) => selected.has(rowKey(row)));
   const canSelect = state === "pending";
   const allSelected = rows.length > 0 && selectedRows.length === rows.length;
@@ -151,8 +160,9 @@ export function CommentQueueClient({ state, comments }: Props) {
   }
 
   /** The decision is stored: drop the rows and fetch the new list and sidebar badge. */
-  function finish(keys: string[], message: string) {
-    setHandled((prev) => new Set([...prev, ...keys]));
+  function finish(done: ModerationRow[], message: string) {
+    const keys = done.map(rowKey);
+    setHandled((prev) => new Set([...prev, ...done.map(rowVersion)]));
     setSelected((prev) => new Set([...prev].filter((key) => !keys.includes(key))));
     setNotice(message);
     router.refresh();
@@ -185,15 +195,15 @@ export function CommentQueueClient({ state, comments }: Props) {
     try {
       const result = await moderateCommentAction({ id, contentType, action, fromStatus: row.status });
       if (result.ok) {
-        finish([key], t(`admin.comments.success.${action}`));
+        finish([row], t(`admin.comments.success.${action}`));
       } else if (result.code === "purge_failed") {
-        finish([key], t("errors.purge_failed"));
+        finish([row], t("errors.purge_failed"));
       } else if (
         result.code === "not_found" ||
         (result.code === "validation_failed" &&
           (result.reason === "already_done" || result.reason === "wrong_state"))
       ) {
-        finish([key], t("admin.comments.already_handled"));
+        finish([row], t("admin.comments.already_handled"));
       } else {
         fail(result.code);
       }
@@ -216,14 +226,14 @@ export function CommentQueueClient({ state, comments }: Props) {
       const result = await bulkRejectAction(targets.map(({ id, contentType }) => ({ id, contentType })));
       if (result.ok) {
         finish(
-          keys,
+          targets,
           t("admin.comments.bulk_reject_success", {
             rejected: String(result.rejected.length),
             skipped: String(result.skipped.length),
           }),
         );
       } else if (result.code === "purge_failed") {
-        finish(keys, t("errors.purge_failed"));
+        finish(targets, t("errors.purge_failed"));
       } else {
         setBulkFailure(failureFor(result.code));
         refreshIfUnsure(result.code);
@@ -285,7 +295,9 @@ export function CommentQueueClient({ state, comments }: Props) {
       {bulkFailure && <FailureAlert failure={bulkFailure} />}
 
       {rows.length === 0 ? (
-        <p className="py-8 text-center text-muted-foreground">{t("admin.comments.empty")}</p>
+        <p className="py-8 text-center text-muted-foreground">
+          {t(hasOtherPages ? "admin.comments.empty_page" : "admin.comments.empty")}
+        </p>
       ) : (
         <ul className="space-y-3">
           {rows.map((row) => {

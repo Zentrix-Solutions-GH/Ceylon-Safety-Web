@@ -1,4 +1,6 @@
-// S-051 AC8 / L-010: permission results of the three moderation actions.
+// S-051 AC8 / L-010: how the three moderation actions handle each requireStaff answer.
+// Which role gets which answer is tested with the real gate in
+// app/admin/comments/__tests__/access.test.tsx.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -55,8 +57,8 @@ beforeEach(() => {
 });
 
 describe.each(ACTIONS)("permissions — %s", (_name, run) => {
-  it.each(["super_admin", "admin", "editor"])("%s with comments.moderate passes", async (role) => {
-    vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: COMMENT_ID, claimedRole: role } } as never);
+  it("asks for comments.moderate and runs when it is granted", async () => {
+    vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: COMMENT_ID } } as never);
     expect((await run()).ok).toBe(true);
     expect(requireStaff).toHaveBeenCalledWith("comments.moderate");
   });

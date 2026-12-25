@@ -122,6 +122,8 @@ describe("queries", () => {
         "or",
         `created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${uuid(5)})`,
       ]);
+      // The OR alone cannot bound the index scan.
+      expect(q.calls).toContainEqual(["lte", "created_at", createdAt]);
     }
   });
 

@@ -42,7 +42,7 @@ export function fakeSupabase(respond: (query: Query) => Reply) {
           .then(resolve, reject);
       },
     };
-    for (const method of ["eq", "in", "not", "or", "order", "limit", "single", "maybeSingle"]) {
+    for (const method of ["eq", "in", "lte", "not", "or", "order", "limit", "single", "maybeSingle"]) {
       builder[method] = (...args: unknown[]) => {
         query.calls.push([method, ...args]);
         return builder;

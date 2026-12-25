@@ -1467,6 +1467,7 @@ const en = {
   // --- admin comments moderation (L-010) ---
   "admin.comments.page_title": "Comment Queue",
   "admin.comments.empty": "No comments in this queue.",
+  "admin.comments.empty_page": "No comments left on this page.",
   "admin.comments.filter_label": "Filter by status",
   "admin.comments.filter.pending": "Pending",
   "admin.comments.filter.pending_count": "Pending ({count})",

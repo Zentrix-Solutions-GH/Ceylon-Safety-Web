@@ -6,10 +6,10 @@
 -- user_id or set created_at, moderated_by or moderated_at (migration 20261225000010).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 72
+-- Assertion count: 76
 
 BEGIN;
-SELECT plan(72);
+SELECT plan(76);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -314,6 +314,42 @@ SELECT has_index('public', 'article_comments', 'idx_article_comments_status_date
   'article: index for the Approved and Rejected tabs');
 SELECT has_index('public', 'video_comments', 'idx_video_comments_status_date', ARRAY['status', 'created_at', 'id'],
   'video: index for the Approved and Rejected tabs');
+
+-- ── Date repair of migration 20261225000010 ──────────────────────────────────
+-- Runs the statements that the migration really stored, on forged rows.
+INSERT INTO public.article_comments (id, article_id, user_id, body, status, created_at) VALUES
+  ('10c00000-0000-4000-8000-0000000000c1', '10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000001', 'Forged', 'approved', '-infinity'),
+  ('10c00000-0000-4000-8000-0000000000c2', '10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000001', 'Forged', 'approved', 'infinity'),
+  ('10c00000-0000-4000-8000-0000000000c3', '10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000001', 'Forged', 'approved', now() + interval '1 day'),
+  ('10c00000-0000-4000-8000-0000000000c4', '10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000001', 'Honest', 'approved', '2026-01-02 03:04:05+00');
+INSERT INTO public.video_comments (id, video_id, user_id, body, status, created_at)
+  SELECT id, '10c00000-0000-4000-8000-000000000030', user_id, body, status, created_at
+  FROM public.article_comments WHERE id::text LIKE '10c00000-0000-4000-8000-0000000000c_';
+
+CREATE FUNCTION pg_temp.run_date_repair() RETURNS int AS $$
+DECLARE s text; n int := 0;
+BEGIN
+  FOR s IN
+    SELECT stmt FROM supabase_migrations.schema_migrations, unnest(statements) AS stmt
+    WHERE version = '20261225000010' AND stmt LIKE '%SET created_at = now()%'
+  LOOP
+    EXECUTE s;
+    n := n + 1;
+  END LOOP;
+  RETURN n;
+END;
+$$ LANGUAGE plpgsql;
+SELECT is(pg_temp.run_date_repair(), 2, 'date repair: one statement per comment table');
+
+SELECT is((SELECT count(*)::int FROM public.article_comments WHERE body = 'Forged' AND created_at = now()), 3,
+  'article: forged dates (both infinities and the future) become now');
+SELECT is((SELECT count(*)::int FROM public.video_comments WHERE body = 'Forged' AND created_at = now()), 3,
+  'video: forged dates (both infinities and the future) become now');
+SELECT is((SELECT array_agg(created_at) FROM (
+    SELECT created_at FROM public.article_comments WHERE body = 'Honest'
+    UNION ALL SELECT created_at FROM public.video_comments WHERE body = 'Honest') x),
+  ARRAY['2026-01-02 03:04:05+00', '2026-01-02 03:04:05+00']::timestamptz[],
+  'date repair leaves an honest date alone');
 
 SELECT * FROM finish();
 ROLLBACK;

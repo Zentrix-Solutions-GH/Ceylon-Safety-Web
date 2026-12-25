@@ -109,11 +109,69 @@ describe("bulkRejectComments", () => {
     const fake = setup({ article: { data: [artRow(ART_1)] }, video: { data: [] } });
     const result = await bulkRejectComments([art(ART_1), art(ART_2), vid(VID_1)]);
     expect(result).toEqual({ ok: true, rejected: [ART_1], skipped: [ART_2, VID_1] });
-    expect(fake.queries).toHaveLength(2);
-    for (const q of fake.queries) {
+    const updates = fake.queries.filter((q) => q.op === "update");
+    expect(updates).toHaveLength(2);
+    for (const q of updates) {
       expect(q.op).toBe("update");
       expect(q.calls).toContainEqual(["not", "user_id", "in", `(${sa})`]);
     }
+  });
+
+  describe("a Super Admin's comment in the request", () => {
+    const SA = "c041b707-38ed-4695-bf71-52f9e0efc000";
+    const denied = (entityId: string, contentType: string) => ({
+      action: "permission.denied",
+      actorId: STAFF_USER.id,
+      entityType: "comment",
+      entityId,
+      after: { permission: "comments.moderate", contentType },
+    });
+
+    /** ART_1 is rejected; ART_2 and VID_1 are Super Admin comments. */
+    function setupDenied(lookup: Reply = {}) {
+      vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([SA]);
+      const fake = fakeSupabase((q) => {
+        const isArticle = q.table === "article_comments";
+        if (q.op === "update") return { data: isArticle ? [artRow(ART_1)] : [] };
+        return { data: [{ id: isArticle ? ART_2 : VID_1 }], ...lookup };
+      });
+      vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(fake.client as never);
+      return fake;
+    }
+
+    it("is skipped and audited as denied, one row each", async () => {
+      const fake = setupDenied();
+      const result = await bulkRejectComments([art(ART_1), art(ART_2), vid(VID_1)]);
+      expect(result).toEqual({ ok: true, rejected: [ART_1], skipped: [ART_2, VID_1] });
+      expect(writeAuditRow).toHaveBeenCalledTimes(3);
+      expect(writeAuditRow).toHaveBeenCalledWith(denied(ART_2, "article"));
+      expect(writeAuditRow).toHaveBeenCalledWith(denied(VID_1, "video"));
+      // Only the skipped refs are looked up.
+      expect(fake.queries.filter((q) => q.op === "select").map((q) => [q.table, q.calls])).toEqual([
+        ["article_comments", [["in", "id", [ART_2]], ["in", "user_id", [SA]]]],
+        ["video_comments", [["in", "id", [VID_1]], ["in", "user_id", [SA]]]],
+      ]);
+    });
+
+    it("is audited even when the cache purge fails", async () => {
+      setupDenied();
+      vi.mocked(purgeArticle).mockResolvedValue({ ok: false } as never);
+      expect(await bulkRejectComments([art(ART_1), art(ART_2)])).toEqual({ ok: false, code: "purge_failed" });
+      expect(writeAuditRow).toHaveBeenCalledWith(denied(ART_2, "article"));
+    });
+
+    it("a failed lookup is logged and keeps the saved result", async () => {
+      setupDenied({ data: null, ...dbError });
+      const result = await bulkRejectComments([art(ART_1), art(ART_2)]);
+      expect(result).toEqual({ ok: true, rejected: [ART_1], skipped: [ART_2] });
+      expect(console.error).toHaveBeenCalledWith("[bulkRejectComments]", "denied lookup failed", { code: "XX000" });
+    });
+
+    it("nothing skipped means no extra query", async () => {
+      const fake = setupDenied();
+      await bulkRejectComments([art(ART_1)]);
+      expect(fake.queries.map((q) => q.op)).toEqual(["update"]);
+    });
   });
 
   it("an unreadable Super Admin list is unknown and nothing is written", async () => {

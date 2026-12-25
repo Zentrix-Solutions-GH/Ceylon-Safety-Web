@@ -253,6 +253,24 @@ describe("single actions", () => {
     expect(screen.queryByText("First body")).not.toBeInTheDocument();
   });
 
+  it("a list fetched before the last action does not bring its row back", async () => {
+    const { rerender } = render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await click(button(approveName("Alice")));
+    await click(button(approveName("Bob")));
+    // The refresh of the first action: Alice is gone, Bob was still pending.
+    rerender(<CommentQueueClient state="pending" comments={[{ ...BOB }]} />);
+    expect(screen.queryByText("Second body")).not.toBeInTheDocument();
+  });
+
+  it("a row decided again by someone else is shown", async () => {
+    const approved = makeRow({ status: "approved", moderatedAt: "2026-11-03T04:00:00+00:00" });
+    const { rerender } = render(<CommentQueueClient state="approved" comments={[approved]} />);
+    await click(button(rejectName("Alice")));
+    // Restored before the refresh ran: the same comment with a newer decision.
+    rerender(<CommentQueueClient state="approved" comments={[{ ...approved, moderatedAt: "2026-11-03T05:00:00+00:00" }]} />);
+    expect(screen.getByText("First body")).toBeInTheDocument();
+  });
+
   it("shows the refreshed list when the server props change", async () => {
     const { rerender } = render(<CommentQueueClient state="pending" comments={[ALICE]} />);
     await click(button(approveName("Alice")));
