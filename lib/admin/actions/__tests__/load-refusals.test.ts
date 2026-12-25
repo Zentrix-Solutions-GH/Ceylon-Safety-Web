@@ -7,6 +7,7 @@ const serviceClient = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/config", () => ({ publicConfig: {}, serverConfig: {} }));
+vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({ requireStaff }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServiceRoleClient: serviceClient,
@@ -20,6 +21,9 @@ const LOADERS: [string, () => Promise<unknown>][] = [
   ["getBankTransferQueue", async () => (await import("@/lib/admin/actions/bank-transfers")).getBankTransferQueue()],
   ["getBankTransferDetail", async () => (await import("@/lib/admin/actions/bank-transfers")).getBankTransferDetail(ID)],
   ["getDownloadRequestQueue", async () => (await import("@/lib/admin/actions/download-requests")).getDownloadRequestQueue()],
+  ["listDocuments", async () => (await import("@/lib/admin/actions/documents")).listDocuments()],
+  ["getDocument", async () => (await import("@/lib/admin/actions/documents")).getDocument(ID)],
+  ["listAuthors", async () => (await import("@/lib/authors/actions/listAuthors")).listAuthors({})],
   ["loadSettingsGroups", async () => (await import("@/lib/admin/actions/settings")).loadSettingsGroups()],
 ];
 
@@ -31,6 +35,7 @@ describe.each(LOADERS)("%s", (_name, load) => {
     ["mfa_required", "mfa_required"],
     ["not_allowed", "not_allowed"],
     ["account_suspended", "not_allowed"],
+    ["unknown", "unknown"],
   ])("reports %s as %s and reads nothing", async (refusal, code) => {
     requireStaff.mockResolvedValue({ ok: false, code: refusal });
     expect(await load()).toEqual({ ok: false, code });

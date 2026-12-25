@@ -2,6 +2,7 @@ import "server-only";
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { writeAuditRow } from "@/lib/audit/index";
 import { unstable_noStore as noStore } from "next/cache";
 import type { ListAuthorsInput, ListAuthorsResult } from "@/types/author";
@@ -22,7 +23,7 @@ export async function listAuthors(input: ListAuthorsInput): Promise<ListAuthorsR
         after: { permission: "authors.*" },
       });
     } catch {}
-    return { ok: false, code: "not_allowed" };
+    return { ok: false, code: staffRefusal(auth.code) };
   }
 
   const supabase = createSupabaseServiceRoleClient();

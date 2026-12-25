@@ -3,7 +3,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signInSchema } from "@/lib/validation/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
-import { clearSavedPage, getSavedPage, setPendingSignup } from "@/lib/auth/cookies";
+import { clearNextCookie, getSavedPage, setPendingSignup } from "@/lib/auth/cookies";
 
 import { safeNext } from "@/lib/auth/redirect";
 import { headers } from "next/headers";
@@ -100,6 +100,6 @@ export async function signIn(input: SignInInput): Promise<SignInResult> {
     return { ok: false, code: "invalid_credentials" };
   }
 
-  await clearSavedPage();
+  await clearNextCookie();
   return { ok: true, redirectTo: safeNext(next) };
 }
