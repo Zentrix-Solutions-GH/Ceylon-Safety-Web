@@ -7,6 +7,16 @@ interface Props {
   isSuperAdmin: boolean;
 }
 
+// Rounding here is deliberate, not incidental (round-2 review P2).
+//
+// Math.ceil means a 61-second wait is reported as "2 minutes" — an overstatement
+// of up to 59 seconds. That is the safe direction for a rate limit: rounding down
+// would invite the user to retry before the window clears and collect a second
+// 429, which is a worse experience than waiting slightly longer than necessary.
+//
+// The mins > 1 guard, rather than a seconds < 60 one, is also deliberate: at
+// exactly 60 seconds ceil gives 1, and "1 minutes" is ungrammatical, so the
+// seconds wording carries that case. Both boundaries are pinned by tests.
 function formatRetryAfter(retryAfterHeader: string | null): string {
   const seconds = retryAfterHeader ? parseInt(retryAfterHeader, 10) : 60;
   if (isNaN(seconds)) return retryAfterHeader ?? t("admin.reports.retry_after_seconds", { n: "60" });

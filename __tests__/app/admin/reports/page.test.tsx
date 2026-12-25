@@ -413,6 +413,51 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
     vi.unstubAllGlobals();
   });
 
+  // The two EC1 tests above prove formatRetryAfter computed the right value and
+  // passed it to t(). They cannot prove the message template interpolates it,
+  // because t() is mocked file-wide. These two use the REAL t() and the real
+  // en.ts strings, so removing {time} from error_rate_limited — which would ship
+  // "Try again after ." to the user — fails here. (round-2 review P2)
+  it("EC1c: the real en.ts templates interpolate the Retry-After value", async () => {
+    const { t: realT } =
+      await vi.importActual<typeof import("@/messages/en")>("@/messages/en");
+
+    const seconds = realT("admin.reports.retry_after_seconds", { n: "45" });
+    expect(seconds).toBe("45 seconds");
+    expect(realT("admin.reports.retry_after_minutes", { n: "3" })).toBe("3 minutes");
+    expect(realT("admin.reports.error_rate_limited", { time: seconds })).toBe(
+      "Export limit reached. Try again after 45 seconds."
+    );
+  });
+
+  // formatRetryAfter rounds UP on purpose, and uses the seconds wording at
+  // exactly 60 to avoid "1 minutes". Both are decisions, so both are pinned
+  // rather than left to be re-derived by the next reader. (round-2 review P2)
+  it.each([
+    ["59", "admin.reports.retry_after_seconds n=59"],
+    ["60", "admin.reports.retry_after_seconds n=60"],
+    ["61", "admin.reports.retry_after_minutes n=2"],
+  ])("EC1d: Retry-After %s is reported as %s", async (header, expected) => {
+    const user = userEvent.setup();
+    const headers = new Headers({ "Retry-After": header });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "rate_limited" }), { status: 429, headers })
+    ));
+
+    const Form = await getForm();
+    const { from, to } = fillValidDates();
+    render(<Form isSuperAdmin={false} />);
+    await user.type(screen.getByLabelText("admin.reports.label_from"), from);
+    await user.type(screen.getByLabelText("admin.reports.label_to"), to);
+    await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(`admin.reports.error_rate_limited time=${expected}`)
+      ).toBeInTheDocument();
+    });
+  });
+
   it("EC4b: shows error_validation_failed message on server 400", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
