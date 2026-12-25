@@ -306,6 +306,27 @@ describe("L-003: visual separator between queue cards and summary cards", () => 
   });
 });
 
+describe("L-003: visual separator absent when only one side is present", () => {
+  it("does NOT render separator when only queue lines are present (no summary lines)", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      comments: { count: 1, oldestAt: hoursAgoIso(1) },
+    });
+    await renderPage();
+    expect(screen.queryByTestId("today-summary-separator")).not.toBeInTheDocument();
+  });
+
+  it("does NOT render separator when only summary lines are present (no queue lines)", async () => {
+    mockGetAdminToday.mockResolvedValue({
+      ok: true,
+      todayOrders: { count: 7, grossCents: 2450000 },
+      failedPaymentsToday: { count: 2, grossCents: 780000 },
+    });
+    await renderPage();
+    expect(screen.queryByTestId("today-summary-separator")).not.toBeInTheDocument();
+  });
+});
+
 describe("L-003: empty state is unaffected by todayOrders/failedPaymentsToday presence", () => {
   it("still shows the empty state when no queue line is present, even with summaries", async () => {
     mockGetAdminToday.mockResolvedValue({
