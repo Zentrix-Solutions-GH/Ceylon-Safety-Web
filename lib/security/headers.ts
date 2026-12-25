@@ -45,15 +45,24 @@ const PRIVATE_PREFIXES = [
   "/api",
 ];
 
-// Admin pages upload straight to R2. Optional, so a build without R2 vars works.
+// Admin pages upload straight to R2. next.config headers are fixed at build time,
+// so in enforce mode a missing value would block every upload with no error: fail
+// the build instead. Report-only blocks nothing, so the values are optional there.
 // The strict pattern stops a bad value adding sources or directives to the CSP.
 function r2UploadHosts(): string {
   const label = /^[a-z0-9][a-z0-9-]*$/i;
-  const account = process.env["R2_ACCOUNT_ID"]?.trim();
-  if (!account || !label.test(account)) return "";
-  return [process.env["R2_BUCKET_PUBLIC"], process.env["R2_BUCKET_PRIVATE"]]
-    .map((b) => b?.trim())
-    .filter((b): b is string => !!b && label.test(b))
+  const required = process.env["CSP_MODE"]?.trim() === "enforce";
+  const read = (name: string): string | null => {
+    const value = required ? requireEnv(name) : process.env[name]?.trim();
+    if (value && label.test(value)) return value;
+    if (required) throw new Error(`[headers] Malformed env var: ${name}`);
+    return null;
+  };
+  const account = read("R2_ACCOUNT_ID");
+  const buckets = [read("R2_BUCKET_PUBLIC"), read("R2_BUCKET_PRIVATE")];
+  if (!account) return "";
+  return buckets
+    .filter((b): b is string => !!b)
     .map((b) => ` https://${b}.${account}.r2.cloudflarestorage.com`)
     .join("");
 }

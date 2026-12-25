@@ -100,8 +100,11 @@ export default function VideoForm({
     };
   }, [preview]);
 
+  // While a new file is resized, the hook status still belongs to the previous one.
   const uploadFailed =
-    !discarded && (resizeFailed || uploadStatus === "error" || uploadStatus === "upload_failed");
+    !discarded &&
+    !resizing &&
+    (resizeFailed || uploadStatus === "error" || uploadStatus === "upload_failed");
   const uploading =
     !discarded && (resizing || uploadStatus === "uploading" || uploadStatus === "pending");
 
@@ -137,18 +140,20 @@ export default function VideoForm({
     setResizeFailed(false);
     setResizing(true);
     setPreview(URL.createObjectURL(file));
+    let variants: Awaited<ReturnType<typeof resizeImage>>;
     try {
-      const variants = await resizeImage(file);
-      if (pick !== pickRef.current) return;
-      setResizing(false);
-      uploadPickRef.current = pick;
-      await upload(variants);
+      variants = await resizeImage(file);
     } catch {
       if (pick !== pickRef.current) return;
       setResizing(false);
       setResizeFailed(true);
       setPreview(null);
+      return;
     }
+    if (pick !== pickRef.current) return;
+    setResizing(false);
+    uploadPickRef.current = pick;
+    await upload(variants); // reports its own failures through the hook status
   }
 
   function discardThumbnail() {
@@ -368,8 +373,12 @@ export default function VideoForm({
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={handleFile}
+            aria-describedby="video-thumbnail-help"
             className="block text-sm"
           />
+          <p id="video-thumbnail-help" className="mt-1 text-xs text-muted-foreground">
+            {t("admin.videos.thumbnail_help")}
+          </p>
           {uploading && (
             <p role="status" className="mt-1 text-xs text-muted-foreground">
               {t("admin.videos.thumbnail_uploading")}
@@ -377,7 +386,7 @@ export default function VideoForm({
           )}
           {uploadFailed && (
             <p role="alert" className="mt-1 text-xs text-destructive">
-              {t("admin.videos.thumbnail_upload_failed")}
+              {t(resizeFailed ? "admin.videos.thumbnail_refused" : "admin.videos.thumbnail_upload_failed")}
             </p>
           )}
           {uploadFailed && (

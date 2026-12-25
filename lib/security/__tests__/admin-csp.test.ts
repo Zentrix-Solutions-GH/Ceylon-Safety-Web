@@ -13,8 +13,8 @@ const PRIVATE_HOST = "https://priv-bucket.acct123.r2.cloudflarestorage.com";
 
 const connectSrc = (csp: string) => (csp.match(/connect-src([^;]*)/)?.[1] ?? "").trim().split(/\s+/);
 
-function stubBase(r2: Record<string, string>) {
-  vi.stubEnv("CSP_MODE", "enforce");
+function stubBase(r2: Record<string, string>, mode = "enforce") {
+  vi.stubEnv("CSP_MODE", mode);
   for (const name of Object.keys(R2_ENV)) vi.stubEnv(name, "");
   for (const [name, value] of Object.entries(r2)) vi.stubEnv(name, value);
 }
@@ -41,8 +41,8 @@ describe("admin CSP — L-011 B10d", () => {
     expect(buildPublicCsp()).not.toContain("r2.cloudflarestorage.com");
   });
 
-  it("builds without the R2 variables and adds no broken host", async () => {
-    stubBase({});
+  it("report-only builds without the R2 variables and adds no broken host", async () => {
+    stubBase({}, "report-only");
     const { buildPrivateCsp } = await import("../headers");
     expect(buildPrivateCsp("/admin")).not.toContain("r2.cloudflarestorage.com");
   });
@@ -50,7 +50,7 @@ describe("admin CSP — L-011 B10d", () => {
 
 describe("admin CSP — L-011 B10d: malformed values", () => {
   it.each(["x; script-src *", "x https://evil.test", "x/evil"])("drops %j", async (bad) => {
-    stubBase({ ...R2_ENV, R2_BUCKET_PUBLIC: bad });
+    stubBase({ ...R2_ENV, R2_BUCKET_PUBLIC: bad }, "report-only");
     const { buildPrivateCsp } = await import("../headers");
     const csp = buildPrivateCsp("/admin");
     expect(csp).not.toContain("evil");
@@ -59,9 +59,48 @@ describe("admin CSP — L-011 B10d: malformed values", () => {
   });
 
   it("adds no host when the account id is malformed", async () => {
-    stubBase({ ...R2_ENV, R2_ACCOUNT_ID: "a; default-src *" });
+    stubBase({ ...R2_ENV, R2_ACCOUNT_ID: "a; default-src *" }, "report-only");
     const { buildPrivateCsp } = await import("../headers");
     expect(buildPrivateCsp("/admin")).not.toContain("r2.cloudflarestorage.com");
+  });
+});
+
+describe("admin CSP — L-011: R2 variables are required in enforce mode", () => {
+  const names = Object.keys(R2_ENV);
+
+  it.each(names)("throws and names %s when it is missing", async (name) => {
+    stubBase({ ...R2_ENV, [name]: "" });
+    const { buildPrivateCsp } = await import("../headers");
+    expect(() => buildPrivateCsp("/admin")).toThrow(`[headers] Missing required env var: ${name}`);
+  });
+
+  it.each(names)("throws for a malformed %s without showing the value", async (name) => {
+    stubBase({ ...R2_ENV, [name]: "secretvalue; script-src *" });
+    const { buildPrivateCsp } = await import("../headers");
+    let message = "";
+    try {
+      buildPrivateCsp("/admin");
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(name);
+    expect(message).not.toContain("secretvalue");
+  });
+
+  it.each(["/profile", "/checkout", "/sign-in", "/api", "/administrator"])(
+    "%s does not need the R2 variables",
+    async (path) => {
+      stubBase({});
+      const { buildPrivateCsp, buildPublicCsp } = await import("../headers");
+      expect(() => buildPrivateCsp(path)).not.toThrow();
+      expect(() => buildPublicCsp()).not.toThrow();
+    }
+  );
+
+  it("report-only next.config still builds without them", async () => {
+    stubBase({}, "report-only");
+    const { default: config } = await import("../../../next.config");
+    await expect(config.headers!()).resolves.toBeDefined();
   });
 });
 

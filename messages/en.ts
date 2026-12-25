@@ -1497,6 +1497,8 @@ const en = {
   "admin.videos.categories_empty": "No video categories could be loaded. Reload the page or add a category first.",
   "admin.videos.thumbnail_label": "Custom thumbnail",
   "admin.videos.thumbnail_preview_alt": "Thumbnail preview",
+  "admin.videos.thumbnail_help": "JPEG, PNG or WebP, up to 5 MB and 6000 px on a side.",
+  "admin.videos.thumbnail_refused": "This image could not be used. Choose a JPEG, PNG or WebP of up to 5 MB and 6000 px on a side.",
   "admin.videos.thumbnail_uploading": "Uploading thumbnail…",
   "admin.videos.thumbnail_upload_failed": "The thumbnail upload failed. Choose the file again.",
   "admin.videos.thumbnail_discard": "Continue without this thumbnail",

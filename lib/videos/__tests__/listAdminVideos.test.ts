@@ -1,6 +1,6 @@
 // S-053: AC11 — listAdminVideos
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/config", () => ({
@@ -207,5 +207,29 @@ describe("listAdminVideos — L-011 B3", () => {
     );
     const result = await listAdminVideos({});
     expect(result.ok && result.videos[0].categoryName).toBeNull();
+  });
+});
+
+describe("listAdminVideos — L-011: status filters", () => {
+  const NOW = "2026-12-26T10:00:00.000Z";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["draft", "hidden"] as const)("%s filters on status only", async (status) => {
+    await listAdminVideos({ status });
+    expect(callsOf("eq")).toEqual([["status", status]]);
+    expect(callsOf("gt")).toEqual([]);
+    expect(callsOf("lte")).toEqual([]);
+  });
+
+  it("scheduled means published with a publish time after now", async () => {
+    await listAdminVideos({ status: "scheduled" });
+    expect(callsOf("eq")).toEqual([["status", "published"]]);
+    expect(callsOf("gt")).toEqual([["published_at", NOW]]);
+    expect(callsOf("lte")).toEqual([]);
   });
 });

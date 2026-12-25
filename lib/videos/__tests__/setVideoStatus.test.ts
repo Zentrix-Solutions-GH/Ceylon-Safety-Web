@@ -235,3 +235,15 @@ describe("setVideoStatus — L-011: audit write failure", () => {
     log.mockRestore();
   });
 });
+
+describe("setVideoStatus — L-011: written values", () => {
+  it.each([
+    ["delete", "published", { deleted_at: expect.any(String) }],
+    ["hide", "published", { status: "hidden", published_at: null }],
+    ["unhide", "hidden", { status: "published", published_at: expect.any(String) }],
+  ] as [Action, string, Record<string, unknown>][])("%s writes exactly its fields", async (action, status, values) => {
+    const table = setup(status);
+    expect((await run(action)).ok).toBe(true);
+    expect(table.updates).toEqual([values]);
+  });
+});

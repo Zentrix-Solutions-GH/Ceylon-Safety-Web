@@ -65,10 +65,12 @@ beforeEach(() => {
 });
 
 describe("updateVideo — AC6: custom thumbnail replaces copy", () => {
-  it("sets thumbnail_source = custom when custom thumbnail provided", async () => {
+  it("writes the asset key and thumbnail_source = custom", async () => {
+    const table = fakeVideoTable({ ...SAVED_ROW, updated_at: UPDATED_AT, deleted_at: null });
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
     const result = await updateVideo({ id: VIDEO_ID, customThumbnailMediaId: MEDIA_ID, updatedAt: UPDATED_AT });
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.video.thumbnailSource).toBe("custom");
+    expect(table.updates).toEqual([{ thumbnail_key: "media/custom.jpg", thumbnail_source: "custom" }]);
   });
 
   it("validates media asset is confirmed and ready", async () => {
@@ -99,30 +101,23 @@ describe("updateVideo — EC8: pending or non-existent media id", () => {
 });
 
 describe("updateVideo — version guard", () => {
-  it("returns not_found or version_conflict when DB returns PGRST116", async () => {
-    // Simulate: update returns no rows (PGRST116), existence check returns null (not_found)
-    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-    const eqExist = vi.fn().mockReturnValue({ maybeSingle });
-    const selectExist = vi.fn().mockReturnValue({ eqExist, eq: eqExist });
+  const STALE = "2025-01-01T00:00:00Z";
 
-    const singleUpdate = vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST116" } });
-    const selectUpdate = vi.fn().mockReturnValue({ single: singleUpdate });
-    const eqUpdate: ReturnType<typeof vi.fn> = vi.fn();
-    const isUpdate = vi.fn().mockReturnValue({ select: selectUpdate });
-    eqUpdate.mockReturnValue({ select: selectUpdate, single: singleUpdate, eq: eqUpdate, is: isUpdate });
-    const update = vi.fn().mockReturnValue({ eq: eqUpdate });
+  async function update(row: Record<string, unknown> | null) {
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(fakeVideoTable(row).client);
+    return updateVideo({ id: VIDEO_ID, title: "T", updatedAt: STALE });
+  }
 
-    let callCount = 0;
-    const from = vi.fn().mockImplementation(() => {
-      callCount++;
-      if (callCount === 1) return { update };
-      return { select: selectExist };
-    });
+  it("returns version_conflict for a stale version of an existing video", async () => {
+    expect(await update({ ...SAVED_ROW, deleted_at: null })).toEqual({ ok: false, code: "version_conflict" });
+  });
 
-    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from } as never);
-    const result = await updateVideo({ id: VIDEO_ID, title: "T", updatedAt: UPDATED_AT });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(["not_found", "version_conflict"]).toContain(result.code);
+  it("returns not_found for a missing video", async () => {
+    expect(await update(null)).toEqual({ ok: false, code: "not_found" });
+  });
+
+  it("returns not_found for a deleted video", async () => {
+    expect(await update({ ...SAVED_ROW, deleted_at: STALE })).toEqual({ ok: false, code: "not_found" });
   });
 });
 

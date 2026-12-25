@@ -46,31 +46,48 @@ const ref = (articleId: string, over: Partial<Ref> = {}): Ref => ({
   ...over,
 });
 
-// Answers either way of counting: rows from article_refs, or a count on articles.
+// The count query is answered from `refs`, applying only the filters it was given,
+// so a missing filter changes the count.
 function setup(row: typeof ROW | null, refs: Ref[] = [], refsError: unknown = null) {
   const videos = fakeVideoTable(row);
-  const live = () => refs.filter((r) => r.refType === "video" && r.refId === VIDEO_ID && !r.articleDeleted);
+  const columns: Record<string, (r: Ref) => unknown> = {
+    "article_refs.ref_type": (r) => r.refType,
+    "article_refs.ref_id": (r) => r.refId,
+    deleted_at: (r) => (r.articleDeleted ? DB_TIMESTAMP : null),
+  };
+  const selects: unknown[][] = [];
 
-  function refsQuery(table: string) {
-    const builder: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "is"]) builder[m] = () => builder;
-    builder.then = (resolve: (v: unknown) => unknown) => {
-      if (refsError) return resolve({ data: null, count: null, error: refsError });
-      const distinct = new Set(live().map((r) => r.articleId)).size;
-      return resolve(
-        table === "articles"
-          ? { data: null, count: distinct, error: null }
-          : { data: live().map((r) => ({ article_id: r.articleId })), count: live().length, error: null }
-      );
+  function articlesQuery() {
+    const filters: ((r: Ref) => boolean)[] = [];
+    const filter = (column: string, value: unknown) => {
+      const read = columns[column];
+      if (!read) throw new Error(`unexpected filter: ${column}`);
+      filters.push((r) => read(r) === value);
+      return builder;
+    };
+    const builder = {
+      select: (...args: unknown[]) => {
+        selects.push(args);
+        return builder;
+      },
+      eq: filter,
+      is: filter,
+      then: (resolve: (v: unknown) => unknown) => {
+        if (refsError) return resolve({ data: null, count: null, error: refsError });
+        const matched = refs.filter((r) => filters.every((f) => f(r)));
+        return resolve({ data: null, count: new Set(matched.map((r) => r.articleId)).size, error: null });
+      },
     };
     return builder;
   }
 
-  const from = vi.fn((table: string) =>
-    table === "videos" ? (videos.client.from as (t: string) => unknown)(table) : refsQuery(table)
-  );
+  const from = vi.fn((table: string) => {
+    if (table === "videos") return (videos.client.from as (t: string) => unknown)(table);
+    if (table === "articles") return articlesQuery();
+    throw new Error(`unexpected table: ${table}`);
+  });
   vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from } as never);
-  return { from };
+  return { from, selects };
 }
 
 beforeEach(() => {
@@ -118,10 +135,19 @@ describe("getVideoForEdit — L-011 B4", () => {
     expect((await getVideoForEdit(id)).ok).toBe(true);
   });
 
-  it("counts each live article once", async () => {
-    setup(ROW, [ref("a1"), ref("a1"), ref("a2"), ref("a3", { articleDeleted: true })]);
+  it("counts each live article using this video once", async () => {
+    const { selects } = setup(ROW, [
+      ref("a1"),
+      ref("a1"),
+      ref("a2"),
+      ref("deleted-article", { articleDeleted: true }),
+      ref("other-video", { refId: "00000000-0000-4000-8000-000000000099" }),
+      ref("document-with-same-id", { refType: "document" }),
+    ]);
     const result = await getVideoForEdit(VIDEO_ID);
     expect(result.ok && result.articleCount).toBe(2);
+    // !inner makes the ref filters restrict the counted articles
+    expect(selects).toEqual([["id, article_refs!inner(ref_id)", { count: "exact", head: true }]]);
   });
 
   it("returns articleCount null when the count fails", async () => {

@@ -6,21 +6,13 @@ import { writeAuditRow } from "@/lib/audit/index";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { getObjectBytes, deleteObject, headObject } from "@/lib/r2/storage";
 import { variantKey } from "@/lib/media/variantKey";
+import { maxBytesForWidth } from "@/lib/media/variantCaps";
 import { checkRealType } from "@/lib/media/checkRealType";
 import { checkGps } from "@/lib/media/checkGps";
 import { readDimensions } from "@/lib/media/readDimensions";
 import { r2Config } from "@/lib/config";
 import type { ConfirmImageUploadResult, AllowedImageMime } from "@/types/media";
 
-// Design constants from content design section 14.1
-// 480 px copy → 120 KB max; 1200 px copy → 400 KB max; other widths use the nearest bucket
-const VARIANT_CAPS: Record<number, number> = {
-  480: 120 * 1024,
-  1200: 400 * 1024,
-};
-function capForWidth(width: number): number {
-  return width <= 480 ? VARIANT_CAPS[480]! : VARIANT_CAPS[1200]!;
-}
 // Tolerance for pixel-width comparison (±2 px, AC5)
 const WIDTH_TOLERANCE = 2;
 // How many bytes to read for type/GPS/dimension checks
@@ -119,7 +111,7 @@ export async function confirmImageUpload(
     }
 
     // AC5: size cap
-    const cap = capForWidth(width);
+    const cap = maxBytesForWidth(width);
     if (head.contentLength > cap) {
       keysToDelete.push(vKey);
       await _deleteAll(cfg.bucketPublic, keysToDelete);

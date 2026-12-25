@@ -309,6 +309,8 @@ describe("thumbnail picking", () => {
   const picture = (name: string) => new File([name], `${name}.jpg`, { type: "image/jpeg" });
   const fileInput = () => screen.getByLabelText(/custom thumbnail/i);
   const FAILED = "The thumbnail upload failed. Choose the file again.";
+  const REFUSED =
+    "This image could not be used. Choose a JPEG, PNG or WebP of up to 5 MB and 6000 px on a side.";
   const DISCARD = "Continue without this thumbnail";
 
   /** resizeImage stays pending until the test settles it, per file. */
@@ -350,21 +352,47 @@ describe("thumbnail picking", () => {
     await user.upload(fileInput(), picture("two"));
     await act(async () => pending["two.jpg"].resolve(variantsFor("two")));
     await act(async () => pending["one.jpg"].reject(new Error("bad")));
-    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
     expect(screen.getByAltText("Thumbnail preview")).toHaveAttribute("src", "blob:two.jpg");
   });
 
-  it("discard stops a file that is still resizing", async () => {
+  it.each(["error", "upload_failed"])(
+    "a new pick clears the old %s message while save stays blocked",
+    async (status) => {
+      const user = userEvent.setup();
+      const pending = deferredResize();
+      await renderNew();
+      act(() => m.media.setStatus!(status));
+      expect(screen.getByText(FAILED)).toBeInTheDocument();
+      await user.upload(fileInput(), picture("one"));
+      expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: DISCARD })).not.toBeInTheDocument();
+      expect(addButton()).toBeDisabled();
+      await act(async () => pending["one.jpg"].resolve(variantsFor("one")));
+    }
+  );
+
+  it("states the limits next to the file input", async () => {
+    await renderNew();
+    expect(screen.getByText("JPEG, PNG or WebP, up to 5 MB and 6000 px on a side.")).toBeInTheDocument();
+    expect(fileInput()).toHaveAccessibleDescription("JPEG, PNG or WebP, up to 5 MB and 6000 px on a side.");
+  });
+
+  it("a failed upload keeps the upload message", async () => {
+    await renderNew();
+    act(() => m.media.setStatus!("error"));
+    expect(screen.getByText(FAILED)).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+  });
+
+  it("a refused file after a failed upload shows only the refusal", async () => {
     const user = userEvent.setup();
-    const pending = deferredResize();
+    m.resizeImage.mockRejectedValue(new Error("bad"));
     await renderNew();
     act(() => m.media.setStatus!("error"));
     await user.upload(fileInput(), picture("one"));
-    await user.click(screen.getByRole("button", { name: DISCARD }));
-    await act(async () => pending["one.jpg"].resolve(variantsFor("one")));
-    expect(m.upload).not.toHaveBeenCalled();
-    expect(screen.queryByAltText("Thumbnail preview")).not.toBeInTheDocument();
-    expect(addButton()).toBeEnabled();
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
   });
 
   it("an earlier upload finishing after a discard is not saved", async () => {
@@ -386,10 +414,11 @@ describe("thumbnail picking", () => {
     await renderNew();
     await fillValid(user);
     await user.upload(fileInput(), picture("one"));
-    expect(screen.getByText(FAILED)).toBeInTheDocument();
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
     expect(addButton()).toBeDisabled();
     await user.click(screen.getByRole("button", { name: DISCARD }));
-    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
     await user.click(addButton());
     expect(m.addVideoAction).toHaveBeenCalledTimes(1);
   });
@@ -401,7 +430,7 @@ describe("thumbnail picking", () => {
     await user.upload(fileInput(), picture("one"));
     expect(addButton()).toBeDisabled();
     await user.upload(fileInput(), picture("two"));
-    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
     expect(addButton()).toBeEnabled();
   });
 });
@@ -469,6 +498,14 @@ describe("edit form", () => {
     await renderEdit();
     await user.click(saveButton());
     expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it("version_conflict: refreshes the page data, so the next save can succeed", async () => {
+    const user = userEvent.setup();
+    m.updateVideoAction.mockResolvedValue({ ok: false, code: "version_conflict" });
+    await renderEdit();
+    await user.click(saveButton());
+    await waitFor(() => expect(m.refresh).toHaveBeenCalledTimes(1));
   });
 
   it("not_allowed: leaves for /admin", async () => {
