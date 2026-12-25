@@ -291,6 +291,12 @@ isOneToOne: false
       foreignKeyName: "cart_items_document_id_fkey"
       columns: ["document_id"]
 isOneToOne: false
+      referencedRelation: "admin_dashboard_downloads_month_top"
+      referencedColumns: ["document_id"]
+    },{
+      foreignKeyName: "cart_items_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
       referencedRelation: "documents"
       referencedColumns: ["id"]
     },{
@@ -453,6 +459,12 @@ isOneToOne: false
       foreignKeyName: "document_files_document_id_fkey"
       columns: ["document_id"]
 isOneToOne: false
+      referencedRelation: "admin_dashboard_downloads_month_top"
+      referencedColumns: ["document_id"]
+    },{
+      foreignKeyName: "document_files_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
       referencedRelation: "documents"
       referencedColumns: ["id"]
     },{
@@ -513,6 +525,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "document_files"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "download_logs_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "admin_dashboard_downloads_month_top"
+      referencedColumns: ["document_id"]
     },{
       foreignKeyName: "download_logs_document_id_fkey"
       columns: ["document_id"]
@@ -621,6 +639,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "courses"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "entitlements_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "admin_dashboard_downloads_month_top"
+      referencedColumns: ["document_id"]
     },{
       foreignKeyName: "entitlements_document_id_fkey"
       columns: ["document_id"]
@@ -735,6 +759,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "courses"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "order_items_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "admin_dashboard_downloads_month_top"
+      referencedColumns: ["document_id"]
     },{
       foreignKeyName: "order_items_document_id_fkey"
       columns: ["document_id"]
@@ -1128,7 +1158,31 @@ isOneToOne: false
                 }
           }
           Views: {
-            "bank_transfer_queue": {
+            "admin_dashboard_counters": {
+                  Row: {
+                    "downloads_this_month": number | null,"published_articles": number | null,"published_documents": number | null,"published_videos": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"admin_dashboard_downloads_month_top": {
+                  Row: {
+                    "document_id": string,"downloads": number | null,"title": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"admin_dashboard_monthly": {
+                  Row: {
+                    "gross_cents": number | null,"month_start": string | null,"paid_orders": number | null,"users_total": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"bank_transfer_queue": {
                   Row: {
                     "awaiting_second_approval": boolean | null,"buyer_name": string | null,"created_at": string,"latest_slip_id": string,"latest_slip_uploaded_at": string,"order_id": string,"order_number": string,"total_cents": number
                   }

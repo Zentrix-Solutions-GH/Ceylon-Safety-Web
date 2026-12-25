@@ -18,10 +18,13 @@ Three existing SQL objects overlap this work and the builder must read them befo
 query — all in `supabase/migrations/20261029000001_schema_audit_views_anonymise.sql`:
 
 - `report_daily_sales` (:390-409) — per-Colombo-day `paid_orders` and gross cents, split by
-  provider. Closest existing thing to card 1. **It cannot be reused**: its `paid_orders` is
-  `COUNT(*)` over `WHERE status IN ('paid','chargeback')`, so it counts chargebacks as paid
-  orders, which contradicts the money rule in 5.1. It is service-role only and is not surfaced on
-  any page today. Correcting it is a separate story (section 13).
+  provider. Closest existing thing to card 1. At the time of writing it could not be reused: its
+  `paid_orders` was `COUNT(*)` over `WHERE status IN ('paid','chargeback')`, so it counted
+  chargebacks as paid orders, contradicting the money rule in 5.1. **Story L-002 fixed that** —
+  every paid aggregate now filters `status = 'paid'` and the `chargebacks` column reports them
+  separately. The dashboard still builds its own views rather than reusing it, because it needs
+  per-month rather than per-day buckets. It is service-role only and is not surfaced on any page
+  today.
 - `home_counters` (:359-380) — the public definitions of published articles, published documents,
   registered users and total downloads. Cards 3, 5 and 7 follow these definitions, with the one
   deliberate difference recorded in 8.1.1.
@@ -320,10 +323,9 @@ Non-admin stubs also found: `app/(auth)/suspended`, `app/(public)/documents/[slu
 
 ## 10. Known follow-ups (not this work)
 
-- **`report_daily_sales` counts chargebacks as paid orders.** Its `paid_orders` is `COUNT(*)` over
-  `WHERE status IN ('paid','chargeback')`. Nothing surfaces this view today, so nothing is wrong
-  on screen, but the moment `/admin/reports` uses it, it will disagree with the dashboard's money
-  rule (5.1). Found during the builder check on 2026-12-23. Needs its own story.
+- ~~**`report_daily_sales` counts chargebacks as paid orders.**~~ Found during the builder check
+  on 2026-12-23 and **fixed in story L-002**, together with the identical defect in
+  `report_top_documents`. Both now count only `status = 'paid'`.
 - The 24 empty admin pages in section 9.
 - The Expenses page (costs, VAT, PayHere fees, profit per order).
 

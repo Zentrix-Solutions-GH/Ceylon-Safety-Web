@@ -5,7 +5,7 @@ import { unstable_noStore } from "next/cache";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
-import { getSuperAdminIds } from "@/lib/admin/super-admin";
+import { getSuperAdminIds } from "@/lib/admin/today";
 import type { ListableCommentState, ModerationRow, ModerationListResult } from "@/types/comment";
 
 import { ANON_ACTOR } from "@/lib/engagement/actions/constants";

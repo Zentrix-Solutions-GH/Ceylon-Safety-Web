@@ -50,7 +50,12 @@ function buildGroups(): NavGroup[] {
   return [
     {
       label: t("admin.nav.today"),
-      items: [{ label: t("admin.nav.today"), href: "/admin" }],
+      items: [
+        { label: t("admin.nav.today"), href: "/admin" },
+        // L-001: Super Admin and Admin only. The hidden link is not the access
+        // control — the page and the data layer each check independently (§8.5).
+        { label: t("admin.nav.dashboard"), href: "/admin/dashboard", permission: "dashboard.view" },
+      ],
     },
     {
       label: t("admin.nav.work_queues"),
@@ -161,7 +166,7 @@ export default function AdminSidebar({ role, badgeCounts, ordersNeedingReview = 
 
       <nav
         id="admin-sidebar"
-        aria-label="Admin navigation"
+        aria-label={t("admin.nav_label")}
         className={[
           "fixed inset-y-0 left-0 z-30 w-56 flex-col border-r bg-background overflow-y-auto",
           "flex md:static md:flex",

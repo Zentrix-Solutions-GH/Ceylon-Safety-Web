@@ -4,3 +4,7 @@ export function formatPrice(cents: number): string {
     maximumFractionDigits: 2,
   });
 }
+
+export function formatCount(n: number): string {
+  return n.toLocaleString("en-LK");
+}

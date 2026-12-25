@@ -14,7 +14,7 @@ A repeatable, optimised workflow for taking a story from `ready` to merged PR.
 
 ## 1. Branch and worktree setup
 
-Use the helper script — it validates the story ID, checks `dev` is current, and
+Use the helper script — it validates the story ID, fetches the latest `origin/dev`, and
 creates the branch + worktree in one step:
 
 ```bash
@@ -24,9 +24,10 @@ bash scripts/new-story-branch.sh S-NNN "short-title"
 The script will print the branch name, worktree path, and next-step commands.
 
 **What the script does:**
-1. Validates the story ID format (`S-[0-9]+`).
-2. Fetches `origin/dev` and warns if local `dev` is behind.
-3. Creates branch `feature/S-NNN-short-title` from `dev`.
+1. Validates the story ID format (`[SLV]-[0-9]+`) — `S-` for the committed stories in
+   `docs/stories/`, `L-` and `V-` for new stories in `STORIES.local.md`.
+2. Fetches `origin/dev`. If origin cannot be reached, it warns and uses local `dev`, which may be stale.
+3. Creates branch `feature/S-NNN-short-title` from `origin/dev`, with no upstream set. Local `dev` is not changed.
 4. Creates a worktree at `.claude/worktrees/S-NNN`.
 5. Prints the branch name, worktree path, and next steps.
 

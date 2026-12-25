@@ -415,6 +415,13 @@ describe("unauthenticated returns 401", () => {
 // AC1 — admin-only: staff/editor without orders.export permission → 403
 // ---------------------------------------------------------------------------
 
+// requireStaff is mocked here, so these cases prove the ROUTE's half of the
+// contract: it asks for exactly "orders.export" (asserted above) and returns 403
+// whenever that answer is a denial, for any role. Which roles are actually denied
+// is decided by role_permissions in the database, not by this file — an editor is
+// denied because the editor row set excludes orders.export, asserted on a clean
+// database by supabase/tests/permission-map.generated.test.sql. Naming a role in a
+// mocked test here would not test that; the string never reaches any logic.
 describe("AC1: staff role without orders.export permission returns 403", () => {
   it("returns 403 when requireStaff denies (staff role, no orders.export)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "permission_denied" });

@@ -36,5 +36,20 @@ next-env.d.ts
 .worktrees
 .claude/worktrees/
 
+# Backup key holders (S-116 AC4) — the filled-in copy, never the .template
+docs/ops/backup-key.md
+# age private key material. The run book has the operator create a PLAINTEXT
+# key.txt; this repository is PUBLIC, so a stray `git add .` must never pick it
+# up. Keys belong outside the working tree entirely — these lines are a net.
+key.txt
+keys.txt
+key.txt.age
+age-key*.txt
+backup-key*.txt
+*.agekey
+
 # Local story file — new stories (L-###, V-###). Never committed.
 STORIES.local.md
+
+# Supabase CLI local branch marker — machine state, not project state
+supabase/.branches/

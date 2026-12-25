@@ -19,14 +19,14 @@ vi.mock("next/cache", () => ({
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn(),
 }));
-vi.mock("@/lib/admin/super-admin", () => ({
+vi.mock("@/lib/admin/today", () => ({
   getSuperAdminIds: vi.fn(),
 }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
-import { getSuperAdminIds } from "@/lib/admin/super-admin";
+import { getSuperAdminIds } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 
 const STAFF_USER = { id: "staff-1", claimedRole: "admin" as const };

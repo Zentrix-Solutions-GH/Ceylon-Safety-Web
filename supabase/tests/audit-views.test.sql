@@ -657,6 +657,252 @@ BEGIN
 END $$;
 SELECT ok(true, 'EC8: 23:30 UTC order appears under next day (2026-10-15) in Asia/Colombo');
 
+-- ── L-002: chargebacks are not sales ────────────────────────────────────────
+-- Dashboard money rule (2026-12-23 admin dashboard design, 5.1): chargebacks are
+-- excluded from income and from the orders count; the `chargebacks` column still
+-- reports them.
+--
+-- These are written as individual is() assertions rather than DO blocks that
+-- RAISE. A RAISE aborts the whole file, so only the FIRST failure was ever
+-- reported and every later assertion went unrun — which hid, during review, that
+-- three of the blocks below had never been driven red. Each is() now fails on its
+-- own and the run continues.
+--
+-- Test days are 2027-06-15..19 Asia/Colombo, which no seed or other test touches.
+-- The daily-sales scenarios guard their day before inserting and delete after;
+-- the top-documents scenarios (4 and 5) compare deltas against a baseline they
+-- capture first, so they need no such guard.
+--
+-- The emptiness guards RAISE rather than assert: a polluted day means the fixture
+-- is broken, and every later number in that scenario is then meaningless. Measured
+-- on one squatting row: as plain assertions it produced four cascading failures.
+-- A broken fixture should stop the file; a wrong VALUE should not, which is why
+-- the assertions themselves stay as individual is() calls.
+
+-- Scenario 1: one paid + one charged-back order on the same Colombo day.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-15') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-15 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    1000, 0, 1000,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-15 06:00:00+00'
+  ), (
+    gen_random_uuid(), 'CS-L002-CHARGEBACK', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    5000, 0, 5000,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-15 07:00:00+00'
+  );
+END $$;
+
+SELECT is((SELECT paid_orders      FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1::bigint,    'L-002: chargeback is not counted in paid_orders');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1000::bigint, 'L-002: chargeback is not counted in total_gross_cents');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1000::bigint, 'L-002: chargeback is not counted in card_gross_cents');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          0::bigint,    'L-002: no bank_transfer order means bank_gross_cents is 0');
+SELECT is((SELECT chargebacks       FROM public.report_daily_sales WHERE sale_date = '2027-06-15'),
+          1::bigint,    'L-002: the chargeback is still reported in the chargebacks column');
+
+DELETE FROM public.orders WHERE order_number IN ('CS-L002-PAID', 'CS-L002-CHARGEBACK');
+
+-- Scenario 2: a day with only chargebacks still appears, with zeros.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-16') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-16 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-CB-ONLY', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    2500, 0, 2500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'bank_transfer', '2027-06-16 06:00:00+00'
+  );
+END $$;
+
+SELECT is((SELECT paid_orders       FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 paid orders');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 total gross');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 bank gross');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          0::bigint, 'L-002: a chargeback-only day reports 0 card gross');
+SELECT is((SELECT chargebacks       FROM public.report_daily_sales WHERE sale_date = '2027-06-16'),
+          1::bigint, 'L-002: a chargeback-only day still reports the chargeback');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-CB-ONLY';
+
+-- Scenario 3: the positive bank_transfer path. Scenarios 1 and 2 only ever assert
+-- bank_gross_cents is 0, so a mistake in the bank FILTER would pass unnoticed.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.report_daily_sales WHERE sale_date = '2027-06-18') THEN
+    RAISE EXCEPTION 'L-002 setup: test day 2027-06-18 is not empty — fixture broken, pick another date';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-BANK-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    7500, 0, 7500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'bank_transfer', '2027-06-18 06:00:00+00'
+  );
+END $$;
+
+SELECT is((SELECT paid_orders       FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          1::bigint,    'L-002: a paid bank_transfer order counts as a paid order');
+SELECT is((SELECT bank_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          7500::bigint, 'L-002: a paid bank_transfer order raises bank_gross_cents');
+SELECT is((SELECT card_gross_cents  FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          0::bigint,    'L-002: a paid bank_transfer order does not raise card_gross_cents');
+SELECT is((SELECT total_gross_cents FROM public.report_daily_sales WHERE sale_date = '2027-06-18'),
+          7500::bigint, 'L-002: a paid bank_transfer order raises total_gross_cents');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-BANK-PAID';
+
+-- Scenario 4: report_top_documents must not count chargebacks as sales either.
+-- Measured as a delta against a baseline, so other seeded sales cannot make it flaky.
+CREATE TEMP TABLE l002_top_base AS
+SELECT units_sold, revenue_cents, revenue_en_cents
+FROM public.report_top_documents
+WHERE id = 'e1900001-0000-0000-0000-000000000001';
+
+DO $$
+DECLARE
+  v_paid uuid;
+  v_cb   uuid;
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-PAID', 'a1900001-0000-0000-0000-000000000006', 'paid',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 06:00:00+00'
+  ) RETURNING id INTO v_paid;
+
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-CB', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-17 07:00:00+00'
+  ) RETURNING id INTO v_cb;
+
+  INSERT INTO public.order_items (
+    order_id, item_type, document_id, language,
+    title_snapshot, unit_price_cents, quantity, line_total_cents
+  ) VALUES
+    (v_paid, 'document', 'e1900001-0000-0000-0000-000000000001', 'en',
+     'S019 Published Doc', 500, 1, 500),
+    (v_cb,   'document', 'e1900001-0000-0000-0000-000000000001', 'en',
+     'S019 Published Doc', 500, 1, 500);
+END $$;
+
+SELECT is(
+  (SELECT units_sold FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT units_sold + 1 FROM l002_top_base),
+  'L-002: units_sold rises by the paid order only, not the chargeback');
+SELECT is(
+  (SELECT revenue_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT revenue_cents + 500 FROM l002_top_base),
+  'L-002: revenue_cents rises by the paid order only, not the chargeback');
+SELECT is(
+  (SELECT revenue_en_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000001'),
+  (SELECT revenue_en_cents + 500 FROM l002_top_base),
+  'L-002: revenue_en_cents rises by the paid order only, not the chargeback');
+
+DELETE FROM public.orders WHERE order_number IN ('CS-L002-TOP-PAID', 'CS-L002-TOP-CB');
+DROP TABLE l002_top_base;
+
+-- Scenario 5: a document whose only order_items are charged back reports zeros.
+DO $$
+DECLARE
+  v_order uuid;
+BEGIN
+  INSERT INTO public.orders (
+    id, order_number, user_id, status,
+    subtotal_cents, discount_cents, total_cents,
+    terms_revision_id, refund_policy_revision_id, terms_accepted_at,
+    payment_provider, paid_at
+  ) VALUES (
+    gen_random_uuid(), 'CS-L002-TOP-CB-ONLY', 'a1900001-0000-0000-0000-000000000006', 'chargeback',
+    500, 0, 500,
+    'a1900011-0000-0000-0000-000000000001', 'a1900011-0000-0000-0000-000000000002', now(),
+    'payhere', '2027-06-19 06:00:00+00'
+  ) RETURNING id INTO v_order;
+
+  INSERT INTO public.order_items (
+    order_id, item_type, document_id, language,
+    title_snapshot, unit_price_cents, quantity, line_total_cents
+  ) VALUES (v_order, 'document', 'e1900001-0000-0000-0000-000000000002', 'en',
+            'S019 Draft Doc', 500, 1, 500);
+END $$;
+
+SELECT is(
+  (SELECT units_sold FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000002'),
+  0::bigint,
+  'L-002: a document whose only order_items are charged back reports 0 units');
+SELECT is(
+  (SELECT revenue_cents FROM public.report_top_documents WHERE id = 'e1900001-0000-0000-0000-000000000002'),
+  0::bigint,
+  'L-002: a document whose only order_items are charged back reports 0 revenue');
+
+DELETE FROM public.orders WHERE order_number = 'CS-L002-TOP-CB-ONLY';
+
+-- Scenario 6: the access rule cuts both ways — service_role must still READ both
+-- views after the replacement, not only anon/authenticated being refused.
+--
+-- SET ROLE matters here. Without it these ran as the file's owner role, which
+-- keeps access no matter what the migration grants, so they passed even with
+-- service_role's SELECT revoked — they asserted nothing at all.
+SET ROLE service_role;
+SELECT lives_ok(
+  $$SELECT COUNT(*) FROM public.report_daily_sales$$,
+  'L-002: service_role can still read report_daily_sales after the replacement');
+SELECT lives_ok(
+  $$SELECT COUNT(*) FROM public.report_top_documents$$,
+  'L-002: service_role can still read report_top_documents after the replacement');
+RESET ROLE;
+
 -- Anon cannot read report views (SELECT revoked)
 SET ROLE anon;
 SELECT throws_ok(
