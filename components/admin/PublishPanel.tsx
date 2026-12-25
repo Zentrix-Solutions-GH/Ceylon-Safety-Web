@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { t, errorMessage } from "@/messages/en";
-import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions";
+import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions/document-edit";
 import type { DocumentStatus } from "@/types/document";
 
 // ---------------------------------------------------------------------------

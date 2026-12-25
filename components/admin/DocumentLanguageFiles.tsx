@@ -1,7 +1,7 @@
 ﻿"use client";
 import * as React from "react";
 import { t, errorMessage } from "@/messages/en";
-import { startDocumentFileUpload, completeDocumentFileUpload } from "@/lib/admin/actions";
+import { startDocumentFileUpload, completeDocumentFileUpload } from "@/lib/admin/actions/document-edit";
 import type { DocumentLanguageSlot, DocumentLanguage } from "@/types/document";
 
 // ---------------------------------------------------------------------------

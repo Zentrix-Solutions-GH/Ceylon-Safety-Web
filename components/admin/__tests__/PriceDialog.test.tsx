@@ -6,11 +6,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PriceDialog } from "../PriceDialog";
 import type { ChangeDocumentPriceResult } from "@/types/document";
 
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   changeDocumentPrice: vi.fn(),
 }));
 
-import { changeDocumentPrice } from "@/lib/admin/actions";
+import { changeDocumentPrice } from "@/lib/admin/actions/document-edit";
 const mockChange = changeDocumentPrice as ReturnType<typeof vi.fn>;
 
 const BASE_PROPS = {

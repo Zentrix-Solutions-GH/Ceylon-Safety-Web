@@ -62,7 +62,7 @@ const mockStartDocumentFileUpload = vi.fn();
 const mockCompleteDocumentFileUpload = vi.fn();
 
 // Mock server actions used by the real child components
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   setDocumentStatus: mockSetDocumentStatus,
   countArticleRefs: mockCountArticleRefs,
   changeDocumentPrice: mockChangeDocumentPrice,

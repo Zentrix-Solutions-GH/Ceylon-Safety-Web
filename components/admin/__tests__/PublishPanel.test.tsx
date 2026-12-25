@@ -6,12 +6,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PublishPanel } from "../PublishPanel";
 import type { SetDocumentStatusResult } from "@/types/document";
 
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   setDocumentStatus: vi.fn(),
   countArticleRefs: vi.fn(),
 }));
 
-import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions";
+import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions/document-edit";
 
 const mockSet = setDocumentStatus as ReturnType<typeof vi.fn>;
 const mockCount = countArticleRefs as ReturnType<typeof vi.fn>;

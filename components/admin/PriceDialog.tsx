@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { t, errorMessage } from "@/messages/en";
-import { changeDocumentPrice } from "@/lib/admin/actions";
+import { changeDocumentPrice } from "@/lib/admin/actions/document-edit";
 
 // ---------------------------------------------------------------------------
 // Props

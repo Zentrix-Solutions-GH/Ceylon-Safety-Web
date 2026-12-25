@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   setDocumentStatus: vi.fn(),
   countArticleRefs: vi.fn(),
   changeDocumentPrice: vi.fn(),
@@ -54,7 +54,7 @@ import {
   changeDocumentPrice,
   startDocumentFileUpload,
   completeDocumentFileUpload,
-} from "@/lib/admin/actions";
+} from "@/lib/admin/actions/document-edit";
 import { saveDocument } from "@/lib/admin/actions/document-save";
 import type {
   AdminDocument,

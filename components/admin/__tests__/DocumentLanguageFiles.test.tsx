@@ -7,12 +7,12 @@ import { DocumentLanguageFiles } from "../DocumentLanguageFiles";
 import type { DocumentLanguageSlot, StartUploadResult, UploadStatus } from "@/types/document";
 
 // Mock server actions (S-070 backend)
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   startDocumentFileUpload: vi.fn(),
   completeDocumentFileUpload: vi.fn(),
 }));
 
-import { startDocumentFileUpload, completeDocumentFileUpload } from "@/lib/admin/actions";
+import { startDocumentFileUpload, completeDocumentFileUpload } from "@/lib/admin/actions/document-edit";
 
 const mockStart = startDocumentFileUpload as ReturnType<typeof vi.fn>;
 const mockComplete = completeDocumentFileUpload as ReturnType<typeof vi.fn>;
