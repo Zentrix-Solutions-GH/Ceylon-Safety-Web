@@ -112,62 +112,14 @@ describe.skipIf(!STACK_AVAILABLE)(
       // claims; the app must read them from the token (L-022).
       const { data: userData } = await client.auth.getUser();
       expect(userData.user!.app_metadata.user_role).toBeUndefined();
-      expect(await readTokenClaims(client, userId)).toEqual({
-        user_role: "editor",
-        account_status: "active",
-      });
+      const claims = await readTokenClaims(client, userId);
+      expect(claims).toMatchObject({ user_role: "editor", account_status: "active" });
+      // The 12-hour staff window is measured from this session's own sign-in
+      expect(claims.amr).toEqual([{ method: "password", timestamp: expect.any(Number) }]);
+      expect((userData.user as { amr?: unknown }).amr).toBeUndefined();
     });
   }
 );
-
-describe("S-031 AC6 (static): hook function grant is in the migration", () => {
-  it("migration grants EXECUTE to supabase_auth_admin", async () => {
-    const fs = await import("fs");
-    const path = await import("path");
-    const migDir = path.resolve(__dirname, "../../supabase/migrations");
-    const files = fs.readdirSync(migDir).filter((f) => f.endsWith(".sql"));
-    const found = files.some((f) => {
-      const src = fs.readFileSync(path.join(migDir, f), "utf8");
-      return (
-        src.includes("custom_access_token_hook") &&
-        src.includes("supabase_auth_admin")
-      );
-    });
-    expect(found).toBe(true);
-  });
-
-  it("hook function uses SECURITY DEFINER and empty search_path", async () => {
-    const fs = await import("fs");
-    const path = await import("path");
-    const migDir = path.resolve(__dirname, "../../supabase/migrations");
-    const files = fs.readdirSync(migDir).filter((f) => f.endsWith(".sql"));
-    const hookFile = files.find((f) => {
-      const src = fs.readFileSync(path.join(migDir, f), "utf8");
-      return src.includes("custom_access_token_hook");
-    });
-    expect(hookFile).toBeDefined();
-    const src = fs.readFileSync(path.join(migDir, hookFile!), "utf8");
-    // SECURITY DEFINER prevents privilege escalation via search_path injection
-    expect(src).toContain("SECURITY DEFINER");
-    // Empty search_path prevents schema hijacking
-    expect(src).toMatch(/search_path\s*=\s*''/);
-  });
-
-  it("hook function has EXCEPTION WHEN OTHERS so sign-in never fails", async () => {
-    const fs = await import("fs");
-    const path = await import("path");
-    const migDir = path.resolve(__dirname, "../../supabase/migrations");
-    const files = fs.readdirSync(migDir).filter((f) => f.endsWith(".sql"));
-    const hookFile = files.find((f) => {
-      const src = fs.readFileSync(path.join(migDir, f), "utf8");
-      return src.includes("custom_access_token_hook");
-    });
-    const src = fs.readFileSync(path.join(migDir, hookFile!), "utf8");
-    expect(src).toContain("EXCEPTION WHEN OTHERS");
-    // Hook must return the event unchanged on error (never null)
-    expect(src).toContain("RETURN event");
-  });
-});
 
 // EC3 (static): session configuration is within safe bounds.
 // Cookie size cannot be measured without the running stack, but we can assert

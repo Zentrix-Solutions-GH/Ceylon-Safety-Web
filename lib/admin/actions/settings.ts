@@ -1,6 +1,7 @@
 import "server-only";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { checkRateLimit } from "@/lib/ratelimit";
 import type {
   SiteGroupValues,
@@ -22,7 +23,7 @@ export type SettingGroupData =
 
 export type LoadSettingsResult =
   | { ok: true; groups: SettingGroupData[] }
-  | { ok: false; code: "not_allowed" | "unknown" };
+  | { ok: false; code: "not_allowed" | "mfa_required" | "reauth_required" | "unknown" };
 
 type SettingGroup = "site" | "contact" | "business" | "analytics";
 
@@ -46,7 +47,9 @@ export async function loadSettingsGroups(): Promise<LoadSettingsResult> {
 
   const allowedEntries = permissionResults.filter((e) => e.result.ok);
   if (allowedEntries.length === 0) {
-    return { ok: false, code: "not_allowed" };
+    // "Sign in again" and "enter your code" are the same for every group.
+    const { result } = permissionResults[0];
+    return { ok: false, code: result.ok ? "not_allowed" : staffRefusal(result.code) };
   }
 
   const allowedGroups = allowedEntries.map((e) => e.group);

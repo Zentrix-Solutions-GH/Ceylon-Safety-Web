@@ -23,6 +23,12 @@ describe("readTokenClaims", () => {
     });
   });
 
+  it("reads the sign-in methods and drops malformed entries", async () => {
+    const good = { method: "password", timestamp: 1700000000 };
+    const token = fakeAccessToken({ sub: "u1", amr: [good, "password", { method: "otp" }, null] });
+    expect(await readTokenClaims(clientWith(token), "u1")).toEqual({ amr: [good] });
+  });
+
   it("returns no role for a customer token", async () => {
     const token = fakeAccessToken({ sub: "u1", account_status: "active" });
     expect(await readTokenClaims(clientWith(token), "u1")).toEqual({ account_status: "active" });

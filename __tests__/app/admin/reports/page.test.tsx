@@ -118,16 +118,14 @@ describe("AdminReportsPage — server component", () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "mfa_required" });
     const { default: Page } = await import("@/app/admin/reports/page");
     render(await (Page as () => Promise<React.ReactElement>)());
-    expect(screen.getByRole("alert")).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toContain("admin.reports.error_mfa_required");
+    expect(screen.getByText("admin.load_error.mfa_required")).toBeInTheDocument();
   });
 
   it("renders error message for reauth_required (not a crash)", async () => {
     mockRequireStaff.mockResolvedValue({ ok: false, code: "reauth_required" });
     const { default: Page } = await import("@/app/admin/reports/page");
     render(await (Page as () => Promise<React.ReactElement>)());
-    expect(screen.getByRole("alert")).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toContain("admin.reports.error_reauth_required");
+    expect(screen.getByText("admin.load_error.reauth_required")).toBeInTheDocument();
   });
 });
 

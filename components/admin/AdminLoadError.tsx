@@ -75,7 +75,7 @@ export default function AdminLoadError({
   return (
     <div className="max-w-xl">
       <h1 className="mb-4 text-2xl font-semibold">{heading}</h1>
-      <p className="text-destructive">{sentence()}</p>
+      <p role="alert" className="text-destructive">{sentence()}</p>
       <Link
         href={href}
         className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"

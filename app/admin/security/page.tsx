@@ -16,10 +16,15 @@ export const metadata: Metadata = {
 // no ScriptGate; the layout has no third-party scripts.
 
 export default async function SecurityPage() {
+  // AC1: read the pending-redirect cookie set by middleware before the redirect
+  const jar = await cookies();
+  const nextUrl = safeNext(jar.get("next")?.value);
+
   // AC2: requires staff claim, NOT authenticator level
   const auth = await requireStaffNoMfa();
   if (!auth.ok) {
-    redirect("/sign-in");
+    const returnTo = nextUrl === "/" ? "/admin" : nextUrl;
+    redirect(`/sign-in?next=${encodeURIComponent(returnTo)}`);
   }
 
   // AC2: already enrolled — show message, skip QR
@@ -32,10 +37,6 @@ export default async function SecurityPage() {
       </div>
     );
   }
-
-  // AC1: read the pending-redirect cookie set by middleware before the redirect
-  const jar = await cookies();
-  const nextUrl = safeNext(jar.get("next")?.value);
 
   // Start enrolment server-side so the TOTP URI never touches the browser URL
   const enrolment = await startMFAEnrolment();

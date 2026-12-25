@@ -1,12 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AccountStatusClaim, UserRoleClaim } from "@/types/auth";
 
-export type TokenClaims = UserRoleClaim & AccountStatusClaim;
+/** One sign-in step of this session; `timestamp` is in seconds. */
+export interface AuthMethod {
+  method: string;
+  timestamp: number;
+}
+
+export type TokenClaims = UserRoleClaim & AccountStatusClaim & { amr?: AuthMethod[] };
+
+function isAuthMethod(entry: unknown): entry is AuthMethod {
+  const { method, timestamp } = (entry ?? {}) as Partial<AuthMethod>;
+  return typeof method === "string" && Number.isFinite(timestamp);
+}
 
 /**
  * The role and status that custom_access_token_hook adds to the access token
- * (auth design §7). They exist only in the token: auth.getUser() returns the
- * auth.users row, whose app_metadata never carries them.
+ * (auth design §7), and the session's sign-in methods (`amr`). They exist only
+ * in the token: auth.getUser() returns the auth.users row, which has neither.
  *
  * Call this only after auth.getUser() succeeded on the same client. That call
  * has the auth server verify this token, so decoding it here is safe; `userId`
@@ -30,6 +41,7 @@ export async function readTokenClaims(
     return {
       ...(claims.user_role ? { user_role: claims.user_role } : {}),
       ...(claims.account_status ? { account_status: claims.account_status } : {}),
+      ...(Array.isArray(claims.amr) ? { amr: claims.amr.filter(isAuthMethod) } : {}),
     };
   } catch {
     return {};

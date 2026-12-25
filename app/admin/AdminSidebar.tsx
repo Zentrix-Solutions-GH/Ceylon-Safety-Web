@@ -150,6 +150,9 @@ interface AdminSidebarProps {
 
 export default function AdminSidebar({ role, badgeCounts, ordersNeedingReview = false, badgeOldestAt, open, onClose }: AdminSidebarProps) {
   const pathname = usePathname();
+  // Middleware saves the page it redirects from. A prefetch from these two pages
+  // would be redirected too and replace the page the person asked for.
+  const onAuthenticatorPage = pathname === "/admin/mfa" || pathname === "/admin/security";
   // buildGroups() calls t() which returns static strings — memoize to avoid rebuilding the array on every render.
   const groups = useMemo(() => buildGroups(), []);
 
@@ -206,6 +209,7 @@ export default function AdminSidebar({ role, badgeCounts, ordersNeedingReview = 
                       <li key={item.href} className="group/nav-item">
                         <Link
                           href={item.href}
+                          prefetch={onAuthenticatorPage ? false : undefined}
                           aria-current={isActive ? "page" : undefined}
                           className={[
                             "flex items-center justify-between px-4 py-1.5 text-sm rounded-sm mx-2",

@@ -13,10 +13,15 @@ export const metadata: Metadata = {
 // AC5: no ad/analytics scripts — admin layout has none.
 
 export default async function MfaPage() {
+  // AC3: read the pending-redirect cookie set by middleware before the redirect
+  const jar = await cookies();
+  const nextUrl = safeNext(jar.get("next")?.value);
+
   // AC4: requires staff claim, NOT authenticator level
   const auth = await requireStaffNoMfa();
   if (!auth.ok) {
-    redirect("/sign-in");
+    const returnTo = nextUrl === "/" ? "/admin" : nextUrl;
+    redirect(`/sign-in?next=${encodeURIComponent(returnTo)}`);
   }
 
   // AC4: no TOTP enrolled → redirect to enrolment page
@@ -29,10 +34,6 @@ export default async function MfaPage() {
   if (auth.user.hasAuthenticatorLevel) {
     redirect("/admin");
   }
-
-  // AC3: read the pending-redirect cookie set by middleware before the redirect
-  const jar = await cookies();
-  const nextUrl = safeNext(jar.get("next")?.value);
 
   return <MfaPageClient next={nextUrl} />;
 }

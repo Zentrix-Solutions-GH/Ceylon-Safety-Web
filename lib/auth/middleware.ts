@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { getClientIp } from "@/lib/ratelimit/client-ip";
-import { isWithinStaffWindow } from "@/lib/auth/claims";
+import { getLastFullSignIn, isWithinStaffWindow } from "@/lib/auth/claims";
 import { readTokenClaims } from "@/lib/auth/token-claims";
 import type { UserRole } from "@/types/auth";
 
@@ -55,6 +55,8 @@ const GUEST_ONLY_PATHS = new Set([
   "/verify-email",
 ]);
 
+const SIGN_IN_AGAIN_PATHS = new Set(["/sign-in", "/forgot-password"]);
+
 // /admin/security and /admin/mfa require staff claim but NOT TOTP (EC4)
 const ADMIN_NO_MFA_PATHS = new Set(["/admin/security", "/admin/mfa"]);
 
@@ -90,6 +92,7 @@ function hasStaffAccess(role: UserRole | undefined): boolean {
 
 // ── next cookie (AC4) ─────────────────────────────────────────────────────────
 
+// Read back by getSavedPage (lib/auth/cookies.ts) and the authenticator pages.
 function setNextCookie(res: NextResponse, req: NextRequest): void {
   const nextUrl = req.nextUrl.pathname;
   res.cookies.set("next", nextUrl, {
@@ -99,15 +102,6 @@ function setNextCookie(res: NextResponse, req: NextRequest): void {
     maxAge: 300, // 5 minutes — short-lived per auth design §4
     path: "/",
   });
-}
-
-// The sidebar on /admin/mfa and /admin/security prefetches its links. Those
-// requests must not replace the page the person really asked for. Next.js hides
-// its prefetch header from middleware, so the referring page is checked instead.
-function setNextCookieUnlessFromAuthenticatorPage(res: NextResponse, req: NextRequest): void {
-  const referer = req.headers.get("referer");
-  if (referer && URL.canParse(referer) && ADMIN_NO_MFA_PATHS.has(new URL(referer).pathname)) return;
-  setNextCookie(res, req);
 }
 
 // ── Middleware ─────────────────────────────────────────────────────────────────
@@ -164,9 +158,8 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { user_role: claimedRole, account_status: claimedStatus } = user
-    ? await readTokenClaims(supabase, user.id)
-    : {};
+  const claims = user ? await readTokenClaims(supabase, user.id) : {};
+  const { user_role: claimedRole, account_status: claimedStatus } = claims;
   const isSignedIn = !!user;
 
   // ── Step 4: Route class rules ─────────────────────────────────────────────────
@@ -174,11 +167,13 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
   // Guest-only paths (AC3)
   if (GUEST_ONLY_PATHS.has(pathname)) {
     // Staff outside the full sign-in window (auth design §11) must sign in
-    // again, so they may open the form while their session still exists.
+    // again, so they may open the form (and its "forgot password" page) while
+    // their session still exists.
     const mustSignInAgain =
-      pathname === "/sign-in" &&
+      SIGN_IN_AGAIN_PATHS.has(pathname) &&
+      !!user &&
       hasStaffAccess(claimedRole) &&
-      !isWithinStaffWindow(user?.last_sign_in_at);
+      !isWithinStaffWindow(getLastFullSignIn(user, claims));
     if (isSignedIn && !mustSignInAgain) {
       return NextResponse.redirect(new URL("/", req.url));
     }
@@ -251,7 +246,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     if (!hasTotpEnrolled) {
       const res = NextResponse.redirect(new URL("/admin/security", req.url));
-      setNextCookieUnlessFromAuthenticatorPage(res, req);
+      setNextCookie(res, req);
       return applyPrivateHeaders(res);
     }
 
@@ -262,7 +257,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     if (!hasAuthenticatorLevel) {
       const res = NextResponse.redirect(new URL("/admin/mfa", req.url));
-      setNextCookieUnlessFromAuthenticatorPage(res, req);
+      setNextCookie(res, req);
       return applyPrivateHeaders(res);
     }
 

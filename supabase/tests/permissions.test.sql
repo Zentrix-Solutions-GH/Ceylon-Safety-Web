@@ -3,7 +3,7 @@
 -- Requires Docker + local Supabase stack.
 
 BEGIN;
-SELECT plan(44);
+SELECT plan(49);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Fixtures
@@ -522,6 +522,19 @@ BEGIN
 END;
 $$;
 SELECT pass('AC6: suspended user hook returns account_status=suspended');
+
+-- L-022: checked on the live function, so a later redefinition cannot drop them
+SELECT ok(prosecdef, 'AC6: hook is SECURITY DEFINER')
+  FROM pg_proc WHERE oid = 'private.custom_access_token_hook(jsonb)'::regprocedure;
+SELECT is(proconfig, ARRAY['search_path=""'], 'AC6: hook has an empty search_path')
+  FROM pg_proc WHERE oid = 'private.custom_access_token_hook(jsonb)'::regprocedure;
+SELECT ok(has_function_privilege('supabase_auth_admin', 'private.custom_access_token_hook(jsonb)', 'EXECUTE'),
+  'AC6: the auth server may run the hook');
+SELECT ok(NOT has_function_privilege('authenticated', 'private.custom_access_token_hook(jsonb)', 'EXECUTE'),
+  'AC6: signed-in users may not run the hook');
+SELECT is(private.custom_access_token_hook('{"user_id": "not-a-uuid", "claims": {"a": 1}}'::jsonb),
+  '{"user_id": "not-a-uuid", "claims": {"a": 1}}'::jsonb,
+  'AC6: an error inside the hook returns the event unchanged');
 
 -- Hook never raises: unknown user_id returns event unmodified
 DO $$

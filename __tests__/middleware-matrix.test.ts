@@ -397,8 +397,24 @@ describe("L-022 — signing in again", () => {
     expect((await middleware(req("/sign-in?next=%2Fadmin"))).status).toBe(200);
   });
 
+  it("staff after 13 hours → forgotten-password page", async () => {
+    signedInHoursAgo(13, { user_role: "editor" });
+    expect((await middleware(req("/forgot-password"))).status).toBe(200);
+  });
+
+  // last_sign_in_at is per person, the window is per session (requireStaff).
+  it.each([
+    ["old session, newer sign-in on another device → form", 1, 13, 200],
+    ["new session → home", 13, 1, 307],
+  ])("%s", async (_what, lastSignInHours, sessionHours, status) => {
+    const timestamp = Math.floor(Date.now() / 1000) - sessionHours * 3600;
+    signedInHoursAgo(lastSignInHours, { user_role: "editor", amr: [{ method: "password", timestamp }] });
+    expect((await middleware(req("/sign-in"))).status).toBe(status);
+  });
+
   it.each([
     ["staff after 1 hour", 1, { user_role: "editor" }, "/sign-in"],
+    ["staff after 1 hour", 1, { user_role: "editor" }, "/forgot-password"],
     ["a customer after 13 hours", 13, {}, "/sign-in"],
     ["staff after 13 hours", 13, { user_role: "editor" }, "/sign-up"],
   ])("%s → home (%i h)", async (_who, hours, claims, path) => {
@@ -431,26 +447,6 @@ describe("AC5 — next cookie on admin redirect", () => {
     const res = await middleware(req("/admin/authors"));
     expect(res.headers.get("location")).toBe(`https://ceylonsafety.com${target}`);
     expect(res.cookies.get("next")?.value).toBe("/admin/authors");
-  });
-
-  // Sidebar links on these pages are prefetched and must not replace the saved page.
-  it.each(["/admin/mfa", "/admin/security"])("keeps the saved page for requests from %s", async (from) => {
-    staffUser("editor", { totpEnrolled: true, totpInSession: false });
-    const request = new NextRequest("https://ceylonsafety.com/admin/articles", {
-      headers: { referer: `https://ceylonsafety.com${from}` },
-    });
-    const res = await middleware(request);
-    expect(res.headers.get("location")).toBe("https://ceylonsafety.com/admin/mfa");
-    expect(res.cookies.get("next")).toBeUndefined();
-  });
-
-  it("saves the page when the person comes from the sign-in form", async () => {
-    staffUser("editor", { totpEnrolled: true, totpInSession: false });
-    const request = new NextRequest("https://ceylonsafety.com/admin/articles", {
-      headers: { referer: "https://ceylonsafety.com/sign-in?next=%2Fadmin%2Farticles" },
-    });
-    const res = await middleware(request);
-    expect(res.cookies.get("next")?.value).toBe("/admin/articles");
   });
 
   it("next cookie is HttpOnly on admin redirect", async () => {

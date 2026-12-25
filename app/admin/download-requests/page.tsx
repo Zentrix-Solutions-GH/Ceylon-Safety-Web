@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { getDownloadRequestQueue } from "@/lib/admin/actions/download-requests";
 import { getCurrentUser } from "@/lib/auth/server";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import DownloadRequestsClient from "./DownloadRequestsClient";
 
 export const dynamic = "force-dynamic";
@@ -32,10 +33,12 @@ export default async function AdminDownloadRequestsPage({
   if (!result.ok) {
     if (result.code === "not_allowed") redirect("/admin");
     return (
-      <div>
-        <h1 className="mb-6 text-2xl font-semibold">{t("admin.download_requests.heading")}</h1>
-        <p className="py-8 text-center text-destructive">{t("admin.download_requests.error_generic")}</p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.download_requests.heading")}
+        code={result.code}
+        genericMessage={t("admin.download_requests.error_generic")}
+        retryHref="/admin/download-requests"
+      />
     );
   }
 

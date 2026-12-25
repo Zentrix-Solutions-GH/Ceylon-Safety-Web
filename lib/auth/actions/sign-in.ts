@@ -3,7 +3,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signInSchema } from "@/lib/validation/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
-import { setPendingSignup } from "@/lib/auth/cookies";
+import { clearSavedPage, getSavedPage, setPendingSignup } from "@/lib/auth/cookies";
 
 import { safeNext } from "@/lib/auth/redirect";
 import { headers } from "next/headers";
@@ -14,7 +14,8 @@ export async function signIn(input: SignInInput): Promise<SignInResult> {
   if (!parsed.success) {
     return { ok: false, code: "invalid_credentials" };
   }
-  const { email, password, captchaToken, next } = parsed.data;
+  const { email, password, captchaToken } = parsed.data;
+  const next = parsed.data.next ?? (await getSavedPage());
 
   // In server actions the raw socket address is unavailable; read trusted
   // Cloudflare header directly (all production traffic passes through CF).
@@ -99,5 +100,6 @@ export async function signIn(input: SignInInput): Promise<SignInResult> {
     return { ok: false, code: "invalid_credentials" };
   }
 
+  await clearSavedPage();
   return { ok: true, redirectTo: safeNext(next) };
 }
