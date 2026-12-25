@@ -49,3 +49,16 @@ describe("AdminSidebar — Audit log link visibility by role", () => {
     expect(screen.queryByRole("link", { name: /audit log/i })).not.toBeInTheDocument();
   });
 });
+
+describe("AdminSidebar — Comments link visibility by role (L-010)", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s: Comments link is visible", (role) => {
+    renderSidebar(role);
+    expect(screen.getByRole("link", { name: "Comments" })).toHaveAttribute("href", "/admin/comments");
+  });
+
+  // A role with no comments.moderate row (a customer is not a UserRole).
+  it("a role without comments.moderate: no Comments link", () => {
+    renderSidebar("customer" as UserRole);
+    expect(screen.queryByRole("link", { name: "Comments" })).not.toBeInTheDocument();
+  });
+});

@@ -2,14 +2,13 @@
 
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
 import { bulkRejectComments } from "@/lib/engagement/actions/bulkRejectComments";
+import type { CommentRef, ModerateCommentInput } from "@/types/comment";
 
-export async function moderateCommentAction(
-  commentId: string,
-  action: "approve" | "reject" | "delete" | "restore"
-) {
-  return moderateComment(commentId, action);
+// Thin wrappers: the lib functions check permission and validate on the server.
+export async function moderateCommentAction(input: ModerateCommentInput) {
+  return moderateComment(input);
 }
 
-export async function bulkRejectAction(ids: string[]) {
-  return bulkRejectComments(ids);
+export async function bulkRejectAction(items: CommentRef[]) {
+  return bulkRejectComments(items);
 }

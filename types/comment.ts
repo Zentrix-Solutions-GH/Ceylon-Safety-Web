@@ -1,6 +1,8 @@
 // S-050: Article likes + comments backend contract.
 // Backend defines; frontend consumes (S-061).
 
+import type { ErrorCode } from "@/types/auth";
+
 export type RateLimitReason = "hourly" | "pending_cap";
 
 export type CommentStatus = "pending" | "approved" | "rejected";
@@ -74,11 +76,14 @@ export interface ModerationRow {
   id: string;
   body: string;
   status: ListableCommentState;
-  contentType: "article" | "video";
-  contentTitle: string;
-  contentSlug: string;    // empty string for video
+  contentType: CommentContentType;
+  /** null when the article or video is deleted. */
+  contentTitle: string | null;
+  /** null for a video (videos have no slug) or deleted content. */
+  contentSlug: string | null;
   contentId: string;      // article_id or video_id UUID
-  writerDisplayName: string;
+  /** null when the writer is deleted. */
+  writerDisplayName: string | null;
   writerSuspended: boolean;
   createdAt: string;
   moderatorName: string | null;
@@ -90,14 +95,21 @@ export interface ModerationListResult {
   nextCursor: { createdAt: string; id: string } | null;
 }
 
-export interface ModerateCommentInput {
-  commentId: string;
+export type CommentContentType = "article" | "video";
+
+/** Article and video comments live in separate tables, so an id alone is ambiguous. */
+export interface CommentRef {
+  id: string;
+  contentType: CommentContentType;
+}
+
+export interface ModerateCommentInput extends CommentRef {
   action: ModerateAction;
 }
 
 export type ModerateCommentResult =
   | { ok: true }
-  | { ok: false; code: "not_allowed" | "not_found" | "rate_limited" | "validation_failed" | "purge_failed" | "unknown"; reason?: string };
+  | { ok: false; code: ErrorCode; reason?: string };
 
 export interface BulkRejectResult {
   ok: true;

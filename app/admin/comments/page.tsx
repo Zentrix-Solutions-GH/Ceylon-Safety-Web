@@ -1,32 +1,112 @@
-﻿import type { Metadata } from "next";
+// L-010: /admin/comments — the moderation queue.
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { t } from "@/messages/en";
+import type { CommentCursor, ListableCommentState, ModerationListResult } from "@/types/comment";
 import { CommentQueueClient } from "./CommentQueueClient";
 
 export const metadata: Metadata = {
+  title: `${t("admin.comments.page_title")} — CeylonSafety Admin`,
   robots: { index: false, follow: false },
 };
+
+export const dynamic = "force-dynamic";
+
+const STATES: readonly ListableCommentState[] = ["pending", "approved", "rejected"];
+
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `?cursor=<createdAt>|<id>`. Anything else, including a repeated value, means the first page. */
+function parseCursor(value: string | string[] | undefined): CommentCursor | undefined {
+  if (typeof value !== "string") return undefined;
+  const [createdAt, id, ...rest] = value.split("|");
+  if (rest.length > 0 || !TIMESTAMP.test(createdAt) || !UUID.test(id ?? "")) return undefined;
+  return { createdAt, id };
+}
 
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; cursor?: string }>;
+  searchParams: Promise<{ state?: string | string[]; cursor?: string | string[] }>;
 }) {
-  const { state = "pending" } = await searchParams;
-  const validState = ["pending", "approved", "rejected"].includes(state) ? state : "pending";
+  const params = await searchParams;
+  const state = STATES.find((s) => s === params.state) ?? "pending";
+  const cursor = parseCursor(params.cursor);
 
-  const result = await listCommentsForModeration({ state: validState });
-  const comments = result.ok ? result.comments : [];
-  const nextCursor = result.ok ? result.nextCursor : null;
+  let errorCode = "unknown";
+  let data: ModerationListResult | null = null;
+  try {
+    const result = await listCommentsForModeration({ state, cursor });
+    if (result.ok) data = result;
+    else errorCode = result.code;
+  } catch (error) {
+    // Name and message only: the raw object could carry comment text or personal data.
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error(`[admin/comments] listCommentsForModeration threw: ${detail}`);
+  }
+
+  if (data === null) {
+    return (
+      <AdminLoadError
+        heading={t("admin.comments.page_title")}
+        code={errorCode}
+        genericMessage={t("admin.comments.error_generic_load")}
+        notAllowedMessage={t("admin.comments.error_not_allowed")}
+        retryHref="/admin/comments"
+      />
+    );
+  }
+
+  const next = data.nextCursor;
+  const pageLink = "inline-flex min-h-[44px] items-center underline underline-offset-4 hover:text-primary";
 
   return (
-    <main>
-      <h1>{t("admin.comments.page_title")}</h1>
+    <div className="max-w-3xl">
+      <h1 className="mb-6 text-2xl font-semibold">{t("admin.comments.page_title")}</h1>
+
+      <nav aria-label={t("admin.comments.filter_label")} className="mb-4 flex flex-wrap gap-2">
+        {STATES.map((s) => (
+          <Link
+            key={s}
+            href={`?state=${s}`}
+            aria-current={s === state ? "page" : undefined}
+            className={`inline-flex min-h-[44px] items-center rounded-md border px-4 text-sm font-medium ${
+              s === state ? "border-primary bg-primary text-primary-foreground" : "border-input hover:bg-muted"
+            }`}
+          >
+            {t(`admin.comments.filter.${s}`)}
+          </Link>
+        ))}
+      </nav>
+
+      {/* The key drops selection and messages when the tab or page changes. */}
       <CommentQueueClient
-        initialComments={comments}
-        nextCursor={nextCursor}
-        initialState={validState}
+        key={`${state}|${cursor?.createdAt ?? ""}|${cursor?.id ?? ""}`}
+        state={state}
+        comments={data.comments}
       />
-    </main>
+
+      {(cursor || next) && (
+        <nav aria-label={t("admin.comments.pagination_label")} className="mt-4 flex justify-between gap-4 text-sm">
+          {cursor && (
+            <Link href={`?state=${state}`} className={pageLink}>
+              {t("admin.comments.first_page")}
+            </Link>
+          )}
+          {next && (
+            <Link
+              href={`?state=${state}&cursor=${encodeURIComponent(`${next.createdAt}|${next.id}`)}`}
+              className={`${pageLink} ml-auto`}
+            >
+              {t("admin.comments.next_page")}
+            </Link>
+          )}
+        </nav>
+      )}
+    </div>
   );
 }

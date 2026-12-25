@@ -1,335 +1,261 @@
-// S-051: listCommentsForModeration — AC1
+// S-051 AC1 / L-010: listCommentsForModeration — merged article + video queue.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/config", () => ({
-  serverConfig: { supabaseServiceRoleKey: "srk" },
-  publicConfig: { supabaseUrl: "https://test.supabase.co", supabaseAnonKey: "anon" },
-}));
-vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServiceRoleClient: vi.fn(),
-}));
-vi.mock("@/lib/auth/server", () => ({
-  requireStaff: vi.fn(),
-}));
-vi.mock("next/cache", () => ({
-  unstable_noStore: vi.fn(),
-}));
-vi.mock("@/lib/audit/index", () => ({
-  writeAuditRow: vi.fn(),
-}));
-vi.mock("@/lib/admin/today", () => ({
-  getSuperAdminIds: vi.fn(),
-}));
+vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: vi.fn() }));
+vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
+vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
+vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { writeAuditRow } from "@/lib/audit/index";
 import { getSuperAdminIds } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
+import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
-const STAFF_USER = { id: "staff-1", claimedRole: "admin" as const };
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const at = (time: string) => `2026-10-01T${time}+00:00`;
 
-function makeRow(overrides: Record<string, unknown> = {}) {
+function row(n: number, createdAt: string, extra: Record<string, unknown> = {}) {
   return {
-    id: "cmt-1",
-    body: "Great article",
+    id: uuid(n),
+    body: `Comment ${n}`,
     status: "pending",
-    created_at: "2026-10-01T10:00:00Z",
-    article_id: "art-uuid-1",
-    profiles: { display_name: "Alice", deleted_at: null },
-    writer_suspended: false,
-    articles: { title: "Fire Safety", slug: "fire-safety" },
-    moderator: null,
+    created_at: createdAt,
     moderated_at: null,
-    ...overrides,
+    profiles: { display_name: "Alice", status: "active", deleted_at: null },
+    moderator: null,
+    ...extra,
   };
 }
 
-/**
- * makeChain sets up the service-role client mock for the 2-query pattern:
- *   call 1: article_comments → articleRows
- *   call 2: video_comments → empty
- * getSuperAdminIds is mocked separately (returns [] by default in beforeEach).
- */
-function makeChain(articleRows: unknown[]) {
-  const chain: Record<string, unknown> = {};
-  const methods = ["from", "select", "eq", "order", "lt", "or", "gt", "lte", "gte", "is", "neq", "not", "in"];
-  for (const m of methods) {
-    chain[m] = vi.fn().mockReturnThis();
-  }
-  let callCount = 0;
-  chain.range = vi.fn().mockImplementation(() => {
-    callCount++;
-    if (callCount === 1) return Promise.resolve({ data: articleRows, error: null }); // article_comments
-    return Promise.resolve({ data: [], error: null }); // video_comments
+const artRow = (n: number, createdAt: string, extra: Record<string, unknown> = {}) =>
+  row(n, createdAt, {
+    article_id: "art-1",
+    articles: { title: "Fire Safety", slug: "fire-safety", deleted_at: null },
+    ...extra,
   });
-  (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(chain);
-  return chain;
+
+const vidRow = (n: number, createdAt: string, extra: Record<string, unknown> = {}) =>
+  row(n, createdAt, { video_id: "vid-1", videos: { title: "Ladders", deleted_at: null }, ...extra });
+
+function setup(article: unknown[] | Reply = [], video: unknown[] | Reply = []) {
+  const reply = (r: unknown[] | Reply): Reply => (Array.isArray(r) ? { data: r } : r);
+  const fake = fakeSupabase((q) => reply(q.table === "article_comments" ? article : video));
+  vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(fake.client as never);
+  return fake;
+}
+
+async function list(input: Record<string, unknown> = { state: "pending" }) {
+  const result = await listCommentsForModeration(input);
+  if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+  return result;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-  (writeAuditRow as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-  (getSuperAdminIds as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: uuid(99) } } as never);
+  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
 });
 
-describe("listCommentsForModeration", () => {
-  it("AC1: requires comments.moderate permission and writes audit row", async () => {
-    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: "not_allowed" });
-    makeChain([]);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("not_allowed");
-    expect(writeAuditRow).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "permission.denied" })
+describe("queries", () => {
+  it("asks both tables for real columns only", async () => {
+    const fake = setup();
+    await list();
+    const clean = (s?: string) => s?.replace(/\s+/g, " ").trim();
+    expect(fake.queries.map((q) => [q.table, clean(q.select)])).toEqual([
+      [
+        "article_comments",
+        "id, body, status, created_at, moderated_at, article_id, profiles:user_id ( display_name, status, deleted_at ), articles:article_id ( title, slug, deleted_at ), moderator:moderated_by ( display_name )",
+      ],
+      [
+        "video_comments",
+        "id, body, status, created_at, moderated_at, video_id, profiles:user_id ( display_name, status, deleted_at ), videos:video_id ( title, deleted_at ), moderator:moderated_by ( display_name )",
+      ],
+    ]);
+  });
+
+  it.each([
+    ["pending", true],
+    ["approved", false],
+    ["rejected", false],
+  ])("%s: filters by status, orders by (created_at, id), fetches 26", async (state, ascending) => {
+    const fake = setup();
+    await list({ state });
+    for (const q of fake.queries) {
+      expect(q.calls).toEqual([
+        ["eq", "status", state],
+        ["order", "created_at", { ascending }],
+        ["order", "id", { ascending }],
+        ["limit", 26],
+      ]);
+    }
+    expect(fake.queries).toHaveLength(2);
+  });
+
+  it("applies the super-admin exclusion to both queries", async () => {
+    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(1), uuid(2)]);
+    const fake = setup();
+    await list();
+    expect(fake.queries).toHaveLength(2);
+    for (const q of fake.queries) {
+      expect(q.calls).toContainEqual(["not", "user_id", "in", `(${uuid(1)},${uuid(2)})`]);
+    }
+  });
+
+  it.each([
+    ["pending", "gt"],
+    ["approved", "lt"],
+  ])("%s cursor: the same keyset filter on both tables, +00:00 microseconds kept", async (state, op) => {
+    const createdAt = "2026-10-01T10:00:00.123456+00:00";
+    const fake = setup();
+    await list({ state, cursor: { createdAt, id: uuid(5) } });
+    expect(fake.queries).toHaveLength(2);
+    for (const q of fake.queries) {
+      expect(q.calls).toContainEqual([
+        "or",
+        `created_at.${op}.${createdAt},and(created_at.eq.${createdAt},id.${op}.${uuid(5)})`,
+      ]);
+    }
+  });
+
+  it.each([
+    ["bad state", { state: "deleted" }],
+    ["cursor with a filter injection", { cursor: { createdAt: "x),status.eq.pending", id: uuid(1) } }],
+    ["cursor with a bad id", { cursor: { createdAt: at("10:00:00"), id: "1" } }],
+  ])("%s is validation_failed", async (_name, input) => {
+    const fake = setup();
+    expect(await listCommentsForModeration(input)).toEqual({ ok: false, code: "validation_failed" });
+    expect(fake.queries).toEqual([]);
+  });
+
+  it.each(["article_comments", "video_comments"])("a failing %s query is unknown and logged without data", async (table) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = { data: null, error: { code: "42703", message: "no column" } };
+    const ok = [artRow(1, at("10:00:00"))];
+    setup(table === "article_comments" ? failed : ok, table === "video_comments" ? failed : []);
+    expect(await listCommentsForModeration({})).toEqual({ ok: false, code: "unknown" });
+    expect(log).toHaveBeenCalledWith(
+      "[listCommentsForModeration]",
+      expect.any(String),
+      { code: "42703", message: "no column" }
     );
   });
+});
 
-  it("AC1: returns validation_failed for invalid state", async () => {
-    makeChain([]);
-    const result = await listCommentsForModeration({ state: "bogus" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("validation_failed");
-  });
-
-  it("AC1: returns pending comments oldest first by default", async () => {
-    const rows = [makeRow(), makeRow({ id: "cmt-2", created_at: "2026-10-02T10:00:00Z" })];
-    makeChain(rows);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(2);
-      expect(result.comments[0].id).toBe("cmt-1");
-    }
-  });
-
-  it("AC1: maps writerSuspended flag", async () => {
-    makeChain([makeRow({ writer_suspended: true })]);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.comments[0].writerSuspended).toBe(true);
-  });
-
-  it("AC1: includes moderator name and time for decided comments", async () => {
-    const row = makeRow({
-      status: "approved",
-      moderator: { display_name: "Bob" },
-      moderated_at: "2026-10-01T12:00:00Z",
-    });
-    makeChain([row]);
-    const result = await listCommentsForModeration({ state: "approved" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments[0].moderatorName).toBe("Bob");
-      expect(result.comments[0].moderatedAt).toBe("2026-10-01T12:00:00Z");
-    }
-  });
-
-  it("AC1: moderatorName is null when moderator profile was anonymised (EC8)", async () => {
-    const row = makeRow({
-      status: "rejected",
-      moderator: null,
-      moderated_at: "2026-10-01T12:00:00Z",
-    });
-    makeChain([row]);
-    const result = await listCommentsForModeration({ state: "rejected" });
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.comments[0].moderatorName).toBeNull();
-  });
-
-  it("AC1: returns 25 comments when 26 article rows exist (pagination slices merged result)", async () => {
-    // The action merges article + video rows and slices to PAGE_SIZE.
-    // With 26 article rows and 0 video rows, result should have 25 comments.
-    // NOTE: nextCursor is always null (cross-table cursor pagination is a TODO).
-    const rows = Array.from({ length: 26 }, (_, i) =>
-      makeRow({ id: `cmt-${i}`, created_at: `2026-10-${String(i + 1).padStart(2, "0")}T10:00:00Z` })
+describe("mapping", () => {
+  it("maps an article and a video comment", async () => {
+    setup(
+      [artRow(1, at("10:00:00"), { moderator: { display_name: "Bob" }, moderated_at: at("12:00:00") })],
+      [vidRow(2, at("11:00:00"))]
     );
-    makeChain(rows);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(25);
-    }
+    const { comments } = await list();
+    expect(comments).toEqual([
+      {
+        id: uuid(1),
+        body: "Comment 1",
+        status: "pending",
+        contentType: "article",
+        contentTitle: "Fire Safety",
+        contentSlug: "fire-safety",
+        contentId: "art-1",
+        writerDisplayName: "Alice",
+        writerSuspended: false,
+        createdAt: at("10:00:00"),
+        moderatorName: "Bob",
+        moderatedAt: at("12:00:00"),
+      },
+      expect.objectContaining({
+        contentType: "video",
+        contentTitle: "Ladders",
+        contentSlug: null,
+        contentId: "vid-1",
+        moderatorName: null,
+        moderatedAt: null,
+      }),
+    ]);
   });
 
-  it("AC1: nextCursor is null (cross-table cursor pagination is a TODO)", async () => {
-    makeChain([makeRow()]);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.nextCursor).toBeNull();
+  it("soft-deleted or missing content has null title and slug", async () => {
+    const gone = at("09:00:00");
+    setup(
+      [
+        artRow(1, at("10:00:00"), { articles: { title: "Old", slug: "old", deleted_at: gone } }),
+        artRow(2, at("10:00:01"), { articles: null }),
+      ],
+      [vidRow(3, at("10:00:02"), { videos: { title: "Old", deleted_at: gone } })]
+    );
+    const { comments } = await list();
+    expect(comments.map((c) => [c.contentTitle, c.contentSlug])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
   });
 
-  it("EC5: anonymised writer (profiles null) shows 'Deleted user'", async () => {
-    makeChain([makeRow({ profiles: null })]);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.comments[0].writerDisplayName).toBe("Deleted user");
+  it.each([
+    ["article", artRow],
+    ["video", vidRow],
+  ])("flags a suspended %s comment writer", async (type, make) => {
+    const rows = [make(1, at("10:00:00"), { profiles: { display_name: "Sam", status: "suspended", deleted_at: null } })];
+    setup(type === "article" ? rows : [], type === "video" ? rows : []);
+    const { comments } = await list();
+    expect(comments[0]).toMatchObject({ writerSuspended: true, writerDisplayName: "Sam" });
   });
 
-  it("EC3: comment on a deleted article (articles null) still appears with empty contentTitle and contentSlug", async () => {
-    makeChain([makeRow({ articles: null })]);
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(1);
-      expect(result.comments[0].contentTitle).toBe("");
-      expect(result.comments[0].contentSlug).toBe("");
-      expect(result.comments[0].contentType).toBe("article");
-    }
+  it.each([
+    ["missing", null],
+    ["deleted", { display_name: "X", status: "active", deleted_at: at("09:00:00") }],
+    ["anonymised", { display_name: "X", status: "anonymised", deleted_at: null }],
+  ])("a %s writer has no display name", async (_name, profiles) => {
+    setup([artRow(1, at("10:00:00"), { profiles })]);
+    const { comments } = await list();
+    expect(comments[0]).toMatchObject({ writerDisplayName: null, writerSuspended: false });
+  });
+});
+
+describe("merge and pagination", () => {
+  // Same instant in both tables, plus fractions that a plain millisecond compare would tie.
+  const early = at("10:00:00");
+  const micro1 = at("10:00:00.000001");
+  const micro2 = at("10:00:00.000002");
+
+  it("pending: oldest first, microseconds respected, ties broken by id across tables", async () => {
+    setup(
+      [artRow(2, early), artRow(3, micro2)],
+      [vidRow(1, early), vidRow(4, micro1)]
+    );
+    const { comments, nextCursor } = await list();
+    expect(comments.map((c) => c.id)).toEqual([uuid(1), uuid(2), uuid(4), uuid(3)]);
+    expect(nextCursor).toBeNull();
   });
 
-  // ── L-010: new tests (all should FAIL until implementation is updated) ───────
-
-  it("L-010: excludes super-admin's own pending comments", async () => {
-    // getSuperAdminIds returns [saId]; the action passes that to .not("user_id","in",...)
-    // The DB-side filtering is what actually excludes comments; we verify that the action
-    // calls getSuperAdminIds and passes the exclusion. We simulate by having the article_comments
-    // query return 0 rows (as the DB would after filtering) when SA IDs are non-empty.
-    const saId = "sa-user-1";
-    (getSuperAdminIds as ReturnType<typeof vi.fn>).mockResolvedValue([saId]);
-    // article_comments returns 0 rows (SA excluded by DB); video_comments also 0
-    makeChain([]);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(0);
-      // Verify getSuperAdminIds was called
-      expect(getSuperAdminIds).toHaveBeenCalledOnce();
-    }
+  it("approved: newest first, ties broken by id descending", async () => {
+    setup(
+      [artRow(3, micro2), artRow(2, early)],
+      [vidRow(4, micro1), vidRow(1, early)]
+    );
+    const { comments } = await list({ state: "approved" });
+    expect(comments.map((c) => c.id)).toEqual([uuid(3), uuid(4), uuid(2), uuid(1)]);
   });
 
-  it("L-010: includes video comments in the pending list", async () => {
-    const articleComment = makeRow({ id: "cmt-article-1" });
-    const videoComment = {
-      id: "cmt-video-1",
-      body: "Great video",
-      status: "pending",
-      created_at: "2026-10-01T11:00:00Z",
-      profiles: { display_name: "Bob", deleted_at: null },
-      writer_suspended: false,
-      videos: { title: "Fire Safety Video" },
-      video_id: "vid-uuid-1",
-      moderator: null,
-      moderated_at: null,
-    };
-
-    const chain: Record<string, unknown> = {};
-    const methods = ["from", "select", "eq", "order", "lt", "or", "gt", "lte", "gte", "is", "neq", "not", "in"];
-    for (const m of methods) {
-      chain[m] = vi.fn().mockReturnThis();
-    }
-    let rangeCallCount = 0;
-    chain.range = vi.fn().mockImplementation(() => {
-      rangeCallCount++;
-      if (rangeCallCount === 1) return Promise.resolve({ data: [articleComment], error: null }); // article_comments
-      return Promise.resolve({ data: [videoComment], error: null }); // video_comments
-    });
-    (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(chain);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(2);
-    }
+  it("returns 25 of the merged rows with the last returned row as cursor", async () => {
+    const stamp = (i: number) => at(`10:00:${String(i).padStart(2, "0")}.123456`);
+    setup(
+      Array.from({ length: 13 }, (_, i) => artRow(2 * i, stamp(2 * i))),
+      Array.from({ length: 13 }, (_, i) => vidRow(2 * i + 1, stamp(2 * i + 1)))
+    );
+    const { comments, nextCursor } = await list();
+    expect(comments).toHaveLength(25);
+    expect(nextCursor).toEqual({ createdAt: stamp(24), id: uuid(24) });
   });
 
-  it("L-010: shows contentType=video for video comments", async () => {
-    const videoComment = {
-      id: "cmt-video-1",
-      body: "Nice video",
-      status: "pending",
-      created_at: "2026-10-01T11:00:00Z",
-      profiles: { display_name: "Carol", deleted_at: null },
-      writer_suspended: false,
-      videos: { title: "Safety Signs 101" },
-      video_id: "vid-uuid-2",
-      moderator: null,
-      moderated_at: null,
-    };
-
-    const chain: Record<string, unknown> = {};
-    const methods = ["from", "select", "eq", "order", "lt", "or", "gt", "lte", "gte", "is", "neq", "not", "in"];
-    for (const m of methods) {
-      chain[m] = vi.fn().mockReturnThis();
-    }
-    let rangeCallCount = 0;
-    chain.range = vi.fn().mockImplementation(() => {
-      rangeCallCount++;
-      if (rangeCallCount === 1) return Promise.resolve({ data: [], error: null }); // article_comments
-      return Promise.resolve({ data: [videoComment], error: null }); // video_comments
-    });
-    (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(chain);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(1);
-      expect(result.comments[0].contentType).toBe("video");
-      expect(result.comments[0].contentSlug).toBe("");
-      expect(result.comments[0].contentId).toBe("vid-uuid-2");
-    }
-  });
-
-  it("L-010: shows contentType=article for article comments", async () => {
-    const articleComment = makeRow({ id: "cmt-article-99", article_id: "art-uuid-99" });
-    makeChain([articleComment]);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments).toHaveLength(1);
-      expect(result.comments[0].contentType).toBe("article");
-      expect(result.comments[0].contentSlug).toBe("fire-safety");
-      expect(result.comments[0].contentId).toBe("art-uuid-99");
-    }
-  });
-
-  it("L-010: deleted article shows empty contentTitle", async () => {
-    const articleComment = makeRow({ id: "cmt-article-del", articles: null, article_id: "art-uuid-del" });
-    makeChain([articleComment]);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments[0].contentTitle).toBe("");
-    }
-  });
-
-  it("L-010: deleted video shows empty contentTitle", async () => {
-    const videoComment = {
-      id: "cmt-video-del",
-      body: "Gone video",
-      status: "pending",
-      created_at: "2026-10-01T11:00:00Z",
-      profiles: { display_name: "Dave", deleted_at: null },
-      writer_suspended: false,
-      videos: null,
-      video_id: "vid-uuid-del",
-      moderator: null,
-      moderated_at: null,
-    };
-
-    const chain: Record<string, unknown> = {};
-    const methods = ["from", "select", "eq", "order", "lt", "or", "gt", "lte", "gte", "is", "neq", "not", "in"];
-    for (const m of methods) {
-      chain[m] = vi.fn().mockReturnThis();
-    }
-    let rangeCallCount = 0;
-    chain.range = vi.fn().mockImplementation(() => {
-      rangeCallCount++;
-      if (rangeCallCount === 1) return Promise.resolve({ data: [], error: null }); // article_comments
-      return Promise.resolve({ data: [videoComment], error: null }); // video_comments
-    });
-    (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(chain);
-
-    const result = await listCommentsForModeration({ state: "pending" });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.comments[0].contentTitle).toBe("");
-    }
+  it("exactly 25 rows has no next page", async () => {
+    setup(Array.from({ length: 25 }, (_, i) => artRow(i, at("10:00:00"))));
+    const { comments, nextCursor } = await list();
+    expect(comments).toHaveLength(25);
+    expect(nextCursor).toBeNull();
   });
 });

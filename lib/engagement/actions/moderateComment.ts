@@ -5,14 +5,14 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
-import { purgeArticle } from "@/lib/cache/purge";
-import type { ModerateAction, ModerateCommentResult } from "@/types/comment";
+import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
+import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
+import type { CommentStatus, ModerateAction, ModerateCommentResult } from "@/types/comment";
 import type { AuditEventName } from "@/types/audit";
 
-import { ANON_ACTOR } from "@/lib/engagement/actions/constants";
-
 const moderateInputSchema = z.object({
-  commentId: z.string().uuid(),
+  id: z.string().uuid(),
+  contentType: z.enum(["article", "video"]),
   action: z.enum(["approve", "reject", "delete", "restore"]),
 });
 
@@ -30,109 +30,94 @@ const AUDIT_ACTION: Record<ModerateAction, AuditEventName> = {
   restore: "comment.restore",
 };
 
-const TARGET_STATUS: Record<ModerateAction, string> = {
+// delete removes the row, so it has no target status.
+const TARGET_STATUS: Record<Exclude<ModerateAction, "delete">, CommentStatus> = {
   approve: "approved",
   reject:  "rejected",
-  delete:  "deleted",
   restore: "approved",
 };
 
 // approve and delete both use the stricter 10/min destructive bucket (AC9)
 const DESTRUCTIVE: ModerateAction[] = ["delete", "approve"];
 
-export async function moderateComment(
-  commentId: unknown,
-  action: unknown
-): Promise<ModerateCommentResult> {
+export async function moderateComment(input: unknown): Promise<ModerateCommentResult> {
   // Auth first — actor identity must come from the verified session, not the caller
   const auth = await requireStaff("comments.moderate");
-  if (!auth.ok) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId: ANON_ACTOR,
-        entityType: "comment",
-        entityId: "",
-        after: { permission: "comments.moderate" },
-      });
-    } catch {}
-    return { ok: false, code: "not_allowed" };
-  }
+  if (!auth.ok) return refuseStaff(auth.code);
 
   const actorId = auth.user.id;
 
-  const parsed = moderateInputSchema.safeParse({ commentId, action });
+  const parsed = moderateInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "validation_failed" };
-  const validCommentId = parsed.data.commentId;
-  const validAction = parsed.data.action as ModerateAction;
+  const { id, contentType, action } = parsed.data;
 
-  // Rate limit: destructive actions (approve + delete) use the stricter 10/min bucket
-  const isDestructive = DESTRUCTIVE.includes(validAction);
-  const limitResult = isDestructive
+  const limitResult = DESTRUCTIVE.includes(action)
     ? await checkAdminDestructiveLimit(actorId)
     : await checkAdminWriteLimit(actorId);
   if (!limitResult.ok) return { ok: false, code: "rate_limited" };
 
   const sb = createSupabaseServiceRoleClient();
+  const isArticle = contentType === "article";
+  const table = isArticle ? "article_comments" : "video_comments";
 
-  // Fetch comment
-  const { data: comment, error: fetchError } = await sb
-    .from("article_comments")
-    .select("id, status, article_id, profiles:user_id ( suspended_at )")
-    .eq("id", validCommentId)
-    .single();
+  const { data: comment, error: fetchError } = isArticle
+    ? await sb.from("article_comments").select("id, status, article_id").eq("id", id).maybeSingle()
+    : await sb.from("video_comments").select("id, status, video_id").eq("id", id).maybeSingle();
 
-  if (fetchError || !comment) return { ok: false, code: "not_found" };
+  if (fetchError) return failed(fetchError);
+  if (!comment) return { ok: false, code: "not_found" };
 
-  const currentStatus = (comment as Record<string, unknown>)["status"] as string;
-  const articleId = (comment as Record<string, unknown>)["article_id"] as string;
-  const legal = LEGAL[currentStatus] ?? [];
+  const currentStatus = comment.status;
+  const contentId = "article_id" in comment ? comment.article_id : comment.video_id;
 
-  // Check wrong-state transition
-  if (!legal.includes(validAction)) {
-    const isAlreadyDone =
-      (validAction === "approve" && currentStatus === "approved") ||
-      (validAction === "reject" && currentStatus === "rejected") ||
-      (validAction === "restore" && currentStatus === "approved") ||
-      (validAction === "delete" && currentStatus === "deleted");
+  if (!(LEGAL[currentStatus] ?? []).includes(action)) {
+    const isAlreadyDone = action !== "delete" && TARGET_STATUS[action] === currentStatus;
     return { ok: false, code: "validation_failed", reason: isAlreadyDone ? "already_done" : "wrong_state" };
   }
 
-  const now = new Date().toISOString();
-
-  // Atomic conditional UPDATE — guards EC2 (concurrent moderators).
-  // The WHERE status = currentStatus clause means only one concurrent call wins;
-  // the second gets 0 rows updated and returns already_done.
-  const { data: updated, error: updateError } = await (sb
-    .from("article_comments")
-    .update({
-      status: TARGET_STATUS[validAction],
-      moderated_by: actorId,
-      moderated_at: now,
-    })
-    .eq("id", validCommentId)
+  // The status filter makes the write atomic (EC2): of two concurrent moderators
+  // only one gets a row back.
+  const write =
+    action === "delete"
+      ? sb.from(table).delete()
+      : sb.from(table).update({
+          status: TARGET_STATUS[action],
+          moderated_by: actorId,
+          moderated_at: new Date().toISOString(),
+        });
+  const { data: written, error: writeError } = await write
+    .eq("id", id)
     .eq("status", currentStatus)
-    .select("id") as unknown as Promise<{ data: { id: string }[] | null; error: unknown }>);
+    .select("id");
 
-  if (updateError) return { ok: false, code: "unknown" };
-  if (!updated || updated.length === 0) {
+  if (writeError) return failed(writeError);
+  if (!written || written.length === 0) {
     return { ok: false, code: "validation_failed", reason: "already_done" };
   }
 
-  // Write audit row
   try {
     await writeAuditRow({
-      action: AUDIT_ACTION[validAction],
+      action: AUDIT_ACTION[action],
       actorId,
       entityType: "comment",
-      entityId: validCommentId,
-      after: { status: TARGET_STATUS[validAction] },
+      entityId: id,
+      after: {
+        ...(action !== "delete" && { status: TARGET_STATUS[action] }),
+        contentType,
+        contentId,
+      },
     });
   } catch {}
 
-  // Purge cache
-  const purgeResult = await purgeArticle(articleId, "publish", actorId);
+  const purgeResult = isArticle
+    ? await purgeArticle(contentId, "publish", actorId)
+    : await purgeVideo(contentId, actorId);
   if (!purgeResult.ok) return { ok: false, code: "purge_failed" };
 
   return { ok: true };
+}
+
+function failed(error: { code: string; message: string }): ModerateCommentResult {
+  console.error("[moderateComment]", "query failed", { code: error.code, message: error.message });
+  return { ok: false, code: "unknown" };
 }

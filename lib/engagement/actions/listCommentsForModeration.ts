@@ -4,24 +4,49 @@ import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { writeAuditRow } from "@/lib/audit/index";
 import { getSuperAdminIds } from "@/lib/admin/today";
-import type { ListableCommentState, ModerationRow, ModerationListResult } from "@/types/comment";
-
-import { ANON_ACTOR } from "@/lib/engagement/actions/constants";
+import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
+import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
+import type { ErrorCode } from "@/types/auth";
+import type { ModerationRow, ModerationListResult } from "@/types/comment";
 
 const PAGE_SIZE = 25;
 
 const listInputSchema = z.object({
-  state: z.enum(["pending", "approved", "rejected"] as [ListableCommentState, ...ListableCommentState[]]).default("pending"),
-  // TODO(L-010): cursor pagination is disabled while merging two tables (article + video).
-  // A keyset cursor across two tables requires client-side merging and re-sorting.
-  // Implement cursor-based pagination in a follow-up story once the UI is wired.
+  state: z.enum(["pending", "approved", "rejected"]).default("pending"),
+  // Passed into a PostgREST filter string, so both parts are strictly validated.
+  cursor: z
+    .object({
+      createdAt: z.string().datetime({ offset: true }),
+      id: z.string().uuid(),
+    })
+    .optional(),
 });
 
 type ListResult =
   | ({ ok: true } & ModerationListResult)
-  | { ok: false; code: "not_allowed" | "validation_failed" | "unknown" };
+  | { ok: false; code: ErrorCode };
+
+/** Postgres timestamps carry microseconds, which Date alone would drop. */
+function microseconds(timestamp: string): number {
+  const fraction = /\.(\d+)/.exec(timestamp)?.[1] ?? "";
+  return Date.parse(timestamp.replace(/\.\d+/, "")) * 1000 + Number(fraction.padEnd(6, "0").slice(0, 6));
+}
+
+/** Same (created_at, id) order as the two queries. */
+function compareRows(a: ModerationRow, b: ModerationRow): number {
+  return microseconds(a.createdAt) - microseconds(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+type Writer = { display_name: string; status: string; deleted_at: string | null } | null;
+
+function writerFields(profile: Writer) {
+  const gone = !profile || profile.deleted_at !== null || profile.status === "anonymised";
+  return {
+    writerDisplayName: gone ? null : profile.display_name,
+    writerSuspended: profile?.status === "suspended",
+  };
+}
 
 export async function listCommentsForModeration(
   input: unknown
@@ -29,162 +54,105 @@ export async function listCommentsForModeration(
   unstable_noStore();
 
   const auth = await requireStaff("comments.moderate");
-  if (!auth.ok) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId: ANON_ACTOR,
-        entityType: "comment",
-        entityId: "",
-        after: { permission: "comments.moderate" },
-      });
-    } catch {}
-    return { ok: false, code: "not_allowed" };
-  }
+  if (!auth.ok) return refuseStaff(auth.code);
 
   const parsed = listInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "validation_failed" };
-  const { state } = parsed.data;
+  const { state, cursor } = parsed.data;
 
-  const sb = createSupabaseServiceRoleClient();
+  const ascending = state === "pending";
+  const op = ascending ? "gt" : "lt";
+  const after =
+    cursor &&
+    `created_at.${op}.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.${op}.${cursor.id})`;
 
   try {
-    // Fetch super_admin IDs to exclude their comments from the moderation queue.
+    const sb = createSupabaseServiceRoleClient();
     const saIds = await getSuperAdminIds();
 
-    type ArticleRawRow = {
-      id: string;
-      body: string;
-      status: string;
-      created_at: string;
-      writer_suspended: boolean | null;
-      moderated_at: string | null;
-      article_id: string;
-      profiles: { display_name: string; deleted_at: string | null } | null;
-      articles: { title: string; slug: string } | null;
-      moderator: { display_name: string } | null;
-    };
-
-    type VideoRawRow = {
-      id: string;
-      body: string;
-      status: string;
-      created_at: string;
-      moderated_at: string | null;
-      video_id: string;
-      profiles: { display_name: string; deleted_at: string | null; suspended_at: string | null } | null;
-      videos: { title: string } | null;
-      moderator: { display_name: string } | null;
-    };
-
-    // ── Article comments query ────────────────────────────────────────────────
-    type ArtChain = {
-      not: (col: string, op: string, val: string) => ArtChain;
-      eq: (col: string, val: unknown) => ArtChain;
-      order: (col: string, opts: { ascending: boolean }) => {
-        range: (from: number, to: number) => Promise<{ data: ArticleRawRow[] | null; error: unknown }>;
-      };
-    };
-
-    let artQuery = (sb
+    let articleQuery = sb
       .from("article_comments")
       .select(
-        `id, body, status, created_at, writer_suspended, article_id,
-         profiles:user_id ( display_name, deleted_at ),
-         articles:article_id ( title, slug ),
-         moderator:moderated_by ( display_name ),
-         moderated_at`
+        `id, body, status, created_at, moderated_at, article_id,
+         profiles:user_id ( display_name, status, deleted_at ),
+         articles:article_id ( title, slug, deleted_at ),
+         moderator:moderated_by ( display_name )`
       )
-      .eq("status", state) as unknown) as ArtChain;
-
-    if (saIds.length > 0) {
-      artQuery = artQuery.not("user_id", "in", `(${saIds.join(",")})`);
-    }
-
-    const order = state === "pending" ? { ascending: true } : { ascending: false };
-    const { data: artData, error: artError } = await (artQuery as unknown as {
-      order: (col: string, opts: { ascending: boolean }) => {
-        range: (from: number, to: number) => Promise<{ data: ArticleRawRow[] | null; error: unknown }>;
-      };
-    }).order("created_at", order).range(0, PAGE_SIZE);
-
-    if (artError) return { ok: false, code: "unknown" };
-
-    // ── Video comments query ──────────────────────────────────────────────────
-    type VidChain = {
-      not: (col: string, op: string, val: string) => VidChain;
-      eq: (col: string, val: unknown) => VidChain;
-      order: (col: string, opts: { ascending: boolean }) => {
-        range: (from: number, to: number) => Promise<{ data: VideoRawRow[] | null; error: unknown }>;
-      };
-    };
-
-    let vidQuery = (sb
+      .eq("status", state);
+    let videoQuery = sb
       .from("video_comments")
       .select(
-        `id, body, status, created_at, video_id,
-         profiles:user_id ( display_name, deleted_at, suspended_at ),
-         videos:video_id ( title ),
-         moderator:moderated_by ( display_name ),
-         moderated_at`
+        `id, body, status, created_at, moderated_at, video_id,
+         profiles:user_id ( display_name, status, deleted_at ),
+         videos:video_id ( title, deleted_at ),
+         moderator:moderated_by ( display_name )`
       )
-      .eq("status", state) as unknown) as VidChain;
+      .eq("status", state);
 
-    if (saIds.length > 0) {
-      vidQuery = vidQuery.not("user_id", "in", `(${saIds.join(",")})`);
+    if (after) {
+      articleQuery = articleQuery.or(after);
+      videoQuery = videoQuery.or(after);
     }
 
-    const { data: vidData, error: vidError } = await (vidQuery as unknown as {
-      order: (col: string, opts: { ascending: boolean }) => {
-        range: (from: number, to: number) => Promise<{ data: VideoRawRow[] | null; error: unknown }>;
+    // One row more than a page from each table tells whether anything is left.
+    const [articles, videos] = await Promise.all([
+      excludeSuperAdmins(articleQuery, saIds)
+        .order("created_at", { ascending })
+        .order("id", { ascending })
+        .limit(PAGE_SIZE + 1),
+      excludeSuperAdmins(videoQuery, saIds)
+        .order("created_at", { ascending })
+        .order("id", { ascending })
+        .limit(PAGE_SIZE + 1),
+    ]);
+
+    const error = articles.error ?? videos.error;
+    if (error) {
+      console.error("[listCommentsForModeration]", "query failed", { code: error.code, message: error.message });
+      return { ok: false, code: "unknown" };
+    }
+
+    const articleRows = (articles.data ?? []).map((r): ModerationRow => {
+      const article = r.articles && !r.articles.deleted_at ? r.articles : null;
+      return {
+        id: r.id,
+        body: r.body,
+        status: state,
+        contentType: "article",
+        contentTitle: article?.title ?? null,
+        contentSlug: article?.slug ?? null,
+        contentId: r.article_id,
+        ...writerFields(r.profiles),
+        createdAt: r.created_at,
+        moderatorName: r.moderator?.display_name ?? null,
+        moderatedAt: r.moderated_at,
       };
-    }).order("created_at", order).range(0, PAGE_SIZE);
-
-    if (vidError) return { ok: false, code: "unknown" };
-
-    // ── Merge and sort ────────────────────────────────────────────────────────
-    const artRows = (artData ?? []).map((r): ModerationRow & { _sortKey: string } => ({
-      id: r.id,
-      body: r.body,
-      status: r.status as ListableCommentState,
-      contentType: "article",
-      contentTitle: r.articles?.title ?? "",
-      contentSlug: r.articles?.slug ?? "",
-      contentId: r.article_id,
-      writerDisplayName: r.profiles?.display_name ?? "Deleted user",
-      writerSuspended: Boolean(r.writer_suspended),
-      createdAt: r.created_at,
-      moderatorName: r.moderator?.display_name ?? null,
-      moderatedAt: r.moderated_at ?? null,
-      _sortKey: r.created_at,
-    }));
-
-    const vidRows = (vidData ?? []).map((r): ModerationRow & { _sortKey: string } => ({
-      id: r.id,
-      body: r.body,
-      status: r.status as ListableCommentState,
-      contentType: "video",
-      contentTitle: r.videos?.title ?? "",
-      contentSlug: "",
-      contentId: r.video_id,
-      writerDisplayName: r.profiles?.display_name ?? "Deleted user",
-      writerSuspended: Boolean(r.profiles?.suspended_at),
-      createdAt: r.created_at,
-      moderatorName: r.moderator?.display_name ?? null,
-      moderatedAt: r.moderated_at ?? null,
-      _sortKey: r.created_at,
-    }));
-
-    const merged = [...artRows, ...vidRows].sort((a, b) => {
-      const cmp = a._sortKey < b._sortKey ? -1 : a._sortKey > b._sortKey ? 1 : 0;
-      return state === "pending" ? cmp : -cmp;
     });
+    const videoRows = (videos.data ?? []).map((r): ModerationRow => ({
+      id: r.id,
+      body: r.body,
+      status: state,
+      contentType: "video",
+      contentTitle: r.videos && !r.videos.deleted_at ? r.videos.title : null,
+      contentSlug: null,
+      contentId: r.video_id,
+      ...writerFields(r.profiles),
+      createdAt: r.created_at,
+      moderatorName: r.moderator?.display_name ?? null,
+      moderatedAt: r.moderated_at,
+    }));
 
-    const comments: ModerationRow[] = merged.slice(0, PAGE_SIZE).map(({ _sortKey, ...rest }) => { void _sortKey; return rest; });
+    const merged = [...articleRows, ...videoRows].sort((a, b) =>
+      ascending ? compareRows(a, b) : compareRows(b, a)
+    );
+    const comments = merged.slice(0, PAGE_SIZE);
+    const last = comments[comments.length - 1];
+    const nextCursor =
+      merged.length > PAGE_SIZE ? { createdAt: last.createdAt, id: last.id } : null;
 
-    // TODO(L-010): nextCursor is always null while cross-table cursor pagination is not implemented.
-    return { ok: true, comments, nextCursor: null };
-  } catch {
+    return { ok: true, comments, nextCursor };
+  } catch (e) {
+    console.error("[listCommentsForModeration]", "failed", { message: (e as Error).message });
     return { ok: false, code: "unknown" };
   }
 }
