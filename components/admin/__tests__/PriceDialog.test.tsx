@@ -165,4 +165,51 @@ describe("PriceDialog", () => {
     await waitFor(() => expect(onPriceChange).toHaveBeenCalledWith(120000, "2026-11-02T00:00:00Z"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
+
+  // L-008 F4: PriceDialog sends updatedAt to changeDocumentPrice
+  it("L-008 F4: sends updatedAt prop to changeDocumentPrice", async () => {
+    const user = userEvent.setup();
+    render(<PriceDialog {...BASE_PROPS} updatedAt="2026-11-01T00:00:00Z" />);
+
+    mockChange.mockResolvedValue({
+      ok: true,
+      documentId: "doc-1",
+      newPriceCents: 120000,
+      updatedAt: "2026-11-02T00:00:00Z",
+    } satisfies ChangeDocumentPriceResult);
+
+    await user.click(screen.getByRole("button", { name: "Change price" }));
+    const input = screen.getByPlaceholderText("Enter new price in LKR");
+    await user.tripleClick(input);
+    await user.type(input, "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+
+    await waitFor(() =>
+      expect(mockChange).toHaveBeenCalledWith(
+        expect.objectContaining({ updatedAt: "2026-11-01T00:00:00Z" })
+      )
+    );
+  });
+
+  // L-008 F6: promise rejection clears busy state and shows errors.unknown
+  it("L-008 F6: promise rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockChange.mockRejectedValue(new Error("Network error"));
+
+    render(<PriceDialog {...BASE_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Change price" }));
+
+    const input = screen.getByPlaceholderText("Enter new price in LKR");
+    await user.tripleClick(input);
+    await user.type(input, "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+
+    // Button re-enabled (not stuck in saving state)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm change" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
 });

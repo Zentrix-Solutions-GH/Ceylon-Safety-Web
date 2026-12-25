@@ -1,6 +1,6 @@
 // S-073: DocumentLanguageFiles — AC1, AC2, AC3, AC4, EC1, EC2, EC6, EC7
 import * as React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DocumentLanguageFiles } from "../DocumentLanguageFiles";
@@ -37,6 +37,10 @@ function makePptxFile(name = "test.pptx"): File {
 
 function makeTxtFile(name = "wrong.txt"): File {
   return new File(["hello"], name, { type: "text/plain" });
+}
+
+function makeJpegFile(name = "preview.jpg"): File {
+  return new File(["jpeg"], name, { type: "image/jpeg" });
 }
 
 const noop = () => {};
@@ -499,6 +503,488 @@ describe("DocumentLanguageFiles", () => {
     await waitFor(() => {
       expect(screen.getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2);
     });
+    vi.unstubAllGlobals();
+  });
+
+  // L-008 F6: startDocumentFileUpload rejection clears busy and shows errors.unknown
+  it("L-008 F6: start rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockStart.mockRejectedValue(new Error("Network error"));
+
+    render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={noop} />
+    );
+    const inputs = document.querySelectorAll("input[type='file']");
+    await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
+
+    // The upload should not be stuck in Uploading forever
+    await waitFor(() =>
+      expect(screen.queryByText("Uploading…")).not.toBeInTheDocument()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  // L-008 F6: completeDocumentFileUpload rejection clears busy and shows errors.unknown
+  it("L-008 F6: complete rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    const xhrMock = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: vi.fn(), status: 200,
+    };
+    let onloadFn: (() => void) | undefined;
+    xhrMock.addEventListener.mockImplementation((event: string, fn: () => void) => {
+      if (event === "load") onloadFn = fn;
+    });
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => xhrMock));
+
+    mockStart.mockResolvedValue({
+      ok: true,
+      upload: { fileId: "file-fail", uploadUrl: "https://r2.example.com/upload" },
+    } satisfies StartUploadResult);
+    mockComplete.mockRejectedValue(new Error("Network error"));
+
+    render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={noop} />
+    );
+    const inputs = document.querySelectorAll("input[type='file']");
+    await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
+    const capturedOnload = onloadFn;
+    expect(capturedOnload).toBeDefined();
+    capturedOnload!();
+
+    await waitFor(() =>
+      expect(screen.queryByText("Uploading…")).not.toBeInTheDocument()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  // L-008 EC1: stateful parent wrapper — two uploads in flight, both marks survive
+  it("L-008 EC1 (stateful parent): two simultaneous uploads in different languages, both marks survive", async () => {
+    const user = userEvent.setup();
+
+    const xhrMock1 = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() }, addEventListener: vi.fn(), status: 200,
+    };
+    const xhrMock2 = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() }, addEventListener: vi.fn(), status: 200,
+    };
+    let onload1: (() => void) | undefined;
+    let onload2: (() => void) | undefined;
+    xhrMock1.addEventListener.mockImplementation((e: string, fn: () => void) => { if (e === "load") onload1 = fn; });
+    xhrMock2.addEventListener.mockImplementation((e: string, fn: () => void) => { if (e === "load") onload2 = fn; });
+
+    let callCount = 0;
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => callCount++ === 0 ? xhrMock1 : xhrMock2));
+
+    mockStart
+      .mockResolvedValueOnce({ ok: true, upload: { fileId: "file-en", uploadUrl: "https://r2.example.com/en" } } satisfies StartUploadResult)
+      .mockResolvedValueOnce({ ok: true, upload: { fileId: "file-si", uploadUrl: "https://r2.example.com/si" } } satisfies StartUploadResult);
+    mockComplete
+      .mockResolvedValueOnce({ ok: true, fileId: "file-en", status: "ready" } satisfies UploadStatus)
+      .mockResolvedValueOnce({ ok: true, fileId: "file-si", status: "ready" } satisfies UploadStatus);
+
+    // Stateful parent wrapper — mirrors DocumentEditPanels behaviour
+    function StatefulParent() {
+      const [slots, setSlots] = React.useState<DocumentLanguageSlot[]>([
+        { language: "en", full: "missing", previews: ["missing", "missing", "missing"] },
+        { language: "si", full: "missing", previews: ["missing", "missing", "missing"] },
+        { language: "ta", full: "ready", previews: ["ready", "missing", "missing"] },
+      ]);
+      return (
+        <DocumentLanguageFiles
+          documentId="doc-1"
+          slots={slots}
+          onSlotsChange={setSlots}
+        />
+      );
+    }
+
+    const { container } = render(<StatefulParent />);
+
+    const enSection = container.querySelector('[aria-labelledby="lang-en"]') as HTMLElement;
+    const siSection = container.querySelector('[aria-labelledby="lang-si"]') as HTMLElement;
+    const enFullInput = enSection.querySelector('input[type="file"][accept=".pptx"]') as HTMLInputElement;
+    const siFullInput = siSection.querySelector('input[type="file"][accept=".pptx"]') as HTMLInputElement;
+
+    // Start both uploads
+    await user.upload(enFullInput, makePptxFile("en.pptx"));
+    await user.upload(siFullInput, makePptxFile("si.pptx"));
+
+    await waitFor(() =>
+      expect(screen.getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2)
+    );
+
+    // Complete en first, then si — the stale-slots bug would overwrite en's mark
+    expect(onload1).toBeDefined();
+    expect(onload2).toBeDefined();
+    onload1!();
+    onload2!();
+
+    // Both sections must show Ready — this is red against the current implementation
+    await waitFor(() =>
+      expect(within(enSection).getAllByText("Ready").length).toBeGreaterThan(0)
+    );
+    await waitFor(() =>
+      expect(within(siSection).getAllByText("Ready").length).toBeGreaterThan(0)
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  // L-008 EC1 (same language): full and preview1 of the same language complete
+  // before a re-render — both marks must survive. This is RED against slotRef.current
+  // because slotRef only refreshes on re-render, so the second completion spreads the
+  // stale slot and erases the first Ready mark.
+  it("L-008 EC1 (same language): full and preview1 of English complete simultaneously, both marks survive", async () => {
+    const user = userEvent.setup();
+
+    const xhrFull = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() }, addEventListener: vi.fn(), status: 200,
+    };
+    const xhrPreview = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() }, addEventListener: vi.fn(), status: 200,
+    };
+    let onloadFull: (() => void) | undefined;
+    let onloadPreview: (() => void) | undefined;
+    xhrFull.addEventListener.mockImplementation((e: string, fn: () => void) => { if (e === "load") onloadFull = fn; });
+    xhrPreview.addEventListener.mockImplementation((e: string, fn: () => void) => { if (e === "load") onloadPreview = fn; });
+
+    let callCount = 0;
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => callCount++ === 0 ? xhrFull : xhrPreview));
+
+    mockStart
+      .mockResolvedValueOnce({ ok: true, upload: { fileId: "file-en-full", uploadUrl: "https://r2.example.com/en-full" } } satisfies StartUploadResult)
+      .mockResolvedValueOnce({ ok: true, upload: { fileId: "file-en-prev", uploadUrl: "https://r2.example.com/en-prev" } } satisfies StartUploadResult);
+    mockComplete
+      .mockResolvedValueOnce({ ok: true, fileId: "file-en-full", status: "ready" } satisfies UploadStatus)
+      .mockResolvedValueOnce({ ok: true, fileId: "file-en-prev", status: "ready" } satisfies UploadStatus);
+
+    const spy = vi.fn();
+
+    function StatefulParentSameLang() {
+      const [slots, setSlots] = React.useState<DocumentLanguageSlot[]>([
+        { language: "en", full: "missing", previews: ["missing", "missing", "missing"] },
+        { language: "si", full: "ready", previews: ["ready", "missing", "missing"] },
+        { language: "ta", full: "ready", previews: ["ready", "missing", "missing"] },
+      ]);
+      function handleSlotsChange(newSlots: DocumentLanguageSlot[]) {
+        setSlots(newSlots);
+        spy(newSlots);
+      }
+      return (
+        <DocumentLanguageFiles
+          documentId="doc-1"
+          slots={slots}
+          onSlotsChange={handleSlotsChange}
+        />
+      );
+    }
+
+    const { container } = render(<StatefulParentSameLang />);
+
+    const enSection = container.querySelector('[aria-labelledby="lang-en"]') as HTMLElement;
+    const enFullInput = enSection.querySelector('input[type="file"][accept=".pptx"]') as HTMLInputElement;
+    const enPreviewInput = enSection.querySelector('input[type="file"][accept=".png,.jpg,.jpeg,.pdf"]') as HTMLInputElement;
+
+    // Start both uploads (full and preview1 of English)
+    await user.upload(enFullInput, makePptxFile("en.pptx"));
+    await user.upload(enPreviewInput, makeJpegFile("en-preview1.jpg"));
+
+    await waitFor(() =>
+      expect(within(enSection).getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2)
+    );
+
+    // Fire both completions before a re-render — this is the scenario that exposes the bug
+    expect(onloadFull).toBeDefined();
+    expect(onloadPreview).toBeDefined();
+    onloadFull!();
+    onloadPreview!();
+
+    // The last onSlotsChange call must carry both marks ready for English.
+    // With the slotRef bug, the second completion spreads the stale slot and erases full "ready".
+    await waitFor(() => {
+      const calls = spy.mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      const lastSlots = calls[calls.length - 1][0] as DocumentLanguageSlot[];
+      const enSlot = lastSlots.find((s) => s.language === "en")!;
+      expect(enSlot.full).toBe("ready");
+      expect(enSlot.previews[0]).toBe("ready");
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  // ---------------------------------------------------------------------------
+  // L-008 cancel behaviors
+  // ---------------------------------------------------------------------------
+
+  // cancel.1: cancel or unmount during startDocumentFileUpload —
+  //   no XHR created, complete not called, onSlotsChange not called, no error.
+  it("cancel.1: cancel during start call: no XHR created, complete not called, no error", async () => {
+    const user = userEvent.setup();
+
+    let resolveStart!: (val: StartUploadResult) => void;
+    mockStart.mockReturnValueOnce(new Promise<StartUploadResult>((res) => { resolveStart = res; }));
+
+    const xhrCtor = vi.fn();
+    vi.stubGlobal("XMLHttpRequest", xhrCtor);
+
+    const onSlotsChange = vi.fn();
+    render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={onSlotsChange} />
+    );
+
+    const inputs = document.querySelectorAll("input[type='file']");
+    await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
+
+    // Start is in-flight — uploading state must appear
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+
+    // Cancel while start has not yet resolved
+    await user.click(screen.getByRole("button", { name: /Cancel upload/i }));
+
+    // UI returns to idle
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Cancel upload/i })).not.toBeInTheDocument());
+
+    // Resolve the hanging start — the fix must ignore this late result
+    resolveStart({ ok: true, upload: { fileId: "file-c1", uploadUrl: "https://r2.example.com/c1" } });
+
+    // Allow any pending microtasks to drain
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(xhrCtor).not.toHaveBeenCalled();
+    expect(mockComplete).not.toHaveBeenCalled();
+    expect(onSlotsChange).not.toHaveBeenCalled();
+    expect(screen.queryByText("Something went wrong. Please try again.")).not.toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("cancel.1: unmount during start call: no XHR created, complete not called", async () => {
+    const user = userEvent.setup();
+    let resolveStart!: (val: StartUploadResult) => void;
+    mockStart.mockReturnValueOnce(new Promise<StartUploadResult>((res) => { resolveStart = res; }));
+    const xhrCtor = vi.fn(() => ({
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() }, addEventListener: vi.fn(), status: 200,
+    }));
+    vi.stubGlobal("XMLHttpRequest", xhrCtor);
+    const onSlotsChange = vi.fn();
+
+    const { unmount } = render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={onSlotsChange} />
+    );
+    const inputs = document.querySelectorAll("input[type='file']");
+    await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    unmount();
+    resolveStart({ ok: true, upload: { fileId: "file-u1", uploadUrl: "https://r2.example.com/u1" } });
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(xhrCtor).not.toHaveBeenCalled();
+    expect(mockComplete).not.toHaveBeenCalled();
+    expect(onSlotsChange).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  // The input is only visually hidden, so keyboard and screen reader users can reach it.
+  it("file input is disabled while its box is uploading and enabled again after cancel", async () => {
+    const user = userEvent.setup();
+    mockStart.mockReturnValueOnce(new Promise<StartUploadResult>(() => {}));
+    render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={noop} />
+    );
+    const inputs = document.querySelectorAll<HTMLInputElement>("input[type='file']");
+    await user.upload(inputs[0], makePptxFile());
+
+    expect(inputs[0]).toBeDisabled();
+    expect(inputs[1]).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /Cancel upload/i }));
+    expect(inputs[0]).toBeEnabled();
+  });
+
+  // cancel.2: cancel during start call, then choose a second file —
+  //   only the second file's XHR is sent; the late first-attempt result is ignored.
+  it("cancel.2: cancel during first start, then upload second file — only second XHR used", async () => {
+    const user = userEvent.setup();
+
+    let resolveStart1!: (val: StartUploadResult) => void;
+    mockStart
+      .mockReturnValueOnce(new Promise<StartUploadResult>((res) => { resolveStart1 = res; }))
+      .mockResolvedValueOnce({ ok: true, upload: { fileId: "file-c2b", uploadUrl: "https://r2.example.com/c2b" } } satisfies StartUploadResult);
+    mockComplete.mockResolvedValueOnce({ ok: true, fileId: "file-c2b", status: "ready" } satisfies UploadStatus);
+
+    let onloadFn: (() => void) | undefined;
+    const xhrMock = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: vi.fn().mockImplementation((e: string, fn: () => void) => {
+        if (e === "load") onloadFn = fn;
+      }),
+      status: 200,
+    };
+    const xhrCtor = vi.fn(() => xhrMock);
+    vi.stubGlobal("XMLHttpRequest", xhrCtor);
+
+    function StatefulC2() {
+      const [slots, setSlots] = React.useState<DocumentLanguageSlot[]>(allMissingSlots);
+      return <DocumentLanguageFiles documentId="doc-1" slots={slots} onSlotsChange={setSlots} />;
+    }
+    const { container } = render(<StatefulC2 />);
+    const enSection = container.querySelector('[aria-labelledby="lang-en"]') as HTMLElement;
+    const enFullInput = enSection.querySelector('input[type="file"][accept=".pptx"]') as HTMLInputElement;
+
+    // Upload first file — start hangs
+    await user.upload(enFullInput, makePptxFile("first.pptx"));
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+
+    // Cancel
+    await user.click(within(enSection).getByRole("button", { name: /Cancel upload/i }));
+    await waitFor(() => expect(within(enSection).queryByRole("button", { name: /Cancel upload/i })).not.toBeInTheDocument());
+
+    // Upload second file — this start resolves normally
+    await user.upload(enFullInput, makePptxFile("second.pptx"));
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+
+    // Fire the first start late — after the second upload already started
+    resolveStart1({ ok: true, upload: { fileId: "file-c2a", uploadUrl: "https://r2.example.com/c2a" } });
+
+    // Complete the second upload's XHR
+    await waitFor(() => expect(onloadFn).toBeDefined());
+    onloadFn!();
+
+    // Only one XHR instance was created (for the second file)
+    expect(xhrCtor).toHaveBeenCalledTimes(1);
+    // Complete called once and only for the second file
+    expect(mockComplete).toHaveBeenCalledTimes(1);
+    expect(mockComplete).toHaveBeenCalledWith("file-c2b");
+
+    // No error
+    expect(screen.queryByText("Something went wrong. Please try again.")).not.toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  // cancel.3: cancel during XHR transfer — XHR aborted, complete not called, promise settles.
+  it("cancel.3: cancel during XHR transfer: abort called, complete not called, UI returns to idle", async () => {
+    const user = userEvent.setup();
+
+    mockStart.mockResolvedValueOnce({
+      ok: true,
+      upload: { fileId: "file-c3", uploadUrl: "https://r2.example.com/c3" },
+    } satisfies StartUploadResult);
+
+    let abortListener: (() => void) | undefined;
+    const xhrMock = {
+      open: vi.fn(),
+      send: vi.fn(),
+      setRequestHeader: vi.fn(),
+      abort: vi.fn().mockImplementation(() => { abortListener?.(); }),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: vi.fn().mockImplementation((e: string, fn: () => void) => {
+        if (e === "abort") abortListener = fn;
+      }),
+      status: 200,
+    };
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => xhrMock));
+
+    render(
+      <DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={noop} />
+    );
+
+    const inputs = document.querySelectorAll("input[type='file']");
+    await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
+
+    // Wait for XHR to be in flight (Uploading progress shown)
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+
+    // Cancel — should abort the XHR (abort listener fires → promise settles)
+    await user.click(screen.getByRole("button", { name: /Cancel upload/i }));
+
+    // UI returns to idle (no uploading text, no Cancel button)
+    await waitFor(() => {
+      expect(screen.queryByText(/Uploading/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Cancel upload/i })).not.toBeInTheDocument();
+    });
+
+    // XHR abort was called
+    expect(xhrMock.abort).toHaveBeenCalled();
+    // complete not called — promise settled via abort listener
+    expect(mockComplete).not.toHaveBeenCalled();
+    // No error shown
+    expect(screen.queryByText("Something went wrong. Please try again.")).not.toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  // cancel.4: cancel attempt after XHR transfer, while completeDocumentFileUpload is running —
+  //   Cancel button must NOT appear during this phase; if complete succeeds, shows Ready.
+  it("cancel.4: no Cancel button during completeDocumentFileUpload; complete success → shows Ready", async () => {
+    const user = userEvent.setup();
+
+    let resolveComplete!: (val: UploadStatus) => void;
+    mockStart.mockResolvedValueOnce({
+      ok: true,
+      upload: { fileId: "file-c4", uploadUrl: "https://r2.example.com/c4" },
+    } satisfies StartUploadResult);
+    mockComplete.mockReturnValueOnce(
+      new Promise<UploadStatus>((res) => { resolveComplete = res; })
+    );
+
+    let onloadFn: (() => void) | undefined;
+    const xhrMock = {
+      open: vi.fn(),
+      send: vi.fn(),
+      setRequestHeader: vi.fn(),
+      abort: vi.fn(),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: vi.fn().mockImplementation((e: string, fn: () => void) => {
+        if (e === "load") onloadFn = fn;
+      }),
+      status: 200,
+    };
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => xhrMock));
+
+    function StatefulC4() {
+      const [slots, setSlots] = React.useState<DocumentLanguageSlot[]>(allMissingSlots);
+      return <DocumentLanguageFiles documentId="doc-1" slots={slots} onSlotsChange={setSlots} />;
+    }
+    const { container } = render(<StatefulC4 />);
+    const enSection = container.querySelector('[aria-labelledby="lang-en"]') as HTMLElement;
+    const enFullInput = enSection.querySelector('input[type="file"][accept=".pptx"]') as HTMLInputElement;
+
+    await user.upload(enFullInput, makePptxFile());
+
+    // Wait for XHR to be in flight
+    await waitFor(() => expect(onloadFn).toBeDefined());
+
+    // Fire XHR load → entering completing phase
+    onloadFn!();
+
+    // During completing: no Cancel button, but some active upload indicator still visible
+    await waitFor(() =>
+      expect(within(enSection).queryByRole("button", { name: /Cancel upload/i })).not.toBeInTheDocument()
+    );
+    // Progress bar / uploading text still shown (we're in completing, not idle)
+    expect(within(enSection).queryByText(/Uploading/)).toBeInTheDocument();
+
+    // Resolve complete with success
+    resolveComplete({ ok: true, fileId: "file-c4", status: "ready" } satisfies UploadStatus);
+
+    // Box shows Ready
+    await waitFor(() =>
+      expect(within(enSection).queryByText("Ready")).toBeInTheDocument()
+    );
+
     vi.unstubAllGlobals();
   });
 });

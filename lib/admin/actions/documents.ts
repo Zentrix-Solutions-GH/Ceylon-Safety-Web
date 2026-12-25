@@ -492,6 +492,8 @@ export async function changeDocumentPrice(input: {
   newPriceLkr: number;
   confirmedLargeChange?: boolean;
   authenticatorCode?: string;
+  /** Optional optimistic-concurrency token from the last getDocument call. */
+  updatedAt?: string;
 }): Promise<ChangeDocumentPriceResult> {
   // ── Auth ─────────────────────────────────────────────────────────────────
   const auth = await requireStaff("documents.price");
@@ -535,6 +537,16 @@ export async function changeDocumentPrice(input: {
   const doc = docRow as { id: string; price_cents: number; status: string; updated_at: string };
   const oldPriceCents = doc.price_cents;
   const newPriceCents = data.newPriceLkr * 100;
+
+  // ── Optimistic concurrency check (B2) ────────────────────────────────────
+  // Checked before the large-change guard and the drop counter so conflicts
+  // never consume a daily allowance. Comparison via Date.toISOString() handles
+  // both "Z" and Postgres "+00:00" / microsecond formats (same as publish.ts).
+  if (data.updatedAt !== undefined) {
+    if (new Date(doc.updated_at).toISOString() !== new Date(data.updatedAt).toISOString()) {
+      return { ok: false, code: "version_conflict" };
+    }
+  }
 
   // ── Large-change guard (AC8, EC7) ─────────────────────────────────────────
   const changeFraction = Math.abs(newPriceCents - oldPriceCents) / oldPriceCents;

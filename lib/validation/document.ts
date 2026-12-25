@@ -37,6 +37,13 @@ export const changeDocumentPriceSchema = z.object({
     .positive("price must be above 0"),
   confirmedLargeChange: z.boolean().optional().default(false),
   authenticatorCode: z.string().optional(),
+  // Optional optimistic-concurrency token. When present, the action checks that
+  // it represents the same instant as the row's updated_at before proceeding.
+  // Accepts both ISO-8601 "Z" form and the Postgres "+00:00" / microsecond form.
+  updatedAt: z
+    .string()
+    .refine((v) => !isNaN(new Date(v).getTime()), { message: "updatedAt must be a valid date-time string" })
+    .optional(),
 });
 
 export type SaveDocumentSchemaInput = z.input<typeof saveDocumentSchema>;

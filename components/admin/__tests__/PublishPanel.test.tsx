@@ -222,4 +222,48 @@ describe("PublishPanel", () => {
     ).toBeInTheDocument();
     expect(onStatusChange).not.toHaveBeenCalled();
   });
+
+  // L-008 F6: rejected server action (promise rejection) clears busy state and shows errors.unknown
+  it("L-008 F6: publish — promise rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockSet.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} />);
+    const publishBtn = screen.getByRole("button", { name: "Publish" });
+    await user.click(publishBtn);
+
+    // Busy state must clear — button re-enabled
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Publish" })).not.toBeDisabled()
+    );
+    // errors.unknown shown
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("L-008 F6: hide — promise rejection on countArticleRefs clears busy and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockCount.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} status="published" />);
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Hide" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("L-008 F6: setDocumentStatus rejection on hide clears busy and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockCount.mockResolvedValue({ ok: true, count: 0 });
+    mockSet.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} status="published" onStatusChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Hide" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
 });

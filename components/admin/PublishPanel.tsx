@@ -51,7 +51,14 @@ export function PublishPanel({ documentId, status, updatedAt, onStatusChange }: 
     setPurgeWarning(null);
     setPending(true);
 
-    const result = await setDocumentStatus(documentId, "publish", updatedAt);
+    let result;
+    try {
+      result = await setDocumentStatus(documentId, "publish", updatedAt);
+    } catch {
+      setPending(false);
+      setError(errorMessage("unknown"));
+      return;
+    }
     setPending(false);
 
     if (!result.ok) {
@@ -78,7 +85,14 @@ export function PublishPanel({ documentId, status, updatedAt, onStatusChange }: 
     setPurgeWarning(null);
     setPending(true);
 
-    const countResult = await countArticleRefs("document", documentId);
+    let countResult;
+    try {
+      countResult = await countArticleRefs("document", documentId);
+    } catch {
+      setPending(false);
+      setError(errorMessage("unknown"));
+      return;
+    }
     if (!countResult.ok) {
       setPending(false);
       setError(errorMessage(countResult.code));
@@ -98,7 +112,14 @@ export function PublishPanel({ documentId, status, updatedAt, onStatusChange }: 
     setPending(true);
     setHideConfirmCount(null);
 
-    const result = await setDocumentStatus(documentId, "hide", updatedAt);
+    let result;
+    try {
+      result = await setDocumentStatus(documentId, "hide", updatedAt);
+    } catch {
+      setPending(false);
+      setError(errorMessage("unknown"));
+      return;
+    }
     setPending(false);
 
     if (!result.ok) {

@@ -11,11 +11,9 @@ import type { DocumentLanguageSlot, DocumentLanguage } from "@/types/document";
 type SlotKind = "full" | "preview";
 
 interface UploadSlotState {
-  status: "idle" | "uploading" | "failed";
+  status: "idle" | "uploading" | "completing" | "failed";
   error?: string;
   progress: number;
-  /** fileId returned by startDocumentFileUpload, used for XHR cancel */
-  abortController?: AbortController;
 }
 
 interface Props {
@@ -65,13 +63,21 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
   const [state, setState] = React.useState<UploadSlotState>({ status: "idle", progress: 0 });
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const xhrRef = React.useRef<XMLHttpRequest | null>(null);
+  const attemptRef = React.useRef(0);
+
+  function bumpAttempt(): number {
+    const next = ++attemptRef.current;
+    xhrRef.current?.abort();
+    xhrRef.current = null;
+    return next;
+  }
 
   // Abort any in-flight XHR when the component unmounts to avoid stale state updates.
   React.useEffect(() => {
-    return () => { xhrRef.current?.abort(); };
+    return () => { bumpAttempt(); };
   }, []);
 
-  const isUploading = state.status === "uploading";
+  const isUploading = state.status === "uploading" || state.status === "completing";
 
   // displayMark always reflects the server's persisted state so the old "Ready"
   // badge stays visible while a re-upload is in progress (AC4).
@@ -84,16 +90,27 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
       return;
     }
 
+    const attempt = bumpAttempt();
     setState({ status: "uploading", progress: 0 });
 
-    const startResult = await startDocumentFileUpload({
-      documentId,
-      kind,
-      language,
-      sortOrder,
-      format,
-      sizeBytes: file.size,
-    });
+    let startResult;
+    try {
+      startResult = await startDocumentFileUpload({
+        documentId,
+        kind,
+        language,
+        sortOrder,
+        format,
+        sizeBytes: file.size,
+      });
+    } catch {
+      if (attemptRef.current !== attempt) return;
+      setState({ status: "failed", error: errorMessage("unknown"), progress: 0 });
+      return;
+    }
+
+    // Cancelled while start was in-flight — do not create an XHR.
+    if (attemptRef.current !== attempt) return;
 
     if (!startResult.ok) {
       setState({ status: "failed", error: errorMessage(startResult.code), progress: 0 });
@@ -108,6 +125,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
       xhrRef.current = xhr;
 
       xhr.upload.addEventListener("progress", (e) => {
+        if (attemptRef.current !== attempt) return;
         if (e.lengthComputable) {
           setState((s) => ({ ...s, progress: Math.round((e.loaded / e.total) * 100) }));
         }
@@ -115,6 +133,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
 
       xhr.addEventListener("load", async () => {
         xhrRef.current = null;
+        if (attemptRef.current !== attempt) { resolve(); return; }
         // R2 returns non-2xx on rejection; treat those as upload_failed without
         // calling completeDocumentFileUpload (which expects a successful transfer).
         if (xhr.status < 200 || xhr.status >= 300) {
@@ -122,7 +141,19 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
           resolve();
           return;
         }
-        const completeResult = await completeDocumentFileUpload(fileId);
+        // Transfer done — entering completing phase: server may already have the bytes,
+        // so we can no longer offer Cancel.
+        setState((s) => ({ ...s, status: "completing" }));
+        let completeResult;
+        try {
+          completeResult = await completeDocumentFileUpload(fileId);
+        } catch {
+          if (attemptRef.current !== attempt) { resolve(); return; }
+          setState({ status: "failed", error: errorMessage("unknown"), progress: 0 });
+          resolve();
+          return;
+        }
+        if (attemptRef.current !== attempt) { resolve(); return; }
         if (!completeResult.ok) {
           const reason = completeResult.code === "validation_failed" ? (completeResult as { reason?: string }).reason : undefined;
           // upload_failed uses the domain-specific message, not the generic errors.* one
@@ -139,7 +170,14 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
 
       xhr.addEventListener("error", () => {
         xhrRef.current = null;
+        if (attemptRef.current !== attempt) { resolve(); return; }
         setState({ status: "failed", error: t("admin.documents.upload.error.upload_failed"), progress: 0 });
+        resolve();
+      });
+
+      // Settle the promise when aborted so callers are not left hanging.
+      xhr.addEventListener("abort", () => {
+        xhrRef.current = null;
         resolve();
       });
 
@@ -150,10 +188,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
   }
 
   function handleCancel() {
-    if (xhrRef.current) {
-      xhrRef.current.abort();
-      xhrRef.current = null;
-    }
+    bumpAttempt();
     setState({ status: "idle", progress: 0 });
   }
 
@@ -191,13 +226,15 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
               style={{ width: `${state.progress}%` }}
             />
           </div>
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="text-xs text-muted-foreground underline"
-          >
-            {t("admin.documents.upload.cancel")}
-          </button>
+          {state.status === "uploading" && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="text-xs text-muted-foreground underline"
+            >
+              {t("admin.documents.upload.cancel")}
+            </button>
+          )}
         </div>
       ) : state.status === "failed" && state.error ? (
         <div className="space-y-1">
@@ -219,6 +256,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
         type="file"
         accept={kind === "full" ? FULL_ACCEPT : PREVIEW_ACCEPT}
         className="sr-only"
+        disabled={isUploading}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) handleFile(file);
@@ -244,24 +282,17 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
 // LanguageSection — full + preview slots for one language
 // ---------------------------------------------------------------------------
 
+type ReadyMark = { kind: "full" } | { kind: "preview"; idx: number };
+
 interface LanguageSectionProps {
   documentId: string;
   slot: DocumentLanguageSlot;
-  onSlotChange: (slot: DocumentLanguageSlot) => void;
+  /** Report exactly which mark finished so the parent can patch from its own ref. */
+  onMarkReady: (mark: ReadyMark) => void;
 }
 
-function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProps) {
+function LanguageSection({ documentId, slot, onMarkReady }: LanguageSectionProps) {
   const { language, full, previews } = slot;
-
-  function markFullReady() {
-    onSlotChange({ ...slot, full: "ready" });
-  }
-
-  function markPreviewReady(idx: number) {
-    const updated = [...previews] as DocumentLanguageSlot["previews"];
-    updated[idx] = "ready";
-    onSlotChange({ ...slot, previews: updated });
-  }
 
   // Show preview slot N+1 only if slot N is ready
   const showPreview2 = previews[0] === "ready";
@@ -275,7 +306,7 @@ function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProp
         kind="full"
         sortOrder={1}
         serverMark={full}
-        onReady={markFullReady}
+        onReady={() => onMarkReady({ kind: "full" })}
       />
       <FileUploadBox
         documentId={documentId}
@@ -283,7 +314,7 @@ function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProp
         kind="preview"
         sortOrder={1}
         serverMark={previews[0]}
-        onReady={() => markPreviewReady(0)}
+        onReady={() => onMarkReady({ kind: "preview", idx: 0 })}
       />
       {showPreview2 && (
         <FileUploadBox
@@ -292,7 +323,7 @@ function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProp
           kind="preview"
           sortOrder={2}
           serverMark={previews[1]}
-          onReady={() => markPreviewReady(1)}
+          onReady={() => onMarkReady({ kind: "preview", idx: 1 })}
         />
       )}
       {showPreview3 && (
@@ -302,7 +333,7 @@ function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProp
           kind="preview"
           sortOrder={3}
           serverMark={previews[2]}
-          onReady={() => markPreviewReady(2)}
+          onReady={() => onMarkReady({ kind: "preview", idx: 2 })}
         />
       )}
     </div>
@@ -314,8 +345,23 @@ function LanguageSection({ documentId, slot, onSlotChange }: LanguageSectionProp
 // ---------------------------------------------------------------------------
 
 export function DocumentLanguageFiles({ documentId, slots, onSlotsChange }: Props) {
-  function handleSlotChange(lang: DocumentLanguage, updated: DocumentLanguageSlot) {
-    onSlotsChange(slots.map((s) => (s.language === lang ? updated : s)));
+  // slotsRef always holds the latest slots array so that concurrent upload completions
+  // in the same language each read the freshest state, not a stale closure snapshot.
+  const slotsRef = React.useRef(slots);
+  slotsRef.current = slots;
+
+  function handleMarkReady(lang: DocumentLanguage, mark: ReadyMark) {
+    const latest = slotsRef.current.map((s) => {
+      if (s.language !== lang) return s;
+      if (mark.kind === "full") {
+        return { ...s, full: "ready" as const };
+      }
+      const previews = [...s.previews] as DocumentLanguageSlot["previews"];
+      previews[mark.idx] = "ready";
+      return { ...s, previews };
+    });
+    slotsRef.current = latest;
+    onSlotsChange(latest);
   }
 
   return (
@@ -334,7 +380,7 @@ export function DocumentLanguageFiles({ documentId, slots, onSlotsChange }: Prop
             <LanguageSection
               documentId={documentId}
               slot={slot}
-              onSlotChange={(updated) => handleSlotChange(code, updated)}
+              onMarkReady={(mark) => handleMarkReady(code, mark)}
             />
           </section>
         );

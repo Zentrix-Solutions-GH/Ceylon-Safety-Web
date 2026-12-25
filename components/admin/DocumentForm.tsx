@@ -16,6 +16,8 @@ interface Props {
   mode: "create" | "edit";
   document?: AdminDocument;
   categories: Category[];
+  /** Called with the new updatedAt after a successful edit, before router.push. */
+  onSaved?: (updatedAt: string) => void;
 }
 
 type FieldErrors = Partial<Record<string, string>>;
@@ -34,7 +36,7 @@ function mapServerError(code: string): string {
   return t("admin.documents.form_error_unknown");
 }
 
-export function DocumentForm({ mode, document: doc, categories }: Props) {
+export function DocumentForm({ mode, document: doc, categories, onSaved }: Props) {
   const router = useRouter();
 
   const [title, setTitle] = useState(doc?.title ?? "");
@@ -153,6 +155,7 @@ export function DocumentForm({ mode, document: doc, categories }: Props) {
       };
       const result = await saveDocument(input);
       if (result.ok) {
+        onSaved?.(result.updatedAt);
         router.push(`/admin/documents/${result.documentId}/edit`);
       } else {
         setFormError(mapServerError(result.code));
