@@ -9,7 +9,7 @@
 -- Assertion count: 40
 
 BEGIN;
-SELECT plan(40);
+SELECT plan(65);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -163,6 +163,91 @@ SELECT lives_ok(
   $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
      VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'Normal', 'pending')$q$,
   'video: a normal customer insert still works');
+RESET role;
+
+-- ── Staff can read every comment but change none directly ─────────────────
+-- Decisions go through the server actions (service_role), which write the audit log.
+INSERT INTO public.profiles (id, display_name, email, status) VALUES
+  ('10c00000-0000-4000-8000-000000000041', 'Mod Admin', 'mod_admin_l010@test.com', 'active'),
+  ('10c00000-0000-4000-8000-000000000042', 'Mod Super', 'mod_super_l010@test.com', 'active'),
+  ('10c00000-0000-4000-8000-000000000043', 'Mod Editor', 'mod_editor_l010@test.com', 'active');
+INSERT INTO public.user_roles (user_id, role) VALUES
+  ('10c00000-0000-4000-8000-000000000041', 'admin'), ('10c00000-0000-4000-8000-000000000042', 'super_admin'), ('10c00000-0000-4000-8000-000000000043', 'editor');
+
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000041","role":"authenticated"}', true);
+SELECT is((SELECT count(*)::int FROM public.article_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3')), 2,
+  'admin still reads pending and rejected article_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'admin cannot update article_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'admin cannot delete from article_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000041', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'admin cannot insert an approved row into article_comments');
+SELECT is((SELECT count(*)::int FROM public.video_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 2,
+  'admin still reads pending and rejected video_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'admin cannot update video_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'admin cannot delete from video_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000041', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'admin cannot insert an approved row into video_comments');
+SELECT lives_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000041', 'Staff comment', 'pending')$q$,
+  'admin can still post a comment like any reader');
+RESET role;
+
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000042","role":"authenticated"}', true);
+SELECT is((SELECT count(*)::int FROM public.article_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3')), 2,
+  'super_admin still reads pending and rejected article_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'super_admin cannot update article_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'super_admin cannot delete from article_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000042', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'super_admin cannot insert an approved row into article_comments');
+SELECT is((SELECT count(*)::int FROM public.video_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 2,
+  'super_admin still reads pending and rejected video_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'super_admin cannot update video_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'super_admin cannot delete from video_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000042', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'super_admin cannot insert an approved row into video_comments');
+RESET role;
+
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000043","role":"authenticated"}', true);
+SELECT is((SELECT count(*)::int FROM public.article_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3')), 2,
+  'editor still reads pending and rejected article_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'editor cannot update article_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'editor cannot delete from article_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000043', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'editor cannot insert an approved row into article_comments');
+SELECT is((SELECT count(*)::int FROM public.video_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 2,
+  'editor still reads pending and rejected video_comments');
+SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'editor cannot update video_comments directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'editor cannot delete from video_comments directly');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000043', 'Skips moderation', 'approved')$q$,
+  '42501', NULL, 'editor cannot insert an approved row into video_comments');
 RESET role;
 
 -- ── Staff actions run as service_role ─────────────────────────────────────
