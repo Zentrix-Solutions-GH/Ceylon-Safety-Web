@@ -3,6 +3,7 @@ import "server-only";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeDenied } from "@/lib/audit";
 import { buildSessionUser, isWithinStaffWindow } from "@/lib/auth/claims";
+import { readTokenClaims } from "@/lib/auth/token-claims";
 import { ensureProfile } from "@/lib/auth/ensure-profile";
 import type { SessionUser, ActionResult, UserRole } from "@/types/auth";
 
@@ -19,7 +20,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) return null;
-    return buildSessionUser(data.user);
+    return buildSessionUser(data.user, await readTokenClaims(supabase, data.user.id));
   } catch {
     return null;
   }
@@ -63,7 +64,7 @@ export async function requireUser(): Promise<AuthResult> {
       if (!created) return { ok: false, code: "unknown" };
     }
 
-    return { ok: true, user: buildSessionUser(user) };
+    return { ok: true, user: buildSessionUser(user, await readTokenClaims(supabase, user.id)) };
   } catch {
     return { ok: false, code: "unknown" };
   }
@@ -105,7 +106,7 @@ export async function requireActiveAccount(): Promise<AuthResult> {
       return { ok: false, code: "account_suspended" };
     }
 
-    return { ok: true, user: buildSessionUser(user) };
+    return { ok: true, user: buildSessionUser(user, await readTokenClaims(supabase, user.id)) };
   } catch {
     return { ok: false, code: "unknown" };
   }

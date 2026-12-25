@@ -770,6 +770,7 @@ const en = {
   "admin.articles.preview_cover_pending": "Cover image not ready",
   // S-058: Admin authors screen
   "admin.authors.page_title": "Authors",
+  "admin.authors.error_generic": "Could not load the authors.",
   "admin.authors.add_button": "Add author",
   "admin.authors.col_name": "Name",
   "admin.authors.col_status": "Status",

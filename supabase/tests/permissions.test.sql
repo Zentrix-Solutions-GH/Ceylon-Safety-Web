@@ -441,7 +441,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   v_event := jsonb_build_object(
-    'userId', '11111111-0000-0000-0000-000000000001',
+    'user_id', '11111111-0000-0000-0000-000000000001',
     'claims',  '{}'::jsonb
   );
   v_result := private.custom_access_token_hook(v_event);
@@ -460,7 +460,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   v_event := jsonb_build_object(
-    'userId', '11111111-0000-0000-0000-000000000002',
+    'user_id', '11111111-0000-0000-0000-000000000002',
     'claims',  '{}'::jsonb
   );
   v_result := private.custom_access_token_hook(v_event);
@@ -477,7 +477,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   v_event := jsonb_build_object(
-    'userId', '11111111-0000-0000-0000-000000000003',
+    'user_id', '11111111-0000-0000-0000-000000000003',
     'claims',  '{}'::jsonb
   );
   v_result := private.custom_access_token_hook(v_event);
@@ -494,7 +494,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   v_event := jsonb_build_object(
-    'userId', '11111111-0000-0000-0000-000000000004',
+    'user_id', '11111111-0000-0000-0000-000000000004',
     'claims',  '{}'::jsonb
   );
   v_result := private.custom_access_token_hook(v_event);
@@ -513,7 +513,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   v_event := jsonb_build_object(
-    'userId', '11111111-0000-0000-0000-000000000005',
+    'user_id', '11111111-0000-0000-0000-000000000005',
     'claims',  '{}'::jsonb
   );
   v_result := private.custom_access_token_hook(v_event);

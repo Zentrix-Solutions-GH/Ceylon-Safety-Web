@@ -1,13 +1,13 @@
 -- S-048: pgTAP RLS tests — articles and article_refs tables.
 -- Run with: supabase test db (requires Docker + local Supabase stack).
 --
--- Assertion count: 55
+-- Assertion count: 59
 --   articles table: 6, article_refs table: 4, RLS anon: 4, RLS customer: 4,
---   RLS staff: 6, RLS article_refs: 9, S-049 visibility: 3,
+--   RLS staff: 6, RLS article_refs: 13, S-049 visibility: 3,
 --   L-022 seed grants: 1, editor: 7, super_admin: 7, negative controls: 4
 
 BEGIN;
-SELECT plan(55);
+SELECT plan(59);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- L-022: the migrations themselves must grant articles.* to admin and editor.
@@ -224,7 +224,7 @@ SELECT results_eq(
 RESET ROLE;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- RLS: article_refs — staff read all (drafts too), anon and customer none — 9 assertions
+-- RLS: article_refs — staff read all (drafts too), anon and customer none — 13 assertions
 -- ─────────────────────────────────────────────────────────────────────────────
 
 -- seed a ref for the published and for the draft article (service role)
@@ -277,6 +277,40 @@ SELECT results_eq(
     WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
   ARRAY[0],
   'S-048 RLS: customer cannot read refs for draft article'
+);
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.article_refs
+    WHERE article_id = '48aaaaaa-0000-4000-8000-000000000002'$$,
+  ARRAY[0],
+  'L-022 RLS: customer cannot read refs for published article'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
+    VALUES ('48aaaaaa-0000-4000-8000-000000000002','node-cust','media','img/cust.webp')$$,
+  NULL, NULL,
+  'L-022 RLS: customer cannot insert article_refs'
+);
+
+-- RLS blocks UPDATE and DELETE by returning 0 rows (no exception).
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.article_refs SET ref_id = 'img/changed.webp'
+      WHERE article_id = '48aaaaaa-0000-4000-8000-000000000002'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[0],
+  'L-022 RLS: customer cannot update article_refs'
+);
+
+SELECT results_eq(
+  $$WITH del AS (
+      DELETE FROM public.article_refs WHERE article_id = '48aaaaaa-0000-4000-8000-000000000002'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM del$$,
+  ARRAY[0],
+  'L-022 RLS: customer cannot delete article_refs'
 );
 
 RESET ROLE;

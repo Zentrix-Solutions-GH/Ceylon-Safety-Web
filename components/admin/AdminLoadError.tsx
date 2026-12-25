@@ -60,7 +60,12 @@ export default function AdminLoadError({
    */
   function action(): { href: string; label: string } {
     if (entry?.href && entry.labelKey) {
-      return { href: entry.href, label: t(entry.labelKey) };
+      // Signing in again should return to the page that asked for it.
+      const href =
+        code === "reauth_required"
+          ? `${entry.href}?next=${encodeURIComponent(retryHref)}`
+          : entry.href;
+      return { href, label: t(entry.labelKey) };
     }
     return { href: retryHref, label: t("admin.load_error.retry") };
   }

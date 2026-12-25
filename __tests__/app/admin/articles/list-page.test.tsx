@@ -21,14 +21,16 @@ interface Caller {
   totp: boolean;
   role: "super_admin" | "admin" | "editor" | null;
   hasPermission: boolean;
+  hoursSinceSignIn: number;
 }
-const STAFF: Caller = { signedIn: true, totp: true, role: "admin", hasPermission: true };
+const STAFF: Caller = { signedIn: true, totp: true, role: "admin", hasPermission: true, hoursSinceSignIn: 0 };
 let caller: Caller = STAFF;
 
 // Chainable query stub: every builder method returns itself, awaiting it
 // resolves to mockQueryResult.
 let mockQueryResult: { data: unknown; error: unknown; count: number | null };
 const mockArticlesFrom = vi.fn();
+const mockRpc = vi.fn();
 vi.mock("@/lib/supabase/server", () => {
   const query: Record<string, unknown> = {};
   for (const method of ["select", "is", "eq", "not", "gt", "lte", "ilike", "order", "range"]) {
@@ -57,7 +59,7 @@ vi.mock("@/lib/supabase/server", () => {
                   user: {
                     id: "user-1",
                     email: "user@example.test",
-                    last_sign_in_at: new Date().toISOString(),
+                    last_sign_in_at: new Date(Date.now() - caller.hoursSinceSignIn * 3600 * 1000).toISOString(),
                     factors: caller.totp ? [{ factor_type: "totp", status: "verified" }] : [],
                   },
                 },
@@ -74,7 +76,10 @@ vi.mock("@/lib/supabase/server", () => {
         table === "user_roles"
           ? row(caller.role ? { role: caller.role } : null)
           : row({ id: "user-1", status: "active" }),
-      rpc: async () => ({ data: caller.hasPermission }),
+      rpc: async (name: string, args: unknown) => {
+        mockRpc(name, args);
+        return { data: caller.hasPermission };
+      },
     }),
   };
 });
@@ -128,7 +133,7 @@ function expectInlineError() {
 // The way forward is signing in, not reloading the page that just refused.
 function expectSignInLink() {
   const link = screen.getByRole("link", { name: t("admin.load_error.go_to_sign_in") });
-  expect(link).toHaveAttribute("href", "/sign-in");
+  expect(link).toHaveAttribute("href", "/sign-in?next=%2Fadmin%2Farticles");
   expect(screen.queryByRole("link", { name: "Try again" })).toBeNull();
 }
 
@@ -136,6 +141,7 @@ beforeEach(() => {
   mockRedirect.mockClear();
   mockListOverride.mockReset();
   mockArticlesFrom.mockClear();
+  mockRpc.mockClear();
   caller = STAFF;
   mockQueryResult = { data: [], error: null, count: 0 };
 });
@@ -164,7 +170,6 @@ describe("L-022 AC4 — auth codes are not collapsed into a denial", () => {
     expect(mockRedirect).toHaveBeenCalledWith(target);
   });
 
-  // /sign-in is guest-only: a signed-in user sent there is bounced to "/".
   it("reauth_required shows its own message, not the generic error or a redirect", async () => {
     mockListOverride.mockReturnValue({ ok: false, code: "reauth_required" });
     await renderPage();
@@ -191,7 +196,28 @@ describe("L-022 — page access per role", () => {
     await renderPage();
     expect(screen.getByText("First Article")).toBeInTheDocument();
     expect(mockRedirect).not.toHaveBeenCalled();
+    expect(mockRpc.mock.calls).toEqual(
+      role === "super_admin" ? [] : [["has_permission", { p_action: "articles.*" }]]
+    );
   });
+
+  it.each(["admin", "editor"] as const)("%s without articles.* gets the denial", async (role) => {
+    caller = { ...STAFF, role, hasPermission: false };
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT:/admin");
+    expect(mockRedirect.mock.calls).toEqual([["/admin"]]);
+    expectNoArticles();
+  });
+
+  it.each(["super_admin", "admin", "editor"] as const)(
+    "%s signed in 13 hours ago is asked to sign in again",
+    async (role) => {
+      caller = { ...STAFF, role, hoursSinceSignIn: 13 };
+      await renderPage();
+      expect(screen.getByText(REAUTH_SENTENCE)).toBeInTheDocument();
+      expectSignInLink();
+      expectNoArticles();
+    }
+  );
 
   it("a signed-in customer with an authenticator gets the denial", async () => {
     caller = { ...STAFF, role: null, hasPermission: false };

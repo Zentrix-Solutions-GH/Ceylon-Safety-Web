@@ -1,20 +1,16 @@
 import type { User } from "@supabase/supabase-js";
-import type { SessionUser, UserRole, AccountStatus } from "@/types/auth";
+import type { SessionUser } from "@/types/auth";
+import type { TokenClaims } from "@/lib/auth/token-claims";
 
 const STAFF_WINDOW_HOURS = 12;
 
 /**
- * Build a SessionUser from the Supabase-verified user object.
+ * Build a SessionUser from the Supabase-verified user object and the claims of
+ * its access token (readTokenClaims).
  * Reads AMR timestamps to determine the last full sign-in (EC4).
  * Falls back to last_sign_in_at when AMR is absent.
  */
-export function buildSessionUser(user: User): SessionUser {
-  // Hook-injected claims live in app_metadata (auth design §12 / S-012).
-  // auth.getUser() returns the DB auth.users row — not raw JWT top-level fields.
-  const appMeta = (user.app_metadata as Record<string, unknown> | undefined) ?? {};
-  const claimedRole = appMeta["user_role"] as UserRole | undefined;
-  const claimedStatus = appMeta["account_status"] as AccountStatus | undefined;
-
+export function buildSessionUser(user: User, claims: TokenClaims): SessionUser {
   // AMR: authentication method references — array of { method, timestamp } from JWT.
   // EC4: use the most recent full-auth timestamp from AMR, fall back to last_sign_in_at.
   const amr = (user as { amr?: { method: string; timestamp: number }[] }).amr ?? [];
@@ -43,8 +39,8 @@ export function buildSessionUser(user: User): SessionUser {
   return {
     id: user.id,
     email: user.email ?? "",
-    claimedRole,
-    claimedStatus,
+    claimedRole: claims.user_role,
+    claimedStatus: claims.account_status,
     lastFullSignIn,
     hasAuthenticatorLevel,
     hasTotpEnrolled,

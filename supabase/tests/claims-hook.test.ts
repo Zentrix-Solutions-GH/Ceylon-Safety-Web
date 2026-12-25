@@ -14,6 +14,7 @@
 //   npx vitest run supabase/tests/claims-hook.test.ts
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { readTokenClaims } from "@/lib/auth/token-claims";
 
 const SUPABASE_URL = process.env.SUPABASE_URL ?? "";
 const ANON_KEY = process.env.SUPABASE_ANON_KEY ?? "";
@@ -31,6 +32,7 @@ beforeAll(async () => {
 
 describe.skipIf(!STACK_AVAILABLE)(
   "S-031 AC6: claims hook adds user_role and account_status",
+  { timeout: 20000 },
   () => {
     const testEmail = `claims-hook-test-${Date.now()}@ceylonsafety-test.invalid`;
     const testPassword = "TestPassword123!";
@@ -87,10 +89,10 @@ describe.skipIf(!STACK_AVAILABLE)(
         auth: { autoRefreshToken: false, persistSession: false },
       });
 
-      // Insert a user_roles row for this user (maintainer)
+      // Insert a user_roles row for this user (editor)
       const { error: roleError } = await admin
         .from("user_roles")
-        .insert({ user_id: userId, role: "maintainer" });
+        .insert({ user_id: userId, role: "editor" });
       expect(roleError).toBeNull();
 
       // Re-sign in to get a fresh token with updated claims
@@ -108,8 +110,17 @@ describe.skipIf(!STACK_AVAILABLE)(
         Buffer.from(token.split(".")[1], "base64url").toString("utf8")
       );
 
-      expect(payload.user_role).toBe("maintainer");
+      expect(payload.user_role).toBe("editor");
       expect(payload.account_status).toBe("active");
+
+      // getUser() returns the database row, which never carries the hook's
+      // claims; the app must read them from the token (L-022).
+      const { data: userData } = await client.auth.getUser();
+      expect(userData.user!.app_metadata.user_role).toBeUndefined();
+      expect(await readTokenClaims(client, userId)).toEqual({
+        user_role: "editor",
+        account_status: "active",
+      });
     });
   }
 );

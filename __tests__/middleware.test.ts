@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { fakeAccessToken } from "./helpers/access-token";
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,11 @@ vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(() => ({
     auth: {
       getUser: mockGetUser,
+      // The role and status are claims in the access token, as in production.
+      getSession: async () => {
+        const { user } = (await mockGetUser()).data;
+        return { data: { session: user && { access_token: fakeAccessToken({ sub: user.id, ...user.claims }) } } };
+      },
       signOut: mockSignOut,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAAL },
     },
@@ -70,7 +76,7 @@ function activeUser(role?: string, status = "active") {
       user: {
         id: "u1",
         email: "u@example.com",
-        app_metadata: {
+        claims: {
           ...(role ? { user_role: role } : {}),
           account_status: status,
         },
@@ -87,7 +93,7 @@ function suspendedUser() {
       user: {
         id: "u2",
         email: "suspended@example.com",
-        app_metadata: { account_status: "suspended" },
+        claims: { account_status: "suspended" },
         factors: [],
       },
     },

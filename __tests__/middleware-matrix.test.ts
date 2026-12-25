@@ -2,6 +2,7 @@
 // AC5: Route-access matrix — every route class × every user kind
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { fakeAccessToken } from "./helpers/access-token";
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -16,6 +17,11 @@ vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(() => ({
     auth: {
       getUser: mockGetUser,
+      // The role and status are claims in the access token, as in production.
+      getSession: async () => {
+        const { user } = (await mockGetUser()).data;
+        return { data: { session: user && { access_token: fakeAccessToken({ sub: user.id, ...user.claims }) } } };
+      },
       signOut: mockSignOut,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAAL },
     },
@@ -44,7 +50,7 @@ function customer() {
       user: {
         id: "c1",
         email: "c@example.com",
-        app_metadata: { account_status: "active" },
+        claims: { account_status: "active" },
         amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }],
         factors: [],
       },
@@ -59,7 +65,7 @@ function suspended() {
       user: {
         id: "s1",
         email: "s@example.com",
-        app_metadata: { account_status: "suspended" },
+        claims: { account_status: "suspended" },
         amr: [],
         factors: [],
       },
@@ -77,7 +83,7 @@ function staffUser(
       user: {
         id: "staff1",
         email: "staff@example.com",
-        app_metadata: { user_role: role, account_status: "active" },
+        claims: { user_role: role, account_status: "active" },
         factors: totpEnrolled ? [{ factor_type: "totp", status: "verified" }] : [],
       },
     },
@@ -155,7 +161,7 @@ describe("AC5 — /admin/** route matrix", () => {
         user: {
           id: "m1",
           email: "m@example.com",
-          app_metadata: { user_role: "editor", account_status: "suspended" },
+          claims: { user_role: "editor", account_status: "suspended" },
           factors: [],
         },
       },
@@ -174,7 +180,7 @@ describe("AC5 — /admin/** route matrix", () => {
         user: {
           id: "staff2",
           email: "staff@example.com",
-          app_metadata: { user_role: "admin", account_status: "suspended" },
+          claims: { user_role: "admin", account_status: "suspended" },
           factors: [{ factor_type: "totp", status: "verified" }],
         },
       },
@@ -297,7 +303,7 @@ describe("L-022 — /admin/articles per role", () => {
         user: {
           id: "u1",
           email: "u@example.com",
-          app_metadata: { user_role: role, account_status: "active" },
+          claims: { user_role: role, account_status: "active" },
           factors: [{ factor_type: "totp", status: "verified" }],
         },
       },
@@ -322,7 +328,7 @@ describe("L-022 — /admin/articles per role", () => {
           user: {
             id: "staff3",
             email: "staff@example.com",
-            app_metadata: { user_role: role, account_status: "suspended" },
+            claims: { user_role: role, account_status: "suspended" },
             factors: [{ factor_type: "totp", status: "verified" }],
           },
         },
@@ -349,6 +355,57 @@ describe("L-022 — /admin/articles per role", () => {
     staffUser("editor");
     const res = await middleware(req(path));
     expect(res.status).toBe(404);
+  });
+});
+
+describe("L-022 — /admin itself, the landing page after sign-in", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s → 200", async (role) => {
+    staffUser(role);
+    expect((await middleware(req("/admin"))).status).toBe(200);
+  });
+});
+
+describe("L-022 — the role is read from the token only", () => {
+  it("a role in app_metadata alone → 404", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "u1", app_metadata: { user_role: "super_admin" }, claims: {}, factors: [] } },
+      error: null,
+    });
+    expect((await middleware(req("/admin"))).status).toBe(404);
+  });
+});
+
+// Staff actions need a full sign-in within 12 hours, so staff outside that
+// window must be able to open the sign-in form while still signed in.
+describe("L-022 — signing in again", () => {
+  function signedInHoursAgo(hours: number, claims: Record<string, unknown>) {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u1",
+          claims,
+          factors: [],
+          last_sign_in_at: new Date(Date.now() - hours * 3600 * 1000).toISOString(),
+        },
+      },
+      error: null,
+    });
+  }
+
+  it.each(["super_admin", "admin", "editor"])("%s after 13 hours → sign-in form", async (user_role) => {
+    signedInHoursAgo(13, { user_role });
+    expect((await middleware(req("/sign-in?next=%2Fadmin"))).status).toBe(200);
+  });
+
+  it.each([
+    ["staff after 1 hour", 1, { user_role: "editor" }, "/sign-in"],
+    ["a customer after 13 hours", 13, {}, "/sign-in"],
+    ["staff after 13 hours", 13, { user_role: "editor" }, "/sign-up"],
+  ])("%s → home (%i h)", async (_who, hours, claims, path) => {
+    signedInHoursAgo(hours, claims);
+    const res = await middleware(req(path));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://ceylonsafety.com/");
   });
 });
 

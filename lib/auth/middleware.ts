@@ -3,7 +3,9 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { getClientIp } from "@/lib/ratelimit/client-ip";
-import type { UserRole, AccountStatus } from "@/types/auth";
+import { isWithinStaffWindow } from "@/lib/auth/claims";
+import { readTokenClaims } from "@/lib/auth/token-claims";
+import type { UserRole } from "@/types/auth";
 
 // ── Private response headers (AC6) ───────────────────────────────────────────
 
@@ -153,15 +155,22 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     data: { user },
   } = await supabase.auth.getUser();
 
-  const claimedRole = user?.app_metadata?.["user_role"] as UserRole | undefined;
-  const claimedStatus = user?.app_metadata?.["account_status"] as AccountStatus | undefined;
+  const { user_role: claimedRole, account_status: claimedStatus } = user
+    ? await readTokenClaims(supabase, user.id)
+    : {};
   const isSignedIn = !!user;
 
   // ── Step 4: Route class rules ─────────────────────────────────────────────────
 
   // Guest-only paths (AC3)
   if (GUEST_ONLY_PATHS.has(pathname)) {
-    if (isSignedIn) {
+    // Staff outside the full sign-in window (auth design §11) must sign in
+    // again, so they may open the form while their session still exists.
+    const mustSignInAgain =
+      pathname === "/sign-in" &&
+      hasStaffAccess(claimedRole) &&
+      !isWithinStaffWindow(user?.last_sign_in_at);
+    if (isSignedIn && !mustSignInAgain) {
       return NextResponse.redirect(new URL("/", req.url));
     }
     return applyPrivateHeaders(response);

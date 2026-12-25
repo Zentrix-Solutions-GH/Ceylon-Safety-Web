@@ -71,8 +71,8 @@ describe("AuditLogPage — super_admin: page renders", () => {
   });
 });
 
-describe("AuditLogPage — admin: redirected to /admin/dashboard", () => {
-  it("calls redirect('/admin/dashboard') when requireSuperAdmin returns not_allowed", async () => {
+describe("AuditLogPage — admin: redirected to /admin", () => {
+  it("calls redirect('/admin') when requireSuperAdmin returns not_allowed", async () => {
     mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "not_allowed" });
 
     try {
@@ -81,12 +81,12 @@ describe("AuditLogPage — admin: redirected to /admin/dashboard", () => {
       // redirect throws
     }
 
-    expect(mockRedirect).toHaveBeenCalledWith("/admin/dashboard");
+    expect(mockRedirect).toHaveBeenCalledWith("/admin");
   });
 });
 
-describe("AuditLogPage — editor: redirected to /admin/dashboard", () => {
-  it("calls redirect('/admin/dashboard') when requireSuperAdmin returns not_allowed for editor role", async () => {
+describe("AuditLogPage — editor: redirected to /admin", () => {
+  it("calls redirect('/admin') when requireSuperAdmin returns not_allowed for editor role", async () => {
     // requireSuperAdmin is called with the supabase client and returns not_allowed
     // regardless of whether the caller is an admin or editor — both are non-super_admin
     // roles and must be blocked. This test sets up the editor scenario specifically:
@@ -105,12 +105,12 @@ describe("AuditLogPage — editor: redirected to /admin/dashboard", () => {
     }
 
     expect(mockRequireSuperAdmin).toHaveBeenCalledTimes(1);
-    expect(mockRedirect).toHaveBeenCalledWith("/admin/dashboard");
+    expect(mockRedirect).toHaveBeenCalledWith("/admin");
   });
 });
 
-describe("AuditLogPage — signed-out: redirected to /admin/dashboard", () => {
-  it("calls redirect('/admin/dashboard') when requireSuperAdmin returns unauthenticated", async () => {
+describe("AuditLogPage — signed-out: redirected to /admin", () => {
+  it("calls redirect('/admin') when requireSuperAdmin returns unauthenticated", async () => {
     mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "unauthenticated" });
 
     try {
@@ -119,12 +119,12 @@ describe("AuditLogPage — signed-out: redirected to /admin/dashboard", () => {
       // redirect throws
     }
 
-    expect(mockRedirect).toHaveBeenCalledWith("/admin/dashboard");
+    expect(mockRedirect).toHaveBeenCalledWith("/admin");
   });
 });
 
-describe("AuditLogPage — reauth_required: redirected to /admin/security", () => {
-  it("calls redirect('/admin/security') when requireSuperAdmin returns reauth_required", async () => {
+describe("AuditLogPage — reauth_required: redirected to /admin", () => {
+  it("calls redirect('/admin') when requireSuperAdmin returns reauth_required", async () => {
     mockRequireSuperAdmin.mockResolvedValue({ ok: false, code: "reauth_required" });
 
     try {
@@ -133,7 +133,7 @@ describe("AuditLogPage — reauth_required: redirected to /admin/security", () =
       // redirect throws
     }
 
-    expect(mockRedirect).toHaveBeenCalledWith("/admin/security");
+    expect(mockRedirect).toHaveBeenCalledWith("/admin");
   });
 });
 

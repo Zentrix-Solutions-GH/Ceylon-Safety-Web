@@ -19,7 +19,8 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
   it("uses last_sign_in_at when amr is absent", () => {
     const signInTime = new Date(Date.now() - 3600 * 1000).toISOString();
     const user = buildSessionUser(
-      baseUser({ last_sign_in_at: signInTime }) as never
+      baseUser({ last_sign_in_at: signInTime }) as never,
+      {}
     );
 
     expect(user.lastFullSignIn).toBe(signInTime);
@@ -29,7 +30,8 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
   it("uses last_sign_in_at when amr array is empty", () => {
     const signInTime = new Date(Date.now() - 7200 * 1000).toISOString();
     const user = buildSessionUser(
-      baseUser({ last_sign_in_at: signInTime, amr: [] }) as never
+      baseUser({ last_sign_in_at: signInTime, amr: [] }) as never,
+      {}
     );
 
     expect(user.lastFullSignIn).toBe(signInTime);
@@ -43,7 +45,8 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
       baseUser({
         last_sign_in_at: oldSignIn,
         amr: [{ method: "password", timestamp: amrTs }],
-      }) as never
+      }) as never,
+      {}
     );
 
     const expectedIso = new Date(amrTs * 1000).toISOString();
@@ -53,10 +56,12 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
   it("sets hasAuthenticatorLevel true only when totp appears in amr", () => {
     const ts = Math.floor(Date.now() / 1000) - 600;
     const withTotp = buildSessionUser(
-      baseUser({ amr: [{ method: "password", timestamp: ts }, { method: "totp", timestamp: ts }] }) as never
+      baseUser({ amr: [{ method: "password", timestamp: ts }, { method: "totp", timestamp: ts }] }) as never,
+      {}
     );
     const withoutTotp = buildSessionUser(
-      baseUser({ amr: [{ method: "password", timestamp: ts }] }) as never
+      baseUser({ amr: [{ method: "password", timestamp: ts }] }) as never,
+      {}
     );
 
     expect(withTotp.hasAuthenticatorLevel).toBe(true);
