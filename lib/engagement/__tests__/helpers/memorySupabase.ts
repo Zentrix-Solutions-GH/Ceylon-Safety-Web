@@ -19,12 +19,14 @@ export function memorySupabase(tables: Tables) {
     const filters: ((row: Row) => boolean)[] = [];
     let change: ((rows: Row[]) => void) | null = null;
     let head = false;
+    let counted = false;
     let limit = Infinity;
     let one = false;
 
     const builder: Record<string, unknown> = {
-      select(_columns: string, options?: { head?: boolean }) {
+      select(_columns: string, options?: { head?: boolean; count?: "exact" }) {
         head = options?.head ?? false;
+        counted = options?.count === "exact";
         return builder;
       },
       insert(row: Row) {
@@ -67,7 +69,8 @@ export function memorySupabase(tables: Tables) {
             const rows = matched.slice(0, limit);
             return {
               data: head ? null : one ? (rows[0] ?? null) : rows,
-              count: matched.length,
+              // Like PostgREST: no count unless the query asked for one.
+              count: counted ? matched.length : null,
               error: null,
             };
           })
