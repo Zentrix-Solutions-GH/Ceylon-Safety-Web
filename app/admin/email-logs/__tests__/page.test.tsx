@@ -1,7 +1,7 @@
 // L-018: /admin/email-logs page tests — role outcomes, filters, table, pagination, empty states
 //
-// Per-role enforcement at the data-layer level is tested in
-// lib/admin/__tests__/email-logs.test.ts and the pgTAP file.
+// Who is allowed is tested per role in lib/admin/__tests__/email-logs-roles.test.ts
+// and supabase/tests/email-logs-rls.test.sql.
 // These tests only verify what the page renders for each ok/error outcome.
 
 import { render, screen } from "@testing-library/react";
@@ -74,8 +74,7 @@ afterEach(() => {
 // ─── Role outcomes ────────────────────────────────────────────────────────────
 
 describe("Role outcomes", () => {
-  it("super_admin: renders email logs table when ok", async () => {
-    // Per-role enforcement tested in lib/admin/__tests__/email-logs.test.ts
+  it("allowed (Super Admin, Admin): renders email logs table", async () => {
     mockListEmailLogs.mockResolvedValue({
       ok: true,
       rows: [makeRow()],
@@ -85,18 +84,7 @@ describe("Role outcomes", () => {
     expect(screen.getByRole("table")).toBeInTheDocument();
   });
 
-  it("admin: renders email logs table when ok", async () => {
-    // Per-role enforcement tested in lib/admin/__tests__/email-logs.test.ts
-    mockListEmailLogs.mockResolvedValue({
-      ok: true,
-      rows: [makeRow()],
-      nextCursor: null,
-    });
-    await renderPage();
-    expect(screen.getByRole("table")).toBeInTheDocument();
-  });
-
-  it("editor (not_allowed): renders exact denial string, no table, no filter form", async () => {
+  it("denied (Editor, customer: not_allowed): renders exact denial string, no table, no filter form", async () => {
     mockListEmailLogs.mockResolvedValue({ ok: false, code: "not_allowed" });
     await renderPage();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -116,13 +104,6 @@ describe("Role outcomes", () => {
     // Has a link to sign-in
     const link = screen.getByRole("link", { name: t("admin.load_error.go_to_sign_in") });
     expect(link).toHaveAttribute("href", "/sign-in");
-  });
-
-  it("customer (not_allowed): renders denial message, no table", async () => {
-    mockListEmailLogs.mockResolvedValue({ ok: false, code: "not_allowed" });
-    await renderPage();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getByText(t("admin.emailLogs.error_not_allowed"))).toBeInTheDocument();
   });
 
   it("mfa_required: shows mfa sentence and /admin/mfa link, not denial text", async () => {

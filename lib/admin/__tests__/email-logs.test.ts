@@ -1,4 +1,5 @@
-// L-018: listEmailLogs — /admin/email-logs, Admin + Super Admin, RLS hides SA rows
+// L-018: listEmailLogs — validation, query, mapping. requireStaff is mocked here;
+// access per role is tested in email-logs-roles.test.ts.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -65,7 +66,7 @@ function mockAuthAdmin() {
   vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: ADMIN_USER });
 }
 
-function mockAuthDenied(code: "not_allowed" | "unauthenticated" = "not_allowed") {
+function mockAuthDenied(code: "not_allowed" | "reauth_required" = "not_allowed") {
   vi.mocked(requireStaff).mockResolvedValue({ ok: false, code } as never);
 }
 
@@ -84,11 +85,11 @@ describe("listEmailLogs", () => {
     if (!result.ok) expect(result.code).toBe("not_allowed");
   });
 
-  it("returns unauthenticated when requireStaff returns unauthenticated", async () => {
-    mockAuthDenied("unauthenticated");
+  it("returns reauth_required when requireStaff returns reauth_required", async () => {
+    mockAuthDenied("reauth_required");
     const result = await listEmailLogs({});
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("unauthenticated");
+    if (!result.ok) expect(result.code).toBe("reauth_required");
   });
 
   // 2. No query when denied

@@ -14,7 +14,9 @@ INSERT INTO public.role_permissions (role, action)
 VALUES ('admin', 'email_logs.read')
 ON CONFLICT (role, action) DO NOTHING;
 
--- 2. Helper function: returns id::text and lower(email) for every super_admin.
+-- 2. Helper function: everything an email_logs row can use to point at a super_admin:
+--    their user id, current email, and the ids of their orders, bank slips and download
+--    requests. The record ids keep a row hidden after the Super Admin changes email.
 --    Used inside the RLS policy so Admin cannot see SA rows.
 --    SECURITY DEFINER so the function can read user_roles/profiles past their own RLS,
 --    which hides Super Admin rows from Admins (the function owner, postgres, bypasses RLS).
@@ -31,11 +33,20 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT COALESCE(array_agg(r), '{}')
-  FROM public.user_roles ur
-  JOIN public.profiles p ON p.id = ur.user_id
-  CROSS JOIN LATERAL (VALUES (p.id::text), (lower(p.email))) v(r)
-  WHERE ur.role = 'super_admin'
+  WITH sa AS (
+    SELECT p.id, p.email
+    FROM public.user_roles ur
+    JOIN public.profiles p ON p.id = ur.user_id
+    WHERE ur.role = 'super_admin'
+  ), refs(r) AS (
+    SELECT id::text FROM sa
+    UNION ALL SELECT lower(email) FROM sa
+    UNION ALL SELECT o.id::text FROM public.orders o JOIN sa ON sa.id = o.user_id
+    UNION ALL SELECT b.id::text FROM public.bank_transfer_slips b
+                JOIN public.orders o ON o.id = b.order_id JOIN sa ON sa.id = o.user_id
+    UNION ALL SELECT d.id::text FROM public.download_requests d JOIN sa ON sa.id = d.user_id
+  )
+  SELECT COALESCE(array_agg(r), '{}') FROM refs
 $$;
 
 -- Revoke direct call from PUBLIC; authenticated gets only what it needs.
@@ -61,7 +72,7 @@ CREATE POLICY email_logs_staff ON public.email_logs
         COALESCE(related_type, '') NOT IN ('owner_alert', 'owner_digest')
         -- Hide rows addressed to a Super Admin email (case-insensitive).
         AND lower(to_email) <> ALL ((SELECT private.super_admin_refs())::text[])
-        -- Hide rows whose related_id is a Super Admin user ID.
+        -- Hide rows about a Super Admin or one of their records.
         AND COALESCE(related_id, '') <> ALL ((SELECT private.super_admin_refs())::text[])
       )
     )

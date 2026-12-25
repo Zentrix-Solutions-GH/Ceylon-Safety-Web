@@ -241,7 +241,7 @@ export default async function EmailLogsPage({
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b">
-                <th scope="col" className="text-left py-2 pr-4 font-medium">{t("admin.emailLogs.col.sent")}</th>
+                <th scope="col" className="text-left py-2 pr-4 font-medium">{t("admin.emailLogs.col.logged")}</th>
                 <th scope="col" className="text-left py-2 pr-4 font-medium">{t("admin.emailLogs.col.to")}</th>
                 <th scope="col" className="text-left py-2 pr-4 font-medium">{t("admin.emailLogs.col.template")}</th>
                 <th scope="col" className="text-left py-2 pr-4 font-medium">{t("admin.emailLogs.col.related")}</th>

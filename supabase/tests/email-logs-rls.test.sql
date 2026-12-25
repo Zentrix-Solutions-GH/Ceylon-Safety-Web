@@ -34,6 +34,29 @@ ON CONFLICT DO NOTHING;
 --   r4: addressed to SA email (Admin must NOT see, case-insensitive check)
 --   r5: related_id = SA user ID (Admin must NOT see)
 --   r6: a 'user' row for a Super Admin user ID
+--   r7: an owner_digest row
+--   r8-r10: sent to an OLD address of the Super Admin, about their order, bank slip
+--           and download request (Admin must NOT see)
+--   r11-r13: the same three kinds of record, owned by a customer (Admin MUST see)
+
+-- Only the owner of these records matters here, so foreign keys are not checked.
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.orders (id, order_number, user_id, subtotal_cents, total_cents,
+                           terms_revision_id, refund_policy_revision_id, terms_accepted_at)
+VALUES ('b1800002-0000-0000-0000-000000000001', 'CS-L018-1', 'b1800001-0000-0000-0000-000000000001',
+        1000, 1000, gen_random_uuid(), gen_random_uuid(), now()),
+       ('b1800002-0000-0000-0000-000000000002', 'CS-L018-2', 'b1800001-0000-0000-0000-000000000004',
+        1000, 1000, gen_random_uuid(), gen_random_uuid(), now());
+INSERT INTO public.bank_transfer_slips (id, order_id, uploaded_by, file_key, mime_type, size_bytes)
+VALUES ('b1800003-0000-0000-0000-000000000001', 'b1800002-0000-0000-0000-000000000001',
+        'b1800001-0000-0000-0000-000000000001', 'slips/l018', 'application/pdf', 1),
+       ('b1800003-0000-0000-0000-000000000002', 'b1800002-0000-0000-0000-000000000002',
+        'b1800001-0000-0000-0000-000000000004', 'slips/l018-2', 'application/pdf', 1);
+INSERT INTO public.download_requests (id, entitlement_id, user_id)
+VALUES ('b1800004-0000-0000-0000-000000000001', gen_random_uuid(), 'b1800001-0000-0000-0000-000000000001'),
+       ('b1800004-0000-0000-0000-000000000002', gen_random_uuid(), 'b1800001-0000-0000-0000-000000000004');
+SET LOCAL session_replication_role = origin;
+
 INSERT INTO public.email_logs (id, to_email, template, related_type, related_id, status)
 OVERRIDING SYSTEM VALUE VALUES
   (181800001, 'cust.b18@test.invalid',     'receipt',     'order', gen_random_uuid()::text, 'sent'),
@@ -41,7 +64,14 @@ OVERRIDING SYSTEM VALUE VALUES
   (181800003, 'x.b18@test.invalid',        'owner_alert', 'owner_alert', '9',               'sent'),
   (181800004, 'SA.L018@test.invalid',      'receipt',     'order', gen_random_uuid()::text, 'sent'),
   (181800005, 'other.b18@test.invalid',    'welcome',     'order', 'b1800001-0000-0000-0000-000000000001', 'sent'),
-  (181800006, 'other2.b18@test.invalid',   'welcome',     'user',  'b1800001-0000-0000-0000-000000000001', 'sent')
+  (181800006, 'other2.b18@test.invalid',   'welcome',     'user',  'b1800001-0000-0000-0000-000000000001', 'sent'),
+  (181800007, 'y.b18@test.invalid',        'owner_digest', 'owner_digest', '2026-12-25',   'sent'),
+  (181800008, 'old.sa.b18@test.invalid',   'receipt',       'order',              'b1800002-0000-0000-0000-000000000001', 'sent'),
+  (181800009, 'old.sa.b18@test.invalid',   'bank_rejected', 'bank_transfer_slip', 'b1800003-0000-0000-0000-000000000001', 'sent'),
+  (181800010, 'old.sa.b18@test.invalid',   'download_request_approved', 'download_request', 'b1800004-0000-0000-0000-000000000001', 'sent'),
+  (181800011, 'cust.b18@test.invalid',     'receipt',       'order',              'b1800002-0000-0000-0000-000000000002', 'sent'),
+  (181800012, 'cust.b18@test.invalid',     'bank_rejected', 'bank_transfer_slip', 'b1800003-0000-0000-0000-000000000002', 'sent'),
+  (181800013, 'cust.b18@test.invalid',     'download_request_approved', 'download_request', 'b1800004-0000-0000-0000-000000000002', 'sent')
 ON CONFLICT (id) DO NOTHING;
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -50,7 +80,7 @@ ON CONFLICT (id) DO NOTHING;
 
 SET ROLE anon;
 SELECT ok(
-  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800006) = 0,
+  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800013) = 0,
   'L-018 RLS: anon sees 0 email_logs rows'
 );
 RESET ROLE;
@@ -62,7 +92,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"b1800001-0000-0000-0000-000000000004","role":"authenticated"}';
 SELECT ok(
-  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800006) = 0,
+  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800013) = 0,
   'L-018 RLS: customer sees 0 email_logs rows'
 );
 RESET ROLE;
@@ -74,7 +104,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"b1800001-0000-0000-0000-000000000003","role":"authenticated"}';
 SELECT ok(
-  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800006) = 0,
+  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800013) = 0,
   'L-018 RLS: editor sees 0 email_logs rows (lacks email_logs.read)'
 );
 RESET ROLE;
@@ -86,8 +116,8 @@ RESET ROLE;
 SET ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"b1800001-0000-0000-0000-000000000001","role":"authenticated"}';
 SELECT ok(
-  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800006) = 6,
-  'L-018 RLS: super_admin sees all 6 fixture rows'
+  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800001 AND 181800013) = 13,
+  'L-018 RLS: super_admin sees all 13 fixture rows'
 );
 RESET ROLE;
 
@@ -132,6 +162,33 @@ SELECT ok(
 SELECT ok(
   NOT EXISTS (SELECT 1 FROM public.email_logs WHERE id = 181800006),
   'L-018 RLS: admin cannot see welcome row for a SA user'
+);
+
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.email_logs WHERE id = 181800007),
+  'L-018 RLS: admin cannot see owner_digest row'
+);
+
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.email_logs WHERE id = 181800008),
+  'L-018 RLS: admin cannot see a SA order row sent to an old SA address'
+);
+
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.email_logs WHERE id = 181800009),
+  'L-018 RLS: admin cannot see a SA bank slip row sent to an old SA address'
+);
+
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.email_logs WHERE id = 181800010),
+  'L-018 RLS: admin cannot see a SA download request row sent to an old SA address'
+);
+
+-- The rule must not over-hide: the same kinds of row about a customer stay visible.
+SELECT is(
+  (SELECT COUNT(*) FROM public.email_logs WHERE id BETWEEN 181800011 AND 181800013),
+  3::bigint,
+  'L-018 RLS: admin sees customer order, bank slip and download request rows'
 );
 
 RESET ROLE;

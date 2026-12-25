@@ -489,7 +489,7 @@ const en = {
   "admin.emailLogs.heading": "Email log",
   "admin.emailLogs.error_generic": "Failed to load email logs. Please try again.",
   "admin.emailLogs.error_not_allowed": "You do not have permission to view email logs.",
-  "admin.emailLogs.col.sent": "Sent",
+  "admin.emailLogs.col.logged": "Logged",
   "admin.emailLogs.col.to": "To",
   "admin.emailLogs.col.template": "Template",
   "admin.emailLogs.col.related": "Related",
