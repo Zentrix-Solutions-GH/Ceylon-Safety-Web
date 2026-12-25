@@ -231,8 +231,20 @@ describe("ReportsExportForm — client-side validation (AC5)", () => {
 });
 
 describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    // jsdom's URL has no createObjectURL/revokeObjectURL at all; define them
+    // once so vi.spyOn (not vi.stubGlobal, which would replace the URL class
+    // itself and break `new URL(...)`) has something to replace.
+    if (!("createObjectURL" in URL)) {
+      Object.defineProperty(URL, "createObjectURL", { value: () => "", writable: true, configurable: true });
+    }
+    if (!("revokeObjectURL" in URL)) {
+      Object.defineProperty(URL, "revokeObjectURL", { value: () => {}, writable: true, configurable: true });
+    }
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   async function getForm() {
     const { default: ReportsExportForm } =
@@ -428,12 +440,12 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
       blob: vi.fn().mockResolvedValue(new Blob(["from,to\n"], { type: "text/csv" })),
     }));
 
-    // jsdom has no real createObjectURL/revokeObjectURL — stub them so the
-    // download-trigger branch (not just the try/catch fallback) actually runs,
-    // and spy on anchor.click so we can prove the click really happened.
-    const createObjectURL = vi.fn().mockReturnValue("blob:mock-url");
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    // jsdom has no real createObjectURL/revokeObjectURL — spy on them (not
+    // vi.stubGlobal, which would replace the URL class itself and break
+    // `new URL(...)` for the rest of the test) so the download-trigger branch
+    // actually runs, and spy on anchor.click to prove the click really happened.
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-url");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const Form = await getForm();
@@ -454,8 +466,33 @@ describe("ReportsExportForm — fetch and server error handling (AC3, AC4)", () 
       expect(screen.queryByText("admin.reports.error_unknown")).not.toBeInTheDocument();
       expect(screen.queryByText("admin.reports.error_not_allowed")).not.toBeInTheDocument();
     });
-    clickSpy.mockRestore();
-    vi.unstubAllGlobals();
+  });
+
+  it("EC5b: download trigger throws in a real browser — shows error_unknown, not silence", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      blob: vi.fn().mockResolvedValue(new Blob(["from,to\n"], { type: "text/csv" })),
+    }));
+
+    // Simulate a real-browser failure in the download-trigger step itself
+    // (e.g. createObjectURL throwing due to a storage/quota failure).
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      throw new Error("quota exceeded");
+    });
+
+    const Form = await getForm();
+    const { from, to } = fillValidDates(daysAgo(5), daysAgo(1));
+    render(<Form isSuperAdmin={false} />);
+    await user.type(screen.getByLabelText("admin.reports.label_from"), from);
+    await user.type(screen.getByLabelText("admin.reports.label_to"), to);
+    await user.click(screen.getByRole("button", { name: "admin.reports.btn_export" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("admin.reports.error_unknown")).toBeInTheDocument();
+      expect(screen.queryByText("admin.reports.success_started")).not.toBeInTheDocument();
+    });
   });
 
   it("EC6: admin hand-crafts include_email=true — server 403 shown without crash", async () => {

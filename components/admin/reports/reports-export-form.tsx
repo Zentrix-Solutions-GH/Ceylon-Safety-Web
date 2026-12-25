@@ -83,8 +83,6 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
         return;
       }
 
-      // Trigger CSV download — guard separately so JSDOM/test environments
-      // that lack createObjectURL do not surface a false error to the user.
       try {
         const blob = await response.blob();
         const blobUrl = URL.createObjectURL(blob);
@@ -97,7 +95,7 @@ export default function ReportsExportForm({ isSuperAdmin }: Props) {
         URL.revokeObjectURL(blobUrl);
         setSuccess(true);
       } catch {
-        // Download trigger failed (e.g. test env); fetch itself succeeded — no error shown.
+        setError(t("admin.reports.error_unknown"));
       }
     } catch {
       setError(t("admin.reports.error_unknown"));
