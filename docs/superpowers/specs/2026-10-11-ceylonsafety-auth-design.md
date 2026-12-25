@@ -8,7 +8,7 @@ Status: DRAFT v8, fix round from the decisions summary Part 3 (2026-10-17); not 
 > panel access, has no `role_permissions` rows, or is shown "not found" is superseded and must not be
 > used to write code or tests. The seeded rows are in
 > `supabase/migrations/20261103000001_rename_maintainer_to_editor.sql`; the TypeScript map is
-> `EDITOR_PERMISSIONS` in `lib/auth/permissions.ts`. Sections 8 and 11 below are corrected in place;
+> `EDITOR_PERMISSIONS` in `lib/auth/permissions.ts`. Sections 2, 8 and 11 below are corrected in place;
 > the revision-history tables near the end are left as written, as a record of what was believed then.
 Date: 2026-10-17 (first written 2026-10-11)
 Depends on (v8): database schema v15, admin panel design v2, content design v3.2, infrastructure design v2, commerce design v5, file-structure v7. Older dependency line kept for history: requirements v12 (2026-10-13 file), database schema v14 (being revised from v13; the tables used here are profiles, user_roles, role_permissions, entitlements, site_settings, email_logs, public_profiles, comments), commerce design v5, file-structure v7 and content design v2 (2026-10-17). Schema v14 will confirm the provisional names used here (`super_admin`, `admin`, `maintainer`, `requireStaff(permission)`, `carts`, `cart_items`, `download_requests`, `bank_transfer_slips`).
@@ -56,13 +56,13 @@ Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles a
 | Check out and pay | no | yes | no | as customer | as customer | as customer |
 | Download a purchased document (one-time link; REQ-049) | no | yes, only own entitlements | no | no | no | no |
 | Ask for a new download (Request download button; REQ-053b) | no | yes, own purchases | no | no | no | no |
-| Approve a download request (REQ-146b) | no | no | no | yes | per permission table (assumed yes) | per permission table (assumed no) |
+| Approve a download request (REQ-146b) | no | no | no | yes | yes (`download_requests.review`) | yes (`download_requests.review`) |
 | Support download of a full file | no | no | no | yes, audit-logged | per permission table (open, Q39) | no |
-| See own orders and invoices | no | yes | no | all orders | all orders | per permission table (assumed none) |
+| See own orders and invoices | no | yes | no | all orders | all orders | all orders, read only (`orders.read`) |
 | Edit own profile (names, saved address), change password | no | yes | no | yes | yes | yes |
 | Delete own account | no | yes (code re-check; REQ-118) | no | no (section 11) | no (section 11) | no (section 11) |
 | Open the admin panel | no | no | no | yes | yes | yes, screens its permissions grant (Q63 CONFIRMED 2026-11-03, L-022) |
-| Create or remove Admin and Maintainer accounts, change roles | no | no | no | yes (only role) | no | no |
+| Create or remove Admin and Editor accounts, change roles | no | no | no | yes (only role) | no | no |
 | Technical settings (`/admin/system`) | no | no | no | yes | no | no |
 
 A suspended person cannot sign in at all (section 12). The column exists for the window of up to about an hour while an old token is still valid. Everything staff may do is further limited by the permission table. The default is deny: a role passes only if the table gives it the action. The table is seeded before launch for the Admin role with the content permissions (D9, section 11); the Editor (formerly Maintainer) is seeded with the content permissions including `articles.*` (Q62/Q63 CONFIRMED 2026-11-03, L-022); the Super Admin passes everything.
@@ -484,7 +484,7 @@ Examples of `not_allowed` in auth: removing the last Super Admin, or any action 
 
 Schema changes required by this section (applied in schema v6): unique index on `email_logs` for the welcome email; signup trigger sanitises metadata, ignores avatars for email sign-ups, validates the terms revision, and applies the display-name default; `anonymise_user` also removes the `user_roles` row; two new daily jobs (purge unverified signups, reconcile suspensions). Further changes from this design's v3, applied in schema v7: a profile sanitising trigger with length limits, database triggers limiting comments and likes per hour, `public_profiles.is_staff`, and one shared profile-creation function.
 
-Schema changes this revision needs (schema v13 pending; names provisional): `user_roles` CHECK with `super_admin`, `admin`, `maintainer`; `has_permission(action)` and a `role_permissions` table seeded for the Admin role with the content permissions (D9) and with no Maintainer rows until Q62 and Q63; a cap of 5 pending comments per user; moderator and time on comments; `api/search` in the rate-limit list (schema v14 candidates, content design section 21); policies and triggers that hide and protect the Super Admin row; `carts` and `cart_items`; `download_requests` (pending, approved, rejected, decided by); `bank_transfer_slips`; a warning-sent timestamp on `profiles` for the idle job; comment states pending, approved, rejected (default pending); enquiry tables dropped. Commerce and file-structure documents must follow.
+Schema changes this revision needs (schema v13 pending; names provisional): `user_roles` CHECK with `super_admin`, `admin`, `editor`; `has_permission(action)` and a `role_permissions` table seeded for the Admin role with the content permissions (D9) and with the Editor rows (formerly Maintainer; Q62 and Q63 CONFIRMED 2026-11-03, seeded by migration `20261103000001`); a cap of 5 pending comments per user; moderator and time on comments; `api/search` in the rate-limit list (schema v14 candidates, content design section 21); policies and triggers that hide and protect the Super Admin row; `carts` and `cart_items`; `download_requests` (pending, approved, rejected, decided by); `bank_transfer_slips`; a warning-sent timestamp on `profiles` for the idle job; comment states pending, approved, rejected (default pending); enquiry tables dropped. Commerce and file-structure documents must follow.
 
 ## 19. Testing
 
