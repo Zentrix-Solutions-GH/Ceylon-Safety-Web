@@ -582,6 +582,11 @@ const en = {
   "admin.today.age_hours_suffix": "h ago",
   "admin.today.age_days_suffix": "d ago",
   "admin.today.today_orders_currency": "LKR",
+  "admin.today.urgency_overdue": "overdue",
+  "admin.today.urgency_warning": "getting old",
+  "admin.today.oldest_prefix": "oldest:",
+  "admin.today.failed_payments_label": "Failed payments today",
+  "admin.today.failed_payments_subtitle": "did not arrive",
 
   // L-001: Admin dashboard (/admin/dashboard)
   "admin.dashboard.page_title": "Dashboard",

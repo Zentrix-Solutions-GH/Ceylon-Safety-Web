@@ -238,7 +238,26 @@ async function countTodayOrders(supabase: Supabase): Promise<TodayOrdersLine> {
     supabase.from("orders").select("gross:total_cents.sum()").eq("status", "paid").gte("paid_at", start).lt("paid_at", end),
   ]);
   type SumRow = { gross: number | null };
+  if (cntRes.error) console.error("[countTodayOrders] count failed:", cntRes.error);
   if (sumRes.error) console.error("[countTodayOrders] aggregate failed:", sumRes.error);
+  const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
+  return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };
+}
+
+/**
+ * Failed payments today, bucketed by `updated_at` (not `paid_at` — a failed
+ * order has no `paid_at`; design doc §5.2). Mirrors `countTodayOrders` exactly.
+ */
+async function countFailedPaymentsToday(supabase: Supabase): Promise<TodayOrdersLine> {
+  const { start, end } = todayColomboRange();
+  const [cntRes, sumRes] = await Promise.all([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "failed").gte("updated_at", start).lt("updated_at", end) as any) as Promise<{ count: number | null; error: unknown }>,
+    supabase.from("orders").select("gross:total_cents.sum()").eq("status", "failed").gte("updated_at", start).lt("updated_at", end),
+  ]);
+  type SumRow = { gross: number | null };
+  if (cntRes.error) console.error("[countFailedPaymentsToday] count failed:", cntRes.error);
+  if (sumRes.error) console.error("[countFailedPaymentsToday] aggregate failed:", sumRes.error);
   const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
   return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };
 }
@@ -286,6 +305,7 @@ export async function getAdminToday(): Promise<ActionResult<AdminTodayResult>> {
     tasks.push(
       countOrdersNeedingReview(supabase).then((l) => { result.ordersNeedingReview = l; }),
       countTodayOrders(supabase).then((l) => { result.todayOrders = l; }),
+      countFailedPaymentsToday(supabase).then((l) => { result.failedPaymentsToday = l; }),
     );
   }
 
