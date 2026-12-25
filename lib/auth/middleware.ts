@@ -101,6 +101,15 @@ function setNextCookie(res: NextResponse, req: NextRequest): void {
   });
 }
 
+// The sidebar on /admin/mfa and /admin/security prefetches its links. Those
+// requests must not replace the page the person really asked for. Next.js hides
+// its prefetch header from middleware, so the referring page is checked instead.
+function setNextCookieUnlessFromAuthenticatorPage(res: NextResponse, req: NextRequest): void {
+  const referer = req.headers.get("referer");
+  if (referer && URL.canParse(referer) && ADMIN_NO_MFA_PATHS.has(new URL(referer).pathname)) return;
+  setNextCookie(res, req);
+}
+
 // ── Middleware ─────────────────────────────────────────────────────────────────
 
 export default async function middleware(req: NextRequest): Promise<NextResponse> {
@@ -242,7 +251,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     if (!hasTotpEnrolled) {
       const res = NextResponse.redirect(new URL("/admin/security", req.url));
-      setNextCookie(res, req);
+      setNextCookieUnlessFromAuthenticatorPage(res, req);
       return applyPrivateHeaders(res);
     }
 
@@ -253,7 +262,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     if (!hasAuthenticatorLevel) {
       const res = NextResponse.redirect(new URL("/admin/mfa", req.url));
-      setNextCookie(res, req);
+      setNextCookieUnlessFromAuthenticatorPage(res, req);
       return applyPrivateHeaders(res);
     }
 

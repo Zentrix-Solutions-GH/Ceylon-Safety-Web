@@ -433,6 +433,26 @@ describe("AC5 — next cookie on admin redirect", () => {
     expect(res.cookies.get("next")?.value).toBe("/admin/authors");
   });
 
+  // Sidebar links on these pages are prefetched and must not replace the saved page.
+  it.each(["/admin/mfa", "/admin/security"])("keeps the saved page for requests from %s", async (from) => {
+    staffUser("editor", { totpEnrolled: true, totpInSession: false });
+    const request = new NextRequest("https://ceylonsafety.com/admin/articles", {
+      headers: { referer: `https://ceylonsafety.com${from}` },
+    });
+    const res = await middleware(request);
+    expect(res.headers.get("location")).toBe("https://ceylonsafety.com/admin/mfa");
+    expect(res.cookies.get("next")).toBeUndefined();
+  });
+
+  it("saves the page when the person comes from the sign-in form", async () => {
+    staffUser("editor", { totpEnrolled: true, totpInSession: false });
+    const request = new NextRequest("https://ceylonsafety.com/admin/articles", {
+      headers: { referer: "https://ceylonsafety.com/sign-in?next=%2Fadmin%2Farticles" },
+    });
+    const res = await middleware(request);
+    expect(res.cookies.get("next")?.value).toBe("/admin/articles");
+  });
+
   it("next cookie is HttpOnly on admin redirect", async () => {
     noUser();
     const res = await middleware(req("/admin/dashboard"));
