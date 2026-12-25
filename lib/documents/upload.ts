@@ -11,6 +11,8 @@ import {
   getObjectBytes,
   deleteObject,
 } from "@/lib/r2/storage";
+import { z } from "zod";
+import { startUploadSchema } from "@/lib/validation/document";
 import type {
   DocumentLanguage,
   DocumentFileKind,
@@ -86,6 +88,11 @@ export async function startDocumentFileUpload(
   // Rate limit (AC10)
   const rl = await checkAdminWriteLimit(auth.user.id);
   if (!rl.ok) return { ok: false, code: "rate_limited" };
+
+  // Callable from the browser, so the TypeScript types are not enough.
+  if (!startUploadSchema.safeParse(input).success) {
+    return { ok: false, code: "unknown", reason: "invalid_input" };
+  }
 
   // Input validation (AC2)
   if (!VALID_LANGUAGES.includes(input.language)) {
@@ -206,6 +213,7 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
     await writeDenied("unknown", "document_files", "complete").catch(() => {});
     return { ok: false, code: "not_allowed" };
   }
+  if (!z.string().uuid().safeParse(fileId).success) return { ok: false, code: "not_found" };
 
   const cfg = r2Config();
   if (!cfg) return { ok: false, code: "unknown", reason: "r2_not_configured" };

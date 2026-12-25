@@ -1,7 +1,13 @@
 import "server-only";
+import { z } from "zod";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type { RefKind } from "@/lib/content/schema";
+
+const inputSchema = z.object({
+  kind: z.enum(["document", "course", "video", "media"]),
+  id: z.string().uuid(),
+});
 
 type CountResult =
   | { ok: true; count: number }
@@ -16,6 +22,7 @@ export async function countArticleRefs(kind: RefKind, id: string): Promise<Count
   if (!auth.ok) {
     return { ok: false, code: "not_allowed" };
   }
+  if (!inputSchema.safeParse({ kind, id }).success) return { ok: false, code: "unknown" };
 
   const supabase = createSupabaseServiceRoleClient();
 

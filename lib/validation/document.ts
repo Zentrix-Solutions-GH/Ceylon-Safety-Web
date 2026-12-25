@@ -52,6 +52,16 @@ export const setDocumentStatusSchema = z.object({
   updatedAt: z.string().refine((v) => !isNaN(new Date(v).getTime())),
 });
 
+// Shape only: startDocumentFileUpload checks the allowed kinds, languages and formats itself.
+export const startUploadSchema = z.object({
+  documentId: z.string().uuid(),
+  kind: z.string(),
+  language: z.string(),
+  sortOrder: z.number().int(),
+  format: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+});
+
 export type SaveDocumentSchemaInput = z.input<typeof saveDocumentSchema>;
 export type ChangeDocumentPriceSchemaInput = z.input<typeof changeDocumentPriceSchema>;
 
