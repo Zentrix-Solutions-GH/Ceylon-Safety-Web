@@ -72,8 +72,9 @@ CREATE POLICY email_logs_staff ON public.email_logs
         COALESCE(related_type, '') NOT IN ('owner_alert', 'owner_digest')
         -- Hide rows addressed to a Super Admin email (case-insensitive).
         AND lower(to_email) <> ALL ((SELECT private.super_admin_refs())::text[])
-        -- Hide rows about a Super Admin or one of their records.
-        AND COALESCE(related_id, '') <> ALL ((SELECT private.super_admin_refs())::text[])
+        -- Hide rows about a Super Admin or one of their records (some writers store the
+        -- id as the caller sent it, so letter case can differ).
+        AND lower(COALESCE(related_id, '')) <> ALL ((SELECT private.super_admin_refs())::text[])
       )
     )
   );

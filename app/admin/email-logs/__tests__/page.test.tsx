@@ -126,6 +126,15 @@ describe("Role outcomes", () => {
     expect(screen.queryByText(t("admin.emailLogs.error_not_allowed"))).not.toBeInTheDocument();
   });
 
+  it("account_suspended: says the account is suspended and links home, no retry", async () => {
+    mockListEmailLogs.mockResolvedValue({ ok: false, code: "account_suspended" });
+    await renderPage();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText(t("admin.load_error.account_suspended"))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: t("admin.load_error.go_to_home") })).toHaveAttribute("href", "/");
+    expect(screen.queryByText(t("admin.load_error.retry"))).not.toBeInTheDocument();
+  });
+
   it("thrown Error: renders generic error; logs only error.name, never message or personal data", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const sensitiveEmail = "victim@example.com";

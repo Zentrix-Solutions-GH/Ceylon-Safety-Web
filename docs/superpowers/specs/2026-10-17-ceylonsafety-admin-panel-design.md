@@ -176,7 +176,7 @@ All rows PROPOSED pending Q62 and Q63 (M16, M18). Permission names are exactly t
 | 42 | System | `/admin/system` | SA (server map only) | No | Auth v8 |
 | 43a | Records | Audit log viewer | SA (`audit.read`) | No | Release 2, not tested in Release 1; rows always written |
 | 43b | Records | Audit export | SA (`audit.export`, server map only) | No | Release 2, not tested in Release 1 |
-| 44 | Records | Email log | SA and Admin (`email_logs.read` seeded for Admin, L-018) | No | SETTLED; L-018 |
+| 44 | Records | Email log | `email_logs.read` | Yes (Seeded); Super Admin rows hidden | SETTLED; L-018 |
 | 45 | Me | Own sign out everywhere, own authenticator | any staff | Yes | Auth v8 |
 | 46 | Refunds, categories | none | - | - | NOT IN V1 (REQ-052, REQ-142) |
 

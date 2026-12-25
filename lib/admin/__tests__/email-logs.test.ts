@@ -304,6 +304,14 @@ describe("listEmailLogs", () => {
     if (result.ok) expect(result.rows[0].error).toBe("unrecognised_error");
   });
 
+  it("replaces an email address without spaces with unrecognised_error", async () => {
+    mockAuthAdmin();
+    makeDbMock({ data: [makeRow({ error: "user@example.com" })], error: null });
+    const result = await listEmailLogs({});
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.rows[0].error).toBe("unrecognised_error");
+  });
+
   // 21. Error sanitising — null stays null
   it("passes through null error as null", async () => {
     mockAuthAdmin();
