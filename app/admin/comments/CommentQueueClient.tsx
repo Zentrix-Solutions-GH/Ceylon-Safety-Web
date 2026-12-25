@@ -21,8 +21,6 @@ import type { ErrorCode } from "@/types/auth";
 import type { ListableCommentState, ModerateAction, ModerationRow } from "@/types/comment";
 import { bulkRejectAction, moderateCommentAction } from "./actions";
 
-const BULK_LIMIT = 100;
-
 /** The server's legal moves; anything else is refused. */
 const LEGAL_ACTIONS: Record<ListableCommentState, readonly ModerateAction[]> = {
   pending: ["approve", "reject"],
@@ -67,14 +65,19 @@ const DATE_PARTS = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+/** Empty for a value that is not a date (Postgres '-infinity'): formatToParts would throw. */
 function formatDateTime(iso: string): string {
-  const p = Object.fromEntries(DATE_PARTS.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const p = Object.fromEntries(DATE_PARTS.formatToParts(date).map((x) => [x.type, x.value]));
   return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
 function writerName(row: ModerationRow): string {
   return row.writerDisplayName ?? t("admin.comments.deleted_user");
 }
+
+const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function FailureAlert({ failure }: { failure: Failure }) {
   return (
@@ -108,6 +111,19 @@ export function CommentQueueClient({ state, comments }: Props) {
   const [deleteRow, setDeleteRow] = React.useState<ModerationRow | null>(null);
   // State updates too late to stop a double click; the ref is read synchronously.
   const inFlight = React.useRef(new Set<string>());
+  const statusRef = React.useRef<HTMLParagraphElement>(null);
+  const deleteTrigger = React.useRef<HTMLButtonElement | null>(null);
+  // The control that started the last action, watched in case it disappears.
+  const acted = React.useRef<HTMLButtonElement | null>(null);
+
+  // Keyboard users must not be dropped on <body> when the control they used goes away.
+  React.useLayoutEffect(() => {
+    const control = acted.current;
+    if (!control || (control.isConnected && !control.disabled)) return;
+    acted.current = null;
+    const active = document.activeElement;
+    if (active === document.body || active === control) statusRef.current?.focus();
+  });
 
   if (seenComments !== comments) {
     setSeenComments(comments);
@@ -116,9 +132,8 @@ export function CommentQueueClient({ state, comments }: Props) {
 
   const rows = comments.filter((row) => !handled.has(row.id));
   const selectedRows = rows.filter((row) => selected.has(row.id));
-  const atLimit = selectedRows.length >= BULK_LIMIT;
   const canSelect = state === "pending";
-  const allSelected = rows.length > 0 && selectedRows.length === Math.min(rows.length, BULK_LIMIT);
+  const allSelected = rows.length > 0 && selectedRows.length === rows.length;
 
   function setInFlight(ids: string[], on: boolean) {
     for (const id of ids) {
@@ -136,6 +151,11 @@ export function CommentQueueClient({ state, comments }: Props) {
     router.refresh();
   }
 
+  /** Part of the change may have been saved, so fetch the list again. The message stays. */
+  function refreshIfUnsure(code?: ErrorCode) {
+    if (code === undefined || code === "unknown") router.refresh();
+  }
+
   function clearMessages(id?: string) {
     setNotice("");
     setBulkFailure(null);
@@ -144,14 +164,18 @@ export function CommentQueueClient({ state, comments }: Props) {
     }
   }
 
-  async function moderate(row: ModerationRow, action: ModerateAction) {
+  async function moderate(row: ModerationRow, action: ModerateAction, control: HTMLButtonElement | null) {
     const { id, contentType } = row;
     if (inFlight.current.has(id)) return;
+    acted.current = control;
     setInFlight([id], true);
     clearMessages(id);
-    const fail = (code?: ErrorCode) => setRowFailures((prev) => ({ ...prev, [id]: failureFor(code) }));
+    const fail = (code?: ErrorCode) => {
+      setRowFailures((prev) => ({ ...prev, [id]: failureFor(code) }));
+      refreshIfUnsure(code);
+    };
     try {
-      const result = await moderateCommentAction({ id, contentType, action });
+      const result = await moderateCommentAction({ id, contentType, action, fromStatus: row.status });
       if (result.ok) {
         finish([id], t(`admin.comments.success.${action}`));
       } else if (result.code === "purge_failed") {
@@ -172,10 +196,11 @@ export function CommentQueueClient({ state, comments }: Props) {
     }
   }
 
-  async function bulkReject() {
+  async function bulkReject(control: HTMLButtonElement) {
     const targets = selectedRows.filter((row) => !inFlight.current.has(row.id));
     if (bulkBusy || targets.length === 0) return;
     const ids = targets.map((row) => row.id);
+    acted.current = control;
     setInFlight(ids, true);
     setBulkBusy(true);
     clearMessages();
@@ -193,9 +218,11 @@ export function CommentQueueClient({ state, comments }: Props) {
         finish(ids, t("errors.purge_failed"));
       } else {
         setBulkFailure(failureFor(result.code));
+        refreshIfUnsure(result.code);
       }
     } catch {
       setBulkFailure(failureFor());
+      refreshIfUnsure();
     } finally {
       setInFlight(ids, false);
       setBulkBusy(false);
@@ -205,19 +232,19 @@ export function CommentQueueClient({ state, comments }: Props) {
   function toggle(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (!next.delete(id) && !atLimit) next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
   }
 
   function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(rows.slice(0, BULK_LIMIT).map((row) => row.id)));
+    setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
   }
 
   return (
     <div className="space-y-4">
       {/* Always mounted, so screen readers announce the text when it changes. */}
-      <p role="status" className={notice ? "rounded-md border border-border bg-muted px-4 py-2 text-sm" : "sr-only"}>
+      <p ref={statusRef} tabIndex={-1} role="status" className={notice ? "rounded-md border border-border bg-muted px-4 py-2 text-sm" : "sr-only"}>
         {notice}
       </p>
 
@@ -233,13 +260,14 @@ export function CommentQueueClient({ state, comments }: Props) {
           <Button
             size="sm"
             variant="outline"
-            className="ml-auto"
-            disabled={bulkBusy || selectedRows.length === 0}
-            onClick={bulkReject}
+            className={`ml-auto ${ARIA_DISABLED}`}
+            // aria-disabled while running: a disabled button would lose keyboard focus.
+            aria-disabled={bulkBusy || undefined}
+            disabled={!bulkBusy && selectedRows.length === 0}
+            onClick={(event) => bulkReject(event.currentTarget)}
           >
             {t("admin.comments.action.bulk_reject")}
           </Button>
-          {atLimit && <p className="w-full text-sm text-muted-foreground">{t("admin.comments.bulk_limit")}</p>}
         </div>
       )}
       {bulkFailure && <FailureAlert failure={bulkFailure} />}
@@ -263,7 +291,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                     aria-label={t("admin.comments.select_comment", { name })}
                     checked={selected.has(row.id)}
                     onCheckedChange={() => toggle(row.id)}
-                    disabled={rowBusy || (atLimit && !selected.has(row.id))}
+                    disabled={rowBusy}
                   />
                 )}
                 <div className="min-w-0 flex-1 space-y-2">
@@ -272,9 +300,11 @@ export function CommentQueueClient({ state, comments }: Props) {
                     {row.writerSuspended && (
                       <Badge variant="destructive">{t("admin.comments.writer_suspended")}</Badge>
                     )}
-                    <time dateTime={row.createdAt} className="text-muted-foreground">
-                      {formatDateTime(row.createdAt)}
-                    </time>
+                    {formatDateTime(row.createdAt) && (
+                      <time dateTime={row.createdAt} className="text-muted-foreground">
+                        {formatDateTime(row.createdAt)}
+                      </time>
+                    )}
                   </div>
 
                   <p className="break-words text-sm text-muted-foreground">
@@ -292,7 +322,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                     {row.body}
                   </p>
 
-                  {row.status !== "pending" && row.moderatedAt && (
+                  {row.status !== "pending" && row.moderatedAt && formatDateTime(row.moderatedAt) && (
                     <p className="text-xs text-muted-foreground">
                       {row.moderatorName
                         ? t("admin.comments.decided_by", {
@@ -311,8 +341,14 @@ export function CommentQueueClient({ state, comments }: Props) {
                         variant={action === "delete" ? "destructive" : action === "approve" ? "default" : "outline"}
                         aria-label={t(`admin.comments.action.${action}_aria`, { name })}
                         aria-describedby={bodyId}
-                        disabled={rowBusy}
-                        onClick={() => (action === "delete" ? setDeleteRow(row) : moderate(row, action))}
+                        className={ARIA_DISABLED}
+                        aria-disabled={rowBusy || undefined}
+                        onClick={(event) => {
+                          if (action !== "delete") return void moderate(row, action, event.currentTarget);
+                          if (inFlight.current.has(row.id)) return;
+                          deleteTrigger.current = event.currentTarget;
+                          setDeleteRow(row);
+                        }}
                       >
                         {t(`admin.comments.action.${action}`)}
                       </Button>
@@ -328,7 +364,14 @@ export function CommentQueueClient({ state, comments }: Props) {
 
       <Dialog open={deleteRow !== null} onOpenChange={(open) => !open && setDeleteRow(null)}>
         {deleteRow && (
-          <DialogContent>
+          <DialogContent
+            // There is no DialogTrigger, so Radix does not know where focus came from.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (deleteTrigger.current?.isConnected) deleteTrigger.current.focus();
+              else if (document.activeElement === document.body) statusRef.current?.focus();
+            }}
+          >
             <DialogHeader>
               <DialogTitle>{t("admin.comments.confirm_delete_title")}</DialogTitle>
               <DialogDescription>
@@ -343,7 +386,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                 variant="destructive"
                 onClick={() => {
                   setDeleteRow(null);
-                  void moderate(deleteRow, "delete");
+                  void moderate(deleteRow, "delete", deleteTrigger.current);
                 }}
               >
                 {t("admin.comments.confirm_delete_confirm")}

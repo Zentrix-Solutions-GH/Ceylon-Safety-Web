@@ -1,13 +1,15 @@
 -- L-010: comment moderation against both comment tables.
 -- Proves: staff DELETE of an approved comment drops comment_count, status 'deleted'
--- is refused by the CHECK constraint, and anon / another customer cannot update or
--- delete someone else's comment.
+-- is refused by the CHECK constraint, anon / another customer cannot update or delete
+-- someone else's comment or read a pending or rejected one, the writer cannot approve
+-- or delete their own pending comment, and a customer insert cannot set created_at,
+-- moderated_by or moderated_at (migration 20261225000002).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 18
+-- Assertion count: 36
 
 BEGIN;
-SELECT plan(18);
+SELECT plan(36);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -26,10 +28,18 @@ INSERT INTO public.videos (id, youtube_id, title, thumbnail_key, category_id, st
           '10c00000-0000-4000-8000-000000000011', 'published', now() - interval '1 hour');
 INSERT INTO public.article_comments (id, article_id, user_id, body, status) VALUES
   ('10c00000-0000-4000-8000-0000000000a1', '10c00000-0000-4000-8000-000000000020',
-   '10c00000-0000-4000-8000-000000000001', 'Approved article comment', 'approved');
+   '10c00000-0000-4000-8000-000000000001', 'Approved article comment', 'approved'),
+  ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-000000000020',
+   '10c00000-0000-4000-8000-000000000001', 'Pending article comment', 'pending'),
+  ('10c00000-0000-4000-8000-0000000000a3', '10c00000-0000-4000-8000-000000000020',
+   '10c00000-0000-4000-8000-000000000001', 'Rejected article comment', 'rejected');
 INSERT INTO public.video_comments (id, video_id, user_id, body, status) VALUES
   ('10c00000-0000-4000-8000-0000000000b1', '10c00000-0000-4000-8000-000000000030',
-   '10c00000-0000-4000-8000-000000000001', 'Approved video comment', 'approved');
+   '10c00000-0000-4000-8000-000000000001', 'Approved video comment', 'approved'),
+  ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-000000000030',
+   '10c00000-0000-4000-8000-000000000001', 'Pending video comment', 'pending'),
+  ('10c00000-0000-4000-8000-0000000000b3', '10c00000-0000-4000-8000-000000000030',
+   '10c00000-0000-4000-8000-000000000001', 'Rejected video comment', 'rejected');
 
 -- Rows changed by a statement; a refused privilege counts as 0.
 CREATE FUNCTION pg_temp.affected(p_sql text) RETURNS int AS $$
@@ -47,9 +57,9 @@ $$ LANGUAGE plpgsql;
 SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
 SET LOCAL role TO anon;
 SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'rejected' WHERE id = '10c00000-0000-4000-8000-0000000000a1'$q$), 0,
-  'anon cannot update a article comment');
+  'anon cannot update an article comment');
 SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a1'$q$), 0,
-  'anon cannot delete a article comment');
+  'anon cannot delete an article comment');
 SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'rejected' WHERE id = '10c00000-0000-4000-8000-0000000000b1'$q$), 0,
   'anon cannot update a video comment');
 SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b1'$q$), 0,
@@ -60,13 +70,91 @@ RESET role;
 SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000002","role":"authenticated"}', true);
 SET LOCAL role TO authenticated;
 SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'rejected' WHERE id = '10c00000-0000-4000-8000-0000000000a1'$q$), 0,
-  'another customer cannot update a article comment');
+  'another customer cannot update an article comment');
 SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a1'$q$), 0,
-  'another customer cannot delete a article comment');
+  'another customer cannot delete an article comment');
 SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'rejected' WHERE id = '10c00000-0000-4000-8000-0000000000b1'$q$), 0,
   'another customer cannot update a video comment');
 SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b1'$q$), 0,
   'another customer cannot delete a video comment');
+RESET role;
+
+-- ── pending and rejected comments are private ─────────────────────────
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
+SET LOCAL role TO anon;
+SELECT is((SELECT count(*)::int FROM public.article_comments
+            WHERE id IN ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3')), 0,
+  'anon cannot read pending or rejected article comments');
+SELECT is((SELECT count(*)::int FROM public.video_comments
+            WHERE id IN ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 0,
+  'anon cannot read pending or rejected video comments');
+RESET role;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+SET LOCAL role TO authenticated;
+SELECT is((SELECT count(*)::int FROM public.article_comments
+            WHERE id IN ('10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3')), 0,
+  'another customer cannot read pending or rejected article comments');
+SELECT is((SELECT count(*)::int FROM public.video_comments
+            WHERE id IN ('10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 0,
+  'another customer cannot read pending or rejected video comments');
+RESET role;
+
+-- ── the writer cannot moderate their own pending comment ──────────────
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL role TO authenticated;
+SELECT is(pg_temp.affected($q$UPDATE public.article_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'writer cannot approve their own pending article comment');
+SELECT is(pg_temp.affected($q$DELETE FROM public.article_comments WHERE id = '10c00000-0000-4000-8000-0000000000a2'$q$), 0,
+  'writer cannot delete their own pending article comment');
+SELECT is(pg_temp.affected($q$UPDATE public.video_comments SET status = 'approved' WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'writer cannot approve their own pending video comment');
+SELECT is(pg_temp.affected($q$DELETE FROM public.video_comments WHERE id = '10c00000-0000-4000-8000-0000000000b2'$q$), 0,
+  'writer cannot delete their own pending video comment');
+RESET role;
+
+-- ── a customer insert cannot set server-owned columns ─────────────────
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+SET LOCAL role TO authenticated;
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, created_at)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'x', now() - interval '2 hours')$q$,
+  '42501', NULL, 'article: customer insert with a custom created_at is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, created_at)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'x', '-infinity')$q$,
+  '42501', NULL, 'article: customer insert with created_at -infinity is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, moderated_by)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'x', '10c00000-0000-4000-8000-000000000001')$q$,
+  '42501', NULL, 'article: customer insert with moderated_by set is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, moderated_at)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'x', now())$q$,
+  '42501', NULL, 'article: customer insert with moderated_at set is refused');
+SELECT lives_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'Normal', 'pending')$q$,
+  'article: a normal customer insert still works');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, created_at)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'x', now() - interval '2 hours')$q$,
+  '42501', NULL, 'video: customer insert with a custom created_at is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, created_at)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'x', '-infinity')$q$,
+  '42501', NULL, 'video: customer insert with created_at -infinity is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, moderated_by)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'x', '10c00000-0000-4000-8000-000000000001')$q$,
+  '42501', NULL, 'video: customer insert with moderated_by set is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, moderated_at)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'x', now())$q$,
+  '42501', NULL, 'video: customer insert with moderated_at set is refused');
+SELECT lives_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'Normal', 'pending')$q$,
+  'video: a normal customer insert still works');
 RESET role;
 
 -- ── Staff actions run as service_role ─────────────────────────────────────

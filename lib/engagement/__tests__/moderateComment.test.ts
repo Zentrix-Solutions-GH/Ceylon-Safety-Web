@@ -11,18 +11,22 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
+import { getSuperAdminIds } from "@/lib/admin/today";
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
 const STAFF_USER = { id: "7765b438-c85d-4489-8687-62317a39110f", claimedRole: "admin" as const };
 const COMMENT_ID = "fb6706be-63c7-438f-a12c-c3ed2e38f16e";
 const CONTENT_ID = "b7a8fb35-b9c5-4f1a-bb6a-cad9648fe00a";
+
+const WRITER_ID = "c041b707-38ed-4695-bf71-52f9e0efc43b";
 
 const CASES = [
   { contentType: "article" as const, table: "article_comments", fk: "article_id" },
@@ -40,7 +44,7 @@ function setup(opts: {
     if (q.op === "select") {
       return (
         opts.fetch ?? {
-          data: status === null ? null : { id: COMMENT_ID, status, [fk]: CONTENT_ID },
+          data: status === null ? null : { id: COMMENT_ID, status, user_id: WRITER_ID, [fk]: CONTENT_ID },
         }
       );
     }
@@ -60,10 +64,13 @@ beforeEach(() => {
   vi.mocked(writeAuditRow).mockResolvedValue(undefined);
   vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
   vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
+  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
 });
 
 describe.each(CASES)("moderateComment — $contentType comments", ({ contentType, table, fk }) => {
-  const run = (action: string) => moderateComment({ id: COMMENT_ID, contentType, action });
+  const SEEN: Record<string, string> = { approve: "pending", reject: "pending", delete: "approved", restore: "rejected" };
+  const run = (action: string, fromStatus = SEEN[action]) =>
+    moderateComment({ id: COMMENT_ID, contentType, action, fromStatus });
 
   function expectPurged() {
     if (contentType === "article") {
@@ -82,13 +89,13 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
     ["restore", "rejected", "approved"],
   ])("%s from %s: guarded update, audit and purge", async (action, from, to) => {
     const fake = setup({ status: from, fk });
-    expect(await run(action)).toEqual({ ok: true });
+    expect(await run(action, from)).toEqual({ ok: true });
 
     expect(fake.queries.map((q) => [q.table, q.op])).toEqual([
       [table, "select"],
       [table, "update"],
     ]);
-    expect(fake.queries[0].select).toBe(`id, status, ${fk}`);
+    expect(fake.queries[0].select).toBe(`id, status, user_id, ${fk}`);
     const [update] = writes(fake);
     expect(update.values).toEqual({
       status: to,
@@ -133,7 +140,7 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
 
   it.each(["pending", "rejected"])("delete on a %s comment is wrong_state", async (status) => {
     const fake = setup({ status, fk });
-    expect(await run("delete")).toEqual({ ok: false, code: "validation_failed", reason: "wrong_state" });
+    expect(await run("delete", status)).toEqual({ ok: false, code: "validation_failed", reason: "wrong_state" });
     expect(writes(fake)).toEqual([]);
   });
 
@@ -146,6 +153,64 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
     expect(writeAuditRow).not.toHaveBeenCalled();
     expect(purgeArticle).not.toHaveBeenCalled();
     expect(purgeVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["reject", "pending", "approved"],
+    ["reject", "pending", "rejected"],
+    ["approve", "pending", "rejected"],
+    ["delete", "approved", "rejected"],
+    ["restore", "rejected", "approved"],
+  ])("%s from a stale %s view of a now %s comment is already_done and writes nothing", async (action, seen, now) => {
+    const fake = setup({ status: now, fk });
+    expect(await run(action, seen)).toEqual({ ok: false, code: "validation_failed", reason: "already_done" });
+    expect(writes(fake)).toEqual([]);
+    expect(writeAuditRow).not.toHaveBeenCalled();
+  });
+
+  it.each(["approve", "reject", "delete", "restore"])(
+    "%s on a Super Admin's comment is not_found, audited against the actor, nothing written",
+    async (action) => {
+      vi.mocked(getSuperAdminIds).mockResolvedValue([WRITER_ID]);
+      const fake = setup({ status: SEEN[action], fk });
+      expect(await run(action)).toEqual({ ok: false, code: "not_found" });
+      expect(writes(fake)).toEqual([]);
+      expect(vi.mocked(writeAuditRow).mock.calls).toEqual([
+        [
+          {
+            action: "permission.denied",
+            actorId: STAFF_USER.id,
+            entityType: "comment",
+            entityId: COMMENT_ID,
+            after: { permission: "comments.moderate", contentType },
+          },
+        ],
+      ]);
+      expect(purgeArticle).not.toHaveBeenCalled();
+      expect(purgeVideo).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a Super Admin target is still not_found when the audit write fails", async () => {
+    vi.mocked(getSuperAdminIds).mockResolvedValue([WRITER_ID]);
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ fk });
+    expect(await run("approve")).toEqual({ ok: false, code: "not_found" });
+  });
+
+  it("an unreadable Super Admin list is unknown and nothing is written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getSuperAdminIds).mockRejectedValue(new Error("down"));
+    const fake = setup({ fk });
+    expect(await run("approve")).toEqual({ ok: false, code: "unknown" });
+    expect(writes(fake)).toEqual([]);
+  });
+
+  it("a failing audit write keeps the saved result and still purges", async () => {
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ fk });
+    expect(await run("approve")).toEqual({ ok: true });
+    expectPurged();
   });
 
   it("a comment that is gone is not_found", async () => {
@@ -176,11 +241,15 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
 });
 
 describe("moderateComment — state, input and limits", () => {
-  const input = { id: COMMENT_ID, contentType: "article", action: "approve" };
+  const input = { id: COMMENT_ID, contentType: "article", action: "approve", fromStatus: "pending" };
 
   it("repeating a decision is already_done", async () => {
     setup({ status: "approved" });
-    expect(await moderateComment(input)).toEqual({ ok: false, code: "validation_failed", reason: "already_done" });
+    expect(await moderateComment({ ...input, fromStatus: "approved" })).toEqual({
+      ok: false,
+      code: "validation_failed",
+      reason: "already_done",
+    });
   });
 
   it("restore on a pending comment is wrong_state", async () => {
@@ -193,7 +262,9 @@ describe("moderateComment — state, input and limits", () => {
   });
 
   it.each([
-    ["no contentType", { id: COMMENT_ID, action: "approve" }],
+    ["no contentType", { id: COMMENT_ID, action: "approve", fromStatus: "pending" }],
+    ["no fromStatus", { id: COMMENT_ID, contentType: "article", action: "approve" }],
+    ["unknown fromStatus", { ...input, fromStatus: "deleted" }],
     ["unknown contentType", { ...input, contentType: "page" }],
     ["bad id", { ...input, id: "not-a-uuid" }],
     ["unknown action", { ...input, action: "purge" }],
@@ -205,17 +276,19 @@ describe("moderateComment — state, input and limits", () => {
   });
 
   it.each(["approve", "delete"])("%s uses the destructive rate limit bucket", async (action) => {
-    const fake = setup({ status: action === "delete" ? "approved" : "pending" });
+    const fromStatus = action === "delete" ? "approved" : "pending";
+    const fake = setup({ status: fromStatus });
     vi.mocked(checkAdminDestructiveLimit).mockResolvedValue({ ok: false, reason: "rate_limited" } as never);
-    expect(await moderateComment({ ...input, action })).toEqual({ ok: false, code: "rate_limited" });
+    expect(await moderateComment({ ...input, action, fromStatus })).toEqual({ ok: false, code: "rate_limited" });
     expect(checkAdminDestructiveLimit).toHaveBeenCalledWith(STAFF_USER.id);
     expect(checkAdminWriteLimit).not.toHaveBeenCalled();
     expect(fake.queries).toEqual([]);
   });
 
   it.each(["reject", "restore"])("%s uses the write rate limit bucket", async (action) => {
-    setup({ status: action === "restore" ? "rejected" : "pending" });
-    await moderateComment({ ...input, action });
+    const fromStatus = action === "restore" ? "rejected" : "pending";
+    setup({ status: fromStatus });
+    await moderateComment({ ...input, action, fromStatus });
     expect(checkAdminWriteLimit).toHaveBeenCalledWith(STAFF_USER.id);
     expect(checkAdminDestructiveLimit).not.toHaveBeenCalled();
   });

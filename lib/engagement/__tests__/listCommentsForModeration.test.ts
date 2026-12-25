@@ -7,11 +7,11 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: vi.fn
 vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn(), countComments: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { getSuperAdminIds, countComments } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
@@ -26,15 +26,25 @@ function row(n: number, createdAt: string, extra: Record<string, unknown> = {}) 
     created_at: createdAt,
     moderated_at: null,
     profiles: { display_name: "Alice", status: "active", deleted_at: null },
+    moderated_by: null,
     moderator: null,
     ...extra,
   };
 }
 
+const article = (extra: Record<string, unknown> = {}) => ({
+  title: "Fire Safety",
+  slug: "fire-safety",
+  status: "published",
+  published_at: at("00:00:00"),
+  deleted_at: null,
+  ...extra,
+});
+
 const artRow = (n: number, createdAt: string, extra: Record<string, unknown> = {}) =>
   row(n, createdAt, {
     article_id: "art-1",
-    articles: { title: "Fire Safety", slug: "fire-safety", deleted_at: null },
+    articles: article(),
     ...extra,
   });
 
@@ -58,6 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: uuid(99) } } as never);
   vi.mocked(getSuperAdminIds).mockResolvedValue([]);
+  vi.mocked(countComments).mockResolvedValue({ count: 0, oldestAt: null, failed: false });
 });
 
 describe("queries", () => {
@@ -68,11 +79,11 @@ describe("queries", () => {
     expect(fake.queries.map((q) => [q.table, clean(q.select)])).toEqual([
       [
         "article_comments",
-        "id, body, status, created_at, moderated_at, article_id, profiles:user_id ( display_name, status, deleted_at ), articles:article_id ( title, slug, deleted_at ), moderator:moderated_by ( display_name )",
+        "id, body, status, created_at, moderated_by, moderated_at, article_id, profiles:user_id ( display_name, status, deleted_at ), articles:article_id ( title, slug, status, published_at, deleted_at ), moderator:moderated_by ( display_name )",
       ],
       [
         "video_comments",
-        "id, body, status, created_at, moderated_at, video_id, profiles:user_id ( display_name, status, deleted_at ), videos:video_id ( title, deleted_at ), moderator:moderated_by ( display_name )",
+        "id, body, status, created_at, moderated_by, moderated_at, video_id, profiles:user_id ( display_name, status, deleted_at ), videos:video_id ( title, deleted_at ), moderator:moderated_by ( display_name )",
       ],
     ]);
   });
@@ -182,7 +193,7 @@ describe("mapping", () => {
     const gone = at("09:00:00");
     setup(
       [
-        artRow(1, at("10:00:00"), { articles: { title: "Old", slug: "old", deleted_at: gone } }),
+        artRow(1, at("10:00:00"), { articles: article({ title: "Old", slug: "old", deleted_at: gone }) }),
         artRow(2, at("10:00:01"), { articles: null }),
       ],
       [vidRow(3, at("10:00:02"), { videos: { title: "Old", deleted_at: gone } })]
@@ -257,5 +268,64 @@ describe("merge and pagination", () => {
     const { comments, nextCursor } = await list();
     expect(comments).toHaveLength(25);
     expect(nextCursor).toBeNull();
+  });
+});
+
+describe("article link, moderator name and pending count", () => {
+  it.each([
+    ["draft", { status: "draft", published_at: null }],
+    ["unpublished", { status: "unpublished" }],
+    ["scheduled", { published_at: "2999-01-01T00:00:00+00:00" }],
+    ["without a publish time", { published_at: null }],
+  ])("a %s article keeps its title but has no slug", async (_name, extra) => {
+    setup([artRow(1, at("10:00:00"), { articles: article(extra) })]);
+    const { comments } = await list();
+    expect(comments[0]).toMatchObject({ contentTitle: "Fire Safety", contentSlug: null });
+  });
+
+  it.each([
+    ["article", artRow],
+    ["video", vidRow],
+  ])("hides a Super Admin moderator's name on a %s comment, not others", async (type, make) => {
+    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(70)]);
+    const rows = [
+      make(1, at("10:00:00"), { moderated_by: uuid(70), moderator: { display_name: "Root" } }),
+      make(2, at("10:00:01"), { moderated_by: uuid(71), moderator: { display_name: "Bob" } }),
+    ];
+    setup(type === "article" ? rows : [], type === "video" ? rows : []);
+    const { comments } = await list();
+    expect(comments.map((c) => c.moderatorName)).toEqual([null, "Bob"]);
+    expect(JSON.stringify(comments)).not.toContain("Root");
+  });
+
+  it("returns the pending count with the same Super Admin exclusion", async () => {
+    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(1)]);
+    vi.mocked(countComments).mockResolvedValue({ count: 7, oldestAt: null, failed: false });
+    const fake = setup();
+    expect((await list({ state: "approved" })).pendingCount).toBe(7);
+    expect(countComments).toHaveBeenCalledWith(expect.objectContaining({ from: fake.client.from }), [uuid(1)]);
+  });
+
+  it("pendingCount is null when the count failed", async () => {
+    vi.mocked(countComments).mockResolvedValue({ count: 3, oldestAt: null, failed: true });
+    setup([artRow(1, at("10:00:00"))]);
+    const result = await list();
+    expect(result.pendingCount).toBeNull();
+    expect(result.comments).toHaveLength(1);
+  });
+
+  it("no state asks for pending comments", async () => {
+    const fake = setup();
+    await list({});
+    expect(fake.queries).toHaveLength(2);
+    for (const q of fake.queries) expect(q.calls).toContainEqual(["eq", "status", "pending"]);
+  });
+
+  it("an unreadable Super Admin list is unknown, never an unfiltered list", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getSuperAdminIds).mockRejectedValue(new Error("down"));
+    const fake = setup([artRow(1, at("10:00:00"))]);
+    expect(await listCommentsForModeration({})).toEqual({ ok: false, code: "unknown" });
+    expect(fake.queries).toEqual([]);
   });
 });

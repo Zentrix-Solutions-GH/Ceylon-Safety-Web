@@ -1,11 +1,12 @@
 // L-010: /admin/comments server page — load states, URL parameters, access per role.
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { t } from "@/messages/en";
 
 const mockList = vi.fn();
+const mockModerate = vi.fn();
 const mockGetCurrentUser = vi.fn();
 const mockRedirect = vi.fn((url: string) => {
   throw new Error(`redirect:${url}`);
@@ -15,7 +16,7 @@ vi.mock("@/lib/engagement/actions/listCommentsForModeration", () => ({
   listCommentsForModeration: (...args: unknown[]) => mockList(...args),
 }));
 vi.mock("@/app/admin/comments/actions", () => ({
-  moderateCommentAction: vi.fn(),
+  moderateCommentAction: (input: unknown) => mockModerate(input),
   bulkRejectAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
@@ -54,8 +55,12 @@ async function renderPage(params: Record<string, string | string[]> = {}) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mockList.mockResolvedValue({ ok: true, comments: [ROW], nextCursor: null });
+  mockList.mockReset();
+  mockModerate.mockReset();
+  mockGetCurrentUser.mockReset();
+  mockRedirect.mockClear();
+  mockList.mockResolvedValue({ ok: true, comments: [ROW], nextCursor: null, pendingCount: null });
+  mockModerate.mockResolvedValue({ ok: true });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -140,6 +145,51 @@ describe("page", () => {
     expect(screen.getByText(t("admin.comments.error_generic_load"))).toBeInTheDocument();
     expect(screen.queryByText(t("admin.comments.empty"))).not.toBeInTheDocument();
     expect(log).toHaveBeenCalledWith("[admin/comments] listCommentsForModeration threw: Error: boom");
+  });
+});
+
+describe("pending count", () => {
+  it.each(["pending", "approved", "rejected"])("is on the Pending tab on the %s tab", async (state) => {
+    mockList.mockResolvedValue({ ok: true, comments: [], nextCursor: null, pendingCount: 12 });
+    await renderPage({ state });
+    expect(screen.getByRole("link", { name: t("admin.comments.filter.pending_count", { count: "12" }) })).toHaveAttribute(
+      "href",
+      "?state=pending",
+    );
+  });
+
+  it("is left out when it could not be counted", async () => {
+    await renderPage();
+    expect(screen.getByRole("link", { name: t("admin.comments.filter.pending") })).toBeInTheDocument();
+  });
+});
+
+describe("switching tab or page", () => {
+  const select = () => screen.getByRole("checkbox", { name: t("admin.comments.select_comment", { name: "Alice" }) });
+
+  it.each([
+    ["page", { cursor: `${AT}|${ID}` }],
+    ["tab", { state: "approved" }],
+  ])("another %s drops the selection", async (_label, params) => {
+    const view = await renderPage();
+    fireEvent.click(select());
+    expect(select()).toBeChecked();
+    view.rerender(await Page({ searchParams: Promise.resolve(params) }));
+    view.rerender(await Page({ searchParams: Promise.resolve({}) }));
+    expect(select()).not.toBeChecked();
+  });
+
+  it.each([
+    ["page", { cursor: `${AT}|${ID}` }],
+    ["tab", { state: "approved" }],
+  ])("another %s drops the notice", async (_label, params) => {
+    const view = await renderPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: t("admin.comments.action.approve_aria", { name: "Alice" }) }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(t("admin.comments.success.approve"));
+    view.rerender(await Page({ searchParams: Promise.resolve(params) }));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });
 

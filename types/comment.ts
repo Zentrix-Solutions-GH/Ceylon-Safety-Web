@@ -79,13 +79,14 @@ export interface ModerationRow {
   contentType: CommentContentType;
   /** null when the article or video is deleted. */
   contentTitle: string | null;
-  /** null for a video (videos have no slug) or deleted content. */
+  /** Set only for an article the public can open; null for videos, hidden or deleted content. */
   contentSlug: string | null;
   contentId: string;      // article_id or video_id UUID
   /** null when the writer is deleted. */
   writerDisplayName: string | null;
   writerSuspended: boolean;
   createdAt: string;
+  /** null when unknown or when the moderator is a Super Admin (hidden from other staff). */
   moderatorName: string | null;
   moderatedAt: string | null;
 }
@@ -93,6 +94,8 @@ export interface ModerationRow {
 export interface ModerationListResult {
   comments: ModerationRow[];
   nextCursor: { createdAt: string; id: string } | null;
+  /** All pending comments, as in the sidebar badge; null when it could not be counted. */
+  pendingCount: number | null;
 }
 
 export type CommentContentType = "article" | "video";
@@ -105,6 +108,8 @@ export interface CommentRef {
 
 export interface ModerateCommentInput extends CommentRef {
   action: ModerateAction;
+  /** The status the moderator was looking at; the action is refused if it has changed since. */
+  fromStatus: ListableCommentState;
 }
 
 export type ModerateCommentResult =

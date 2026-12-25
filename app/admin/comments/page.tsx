@@ -78,7 +78,9 @@ export default async function Page({
               s === state ? "border-primary bg-primary text-primary-foreground" : "border-input hover:bg-muted"
             }`}
           >
-            {t(`admin.comments.filter.${s}`)}
+            {s === "pending" && data.pendingCount !== null
+              ? t("admin.comments.filter.pending_count", { count: String(data.pendingCount) })
+              : t(`admin.comments.filter.${s}`)}
           </Link>
         ))}
       </nav>

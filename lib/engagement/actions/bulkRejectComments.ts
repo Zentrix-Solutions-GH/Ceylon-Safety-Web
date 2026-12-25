@@ -7,6 +7,8 @@ import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
+import { getSuperAdminIds } from "@/lib/admin/today";
+import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import type { ErrorCode } from "@/types/auth";
 import type { BulkRejectResult, CommentContentType } from "@/types/comment";
 
@@ -41,14 +43,22 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
   const videoIds = idsOf("video");
   const change = { status: "rejected", moderated_by: actorId, moderated_at: new Date().toISOString() };
 
-  // The status filter is on the UPDATE itself, so a row somebody decided
-  // meanwhile is left alone and comes back as skipped.
+  let saIds: string[];
+  try {
+    saIds = await getSuperAdminIds();
+  } catch (e) {
+    console.error("[bulkRejectComments]", "failed", { message: (e as Error).message });
+    return { ok: false, code: "unknown" };
+  }
+
+  // The status and Super Admin filters are on the UPDATE itself, so a row somebody
+  // decided meanwhile, or a Super Admin's row, is left alone and comes back as skipped.
   const [articles, videos] = await Promise.all([
     articleIds.length
-      ? sb.from("article_comments").update(change).in("id", articleIds).eq("status", "pending").select("id, article_id")
+      ? excludeSuperAdmins(sb.from("article_comments").update(change).in("id", articleIds).eq("status", "pending"), saIds).select("id, article_id")
       : { data: [], error: null },
     videoIds.length
-      ? sb.from("video_comments").update(change).in("id", videoIds).eq("status", "pending").select("id, video_id")
+      ? excludeSuperAdmins(sb.from("video_comments").update(change).in("id", videoIds).eq("status", "pending"), saIds).select("id, video_id")
       : { data: [], error: null },
   ]);
 

@@ -54,7 +54,9 @@ async function click(el: HTMLElement) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  mockModerate.mockReset();
+  mockBulk.mockReset();
+  mockRefresh.mockReset();
   mockModerate.mockResolvedValue({ ok: true });
   mockBulk.mockResolvedValue({ ok: true, rejected: [], skipped: [] });
 });
@@ -142,7 +144,7 @@ describe("single actions", () => {
   ] as const)("%s: %s calls the action, removes the row and refreshes", async (status, name, action, key) => {
     render(<CommentQueueClient state={status} comments={[makeRow({ status })]} />);
     await click(button(name));
-    expect(mockModerate).toHaveBeenCalledWith({ id: "id-1", contentType: "article", action });
+    expect(mockModerate).toHaveBeenCalledWith({ id: "id-1", contentType: "article", action, fromStatus: status });
     expect(screen.queryByText("First body")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(t(key));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
@@ -164,7 +166,7 @@ describe("single actions", () => {
     await click(button(deleteName("Alice")));
     expect(mockModerate).not.toHaveBeenCalled();
     await click(within(screen.getByRole("dialog")).getByRole("button", { name: t("admin.comments.confirm_delete_confirm") }));
-    expect(mockModerate).toHaveBeenCalledWith({ id: "id-1", contentType: "article", action: "delete" });
+    expect(mockModerate).toHaveBeenCalledWith({ id: "id-1", contentType: "article", action: "delete", fromStatus: "approved" });
     expect(screen.queryByText("First body")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(t("admin.comments.success.delete"));
   });
@@ -182,8 +184,9 @@ describe("single actions", () => {
     await click(button(approveName("Alice")));
     expect(screen.getByRole("alert")).toHaveTextContent(sentence);
     expect(screen.getByText("First body")).toBeInTheDocument();
-    expect(button(approveName("Alice"))).toBeEnabled();
-    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(button(approveName("Alice"))).not.toHaveAttribute("aria-disabled");
+    // "unknown" may have saved part of the change, so the list is fetched again.
+    expect(mockRefresh).toHaveBeenCalledTimes(code === "unknown" ? 1 : 0);
     if (code === "mfa_required" || code === "reauth_required") {
       expect(screen.getByRole("alert")).not.toHaveTextContent(t("errors.not_allowed"));
     }
@@ -205,7 +208,8 @@ describe("single actions", () => {
     await click(button(rejectName("Alice")));
     expect(screen.getByRole("alert")).toHaveTextContent(t("admin.comments.error_generic"));
     expect(screen.getByText("First body")).toBeInTheDocument();
-    expect(button(rejectName("Alice"))).toBeEnabled();
+    expect(button(rejectName("Alice"))).not.toHaveAttribute("aria-disabled");
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -241,9 +245,9 @@ describe("single actions", () => {
       approve.click();
     });
     expect(mockModerate).toHaveBeenCalledTimes(1);
-    expect(approve).toBeDisabled();
-    expect(button(rejectName("Alice"))).toBeDisabled();
-    expect(button(approveName("Bob"))).toBeEnabled();
+    expect(approve).toHaveAttribute("aria-disabled", "true");
+    expect(button(rejectName("Alice"))).toHaveAttribute("aria-disabled", "true");
+    expect(button(approveName("Bob"))).not.toHaveAttribute("aria-disabled");
     await act(async () => resolve({ ok: true }));
     expect(screen.queryByText("First body")).not.toBeInTheDocument();
   });
@@ -324,19 +328,172 @@ describe("bulk reject", () => {
       bulk.click();
     });
     expect(mockBulk).toHaveBeenCalledTimes(1);
-    expect(bulk).toBeDisabled();
-    expect(button(approveName("Alice"))).toBeDisabled();
+    expect(bulk).toHaveAttribute("aria-disabled", "true");
+    expect(button(approveName("Alice"))).toHaveAttribute("aria-disabled", "true");
     await act(async () => resolve({ ok: true, rejected: ["id-1"], skipped: [] }));
   });
 
-  it("caps the selection at 100", async () => {
+  it("select-all selects every row on the page, with no client-side cap", async () => {
     const rows = Array.from({ length: 101 }, (_, i) => makeRow({ id: `id-${i}`, writerDisplayName: `W${i}` }));
     render(<CommentQueueClient state="pending" comments={rows} />);
     await click(selectAll());
-    expect(selected(100)).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: selectName("W100") })).toBeDisabled();
+    expect(selected(101)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: selectName("W100") })).toBeEnabled();
+  });
+
+  it("unticking a row and un-ticking select-all drop the selection", async () => {
+    render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await click(selectAll());
+    await click(screen.getByRole("checkbox", { name: selectName("Alice") }));
+    expect(selected(1)).toBeInTheDocument();
+    expect(selectAll()).not.toBeChecked();
+    await click(selectAll());
+    expect(selected(2)).toBeInTheDocument();
+    await click(selectAll());
+    expect(selected(0)).toBeInTheDocument();
+    expect(bulkButton()).toBeDisabled();
+  });
+
+  it.each([
+    ["unknown", () => mockBulk.mockResolvedValue({ ok: false, code: "unknown" }), 1],
+    ["throw", () => mockBulk.mockRejectedValue(new Error("network")), 1],
+    ["purge_failed", () => mockBulk.mockResolvedValue({ ok: false, code: "purge_failed" }), 1],
+    ["rate_limited", () => mockBulk.mockResolvedValue({ ok: false, code: "rate_limited" }), 0],
+  ])("%s refreshes %#", async (_label, arrange, times) => {
+    arrange();
+    render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    await click(selectAll());
     await click(bulkButton());
-    await waitFor(() => expect(mockBulk).toHaveBeenCalled());
-    expect(mockBulk.mock.calls[0][0]).toHaveLength(100);
+    expect(mockRefresh).toHaveBeenCalledTimes(times);
+  });
+});
+
+describe("video rows", () => {
+  it.each([
+    ["pending", approveName("Bob"), "approve"],
+    ["pending", rejectName("Bob"), "reject"],
+    ["rejected", restoreName("Bob"), "restore"],
+    ["approved", deleteName("Bob"), "delete"],
+  ] as const)("%s: %s sends contentType video", async (status, name, action) => {
+    render(<CommentQueueClient state={status} comments={[{ ...BOB, status }]} />);
+    await click(button(name));
+    if (action === "delete") {
+      await click(within(screen.getByRole("dialog")).getByRole("button", { name: t("admin.comments.confirm_delete_confirm") }));
+    }
+    expect(mockModerate).toHaveBeenCalledWith({ id: "id-2", contentType: "video", action, fromStatus: status });
+  });
+});
+
+describe("invalid dates", () => {
+  it("renders the row without a time instead of crashing", () => {
+    const { container } = render(
+      <CommentQueueClient
+        state="approved"
+        comments={[makeRow({ status: "approved", createdAt: "-infinity", moderatorName: "Nimal", moderatedAt: "-infinity" })]}
+      />,
+    );
+    expect(screen.getByText("First body")).toBeInTheDocument();
+    expect(container.querySelector("time")).toBeNull();
+    expect(screen.queryByText(/Decided/)).not.toBeInTheDocument();
+  });
+});
+
+describe("errors across retry and refresh", () => {
+  it("a row error clears on retry", async () => {
+    mockModerate.mockResolvedValueOnce({ ok: false, code: "rate_limited" });
+    render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    await click(button(approveName("Alice")));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await click(button(approveName("Alice")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("a row error survives the refreshed list while the row is still listed", async () => {
+    mockModerate.mockResolvedValue({ ok: false, code: "unknown" });
+    const { rerender } = render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    await click(button(approveName("Alice")));
+    rerender(<CommentQueueClient state="pending" comments={[{ ...ALICE }]} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(t("admin.comments.error_generic"));
+  });
+});
+
+describe("keyboard focus", () => {
+  const press = async (el: HTMLElement) => {
+    el.focus();
+    await click(el);
+  };
+  const dialogButton = (name: string) => within(screen.getByRole("dialog")).getByRole("button", { name });
+  const approvedRow = makeRow({ status: "approved" });
+
+  it.each(["cancel", "escape"])("%s returns focus to the Delete button", async (how) => {
+    render(<CommentQueueClient state="approved" comments={[approvedRow]} />);
+    await press(button(deleteName("Alice")));
+    if (how === "cancel") await click(dialogButton(t("admin.comments.confirm_delete_cancel")));
+    else fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(button(deleteName("Alice"))).toHaveFocus());
+  });
+
+  it("moves to the status message after a single action", async () => {
+    render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await press(button(approveName("Alice")));
+    expect(screen.getByRole("status")).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("moves to the status message after a confirmed delete", async () => {
+    render(<CommentQueueClient state="approved" comments={[approvedRow]} />);
+    await press(button(deleteName("Alice")));
+    await press(dialogButton(t("admin.comments.confirm_delete_confirm")));
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    expect(screen.getByRole("status")).toHaveFocus();
+  });
+
+  it.each([[[ALICE]], [[ALICE, BOB]]])("moves to the status message after a bulk reject %#", async (rows) => {
+    mockBulk.mockResolvedValue({ ok: true, rejected: ["id-1"], skipped: [] });
+    render(<CommentQueueClient state="pending" comments={rows} />);
+    await click(screen.getByRole("checkbox", { name: selectName("Alice") }));
+    await press(button(t("admin.comments.action.bulk_reject")));
+    expect(screen.getByRole("status")).toHaveFocus();
+  });
+
+  it("stays on the button after a failure", async () => {
+    mockModerate.mockResolvedValue({ ok: false, code: "rate_limited" });
+    render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    await press(button(approveName("Alice")));
+    expect(button(approveName("Alice"))).toHaveFocus();
+  });
+
+  it("returns to the Delete button after a failed delete", async () => {
+    mockModerate.mockResolvedValue({ ok: false, code: "rate_limited" });
+    render(<CommentQueueClient state="approved" comments={[approvedRow]} />);
+    await press(button(deleteName("Alice")));
+    await press(dialogButton(t("admin.comments.confirm_delete_confirm")));
+    await waitFor(() => expect(button(deleteName("Alice"))).toHaveFocus());
+  });
+
+  it("moves to the status message when the refresh after a failure removes the row", async () => {
+    mockModerate.mockResolvedValue({ ok: false, code: "unknown" });
+    const { rerender } = render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await press(button(approveName("Alice")));
+    rerender(<CommentQueueClient state="pending" comments={[BOB]} />);
+    expect(screen.getByRole("status")).toHaveFocus();
+  });
+
+  it("does not steal focus when the user has moved elsewhere", async () => {
+    let resolve!: (v: { ok: true }) => void;
+    mockModerate.mockReturnValue(new Promise((r) => (resolve = r)));
+    render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await press(button(approveName("Alice")));
+    button(approveName("Bob")).focus();
+    await act(async () => resolve({ ok: true }));
+    expect(button(approveName("Bob"))).toHaveFocus();
+  });
+
+  it("does not reopen the delete dialog while the row is busy", async () => {
+    mockModerate.mockReturnValue(new Promise(() => {}));
+    render(<CommentQueueClient state="approved" comments={[approvedRow]} />);
+    await click(button(rejectName("Alice")));
+    await click(button(deleteName("Alice")));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

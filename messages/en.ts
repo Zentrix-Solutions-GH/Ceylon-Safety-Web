@@ -1469,6 +1469,7 @@ const en = {
   "admin.comments.empty": "No comments in this queue.",
   "admin.comments.filter_label": "Filter by status",
   "admin.comments.filter.pending": "Pending",
+  "admin.comments.filter.pending_count": "Pending ({count})",
   "admin.comments.filter.approved": "Approved",
   "admin.comments.filter.rejected": "Rejected",
   "admin.comments.pagination_label": "Comment pages",
@@ -1506,7 +1507,6 @@ const en = {
   "admin.comments.bulk_reject_success": "{rejected} rejected, {skipped} already handled.",
   "admin.comments.bulk_select_all": "Select all",
   "admin.comments.selected_count": "{count} selected",
-  "admin.comments.bulk_limit": "You can reject at most 100 comments at a time.",
   "admin.comments.select_comment": "Select comment by {name}",
 } as const;
 

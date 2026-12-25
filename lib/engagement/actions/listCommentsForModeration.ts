@@ -4,7 +4,7 @@ import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { countComments, getSuperAdminIds } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import type { ErrorCode } from "@/types/auth";
@@ -73,16 +73,16 @@ export async function listCommentsForModeration(
     let articleQuery = sb
       .from("article_comments")
       .select(
-        `id, body, status, created_at, moderated_at, article_id,
+        `id, body, status, created_at, moderated_by, moderated_at, article_id,
          profiles:user_id ( display_name, status, deleted_at ),
-         articles:article_id ( title, slug, deleted_at ),
+         articles:article_id ( title, slug, status, published_at, deleted_at ),
          moderator:moderated_by ( display_name )`
       )
       .eq("status", state);
     let videoQuery = sb
       .from("video_comments")
       .select(
-        `id, body, status, created_at, moderated_at, video_id,
+        `id, body, status, created_at, moderated_by, moderated_at, video_id,
          profiles:user_id ( display_name, status, deleted_at ),
          videos:video_id ( title, deleted_at ),
          moderator:moderated_by ( display_name )`
@@ -95,7 +95,7 @@ export async function listCommentsForModeration(
     }
 
     // One row more than a page from each table tells whether anything is left.
-    const [articles, videos] = await Promise.all([
+    const [articles, videos, pending] = await Promise.all([
       excludeSuperAdmins(articleQuery, saIds)
         .order("created_at", { ascending })
         .order("id", { ascending })
@@ -104,6 +104,7 @@ export async function listCommentsForModeration(
         .order("created_at", { ascending })
         .order("id", { ascending })
         .limit(PAGE_SIZE + 1),
+      countComments(sb, saIds),
     ]);
 
     const error = articles.error ?? videos.error;
@@ -112,19 +113,27 @@ export async function listCommentsForModeration(
       return { ok: false, code: "unknown" };
     }
 
+    // A Super Admin's name is never shown to other staff (admin panel design §4.5).
+    const moderatorName = (id: string | null, moderator: { display_name: string } | null) =>
+      id && saIds.includes(id) ? null : (moderator?.display_name ?? null);
+    const now = Date.now();
+
     const articleRows = (articles.data ?? []).map((r): ModerationRow => {
       const article = r.articles && !r.articles.deleted_at ? r.articles : null;
+      // Same visibility rule as getArticle: otherwise the link would be a 404.
+      const isPublic =
+        article?.status === "published" && !!article.published_at && Date.parse(article.published_at) <= now;
       return {
         id: r.id,
         body: r.body,
         status: state,
         contentType: "article",
         contentTitle: article?.title ?? null,
-        contentSlug: article?.slug ?? null,
+        contentSlug: isPublic ? article.slug : null,
         contentId: r.article_id,
         ...writerFields(r.profiles),
         createdAt: r.created_at,
-        moderatorName: r.moderator?.display_name ?? null,
+        moderatorName: moderatorName(r.moderated_by, r.moderator),
         moderatedAt: r.moderated_at,
       };
     });
@@ -138,7 +147,7 @@ export async function listCommentsForModeration(
       contentId: r.video_id,
       ...writerFields(r.profiles),
       createdAt: r.created_at,
-      moderatorName: r.moderator?.display_name ?? null,
+      moderatorName: moderatorName(r.moderated_by, r.moderator),
       moderatedAt: r.moderated_at,
     }));
 
@@ -150,7 +159,7 @@ export async function listCommentsForModeration(
     const nextCursor =
       merged.length > PAGE_SIZE ? { createdAt: last.createdAt, id: last.id } : null;
 
-    return { ok: true, comments, nextCursor };
+    return { ok: true, comments, nextCursor, pendingCount: pending.failed ? null : pending.count };
   } catch (e) {
     console.error("[listCommentsForModeration]", "failed", { message: (e as Error).message });
     return { ok: false, code: "unknown" };

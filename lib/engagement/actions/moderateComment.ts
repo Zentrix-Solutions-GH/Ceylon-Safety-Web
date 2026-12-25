@@ -7,6 +7,7 @@ import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
+import { getSuperAdminIds } from "@/lib/admin/today";
 import type { CommentStatus, ModerateAction, ModerateCommentResult } from "@/types/comment";
 import type { AuditEventName } from "@/types/audit";
 
@@ -14,6 +15,7 @@ const moderateInputSchema = z.object({
   id: z.string().uuid(),
   contentType: z.enum(["article", "video"]),
   action: z.enum(["approve", "reject", "delete", "restore"]),
+  fromStatus: z.enum(["pending", "approved", "rejected"]),
 });
 
 // Legal transitions: { currentStatus -> allowed actions }
@@ -49,7 +51,7 @@ export async function moderateComment(input: unknown): Promise<ModerateCommentRe
 
   const parsed = moderateInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "validation_failed" };
-  const { id, contentType, action } = parsed.data;
+  const { id, contentType, action, fromStatus } = parsed.data;
 
   const limitResult = DESTRUCTIVE.includes(action)
     ? await checkAdminDestructiveLimit(actorId)
@@ -61,14 +63,39 @@ export async function moderateComment(input: unknown): Promise<ModerateCommentRe
   const table = isArticle ? "article_comments" : "video_comments";
 
   const { data: comment, error: fetchError } = isArticle
-    ? await sb.from("article_comments").select("id, status, article_id").eq("id", id).maybeSingle()
-    : await sb.from("video_comments").select("id, status, video_id").eq("id", id).maybeSingle();
+    ? await sb.from("article_comments").select("id, status, user_id, article_id").eq("id", id).maybeSingle()
+    : await sb.from("video_comments").select("id, status, user_id, video_id").eq("id", id).maybeSingle();
 
   if (fetchError) return failed(fetchError);
   if (!comment) return { ok: false, code: "not_found" };
 
+  // Admin panel design §4.5: a Super Admin's comment does not exist for this queue.
+  let saIds: string[];
+  try {
+    saIds = await getSuperAdminIds();
+  } catch (e) {
+    return failed({ code: "super_admin_ids", message: (e as Error).message });
+  }
+  if (saIds.includes(comment.user_id)) {
+    try {
+      await writeAuditRow({
+        action: "permission.denied",
+        actorId,
+        entityType: "comment",
+        entityId: id,
+        after: { permission: "comments.moderate", contentType },
+      });
+    } catch {}
+    return { ok: false, code: "not_found" };
+  }
+
   const currentStatus = comment.status;
   const contentId = "article_id" in comment ? comment.article_id : comment.video_id;
+
+  // The moderator decided on a view that is out of date; do not overwrite the newer decision.
+  if (currentStatus !== fromStatus) {
+    return { ok: false, code: "validation_failed", reason: "already_done" };
+  }
 
   if (!(LEGAL[currentStatus] ?? []).includes(action)) {
     const isAlreadyDone = action !== "delete" && TARGET_STATUS[action] === currentStatus;
