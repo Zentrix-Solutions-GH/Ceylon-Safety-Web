@@ -88,18 +88,14 @@ describe("queries", () => {
     ]);
   });
 
-  it.each([
-    ["pending", true],
-    ["approved", false],
-    ["rejected", false],
-  ])("%s: filters by status, orders by (created_at, id), fetches 26", async (state, ascending) => {
+  it.each(["pending", "approved", "rejected"])("%s: filters by status, newest first by (created_at, id), fetches 26", async (state) => {
     const fake = setup();
     await list({ state });
     for (const q of fake.queries) {
       expect(q.calls).toEqual([
         ["eq", "status", state],
-        ["order", "created_at", { ascending }],
-        ["order", "id", { ascending }],
+        ["order", "created_at", { ascending: false }],
+        ["order", "id", { ascending: false }],
         ["limit", 26],
       ]);
     }
@@ -116,10 +112,7 @@ describe("queries", () => {
     }
   });
 
-  it.each([
-    ["pending", "gt"],
-    ["approved", "lt"],
-  ])("%s cursor: the same keyset filter on both tables, +00:00 microseconds kept", async (state, op) => {
+  it.each(["pending", "approved", "rejected"])("%s cursor: the same keyset filter on both tables, +00:00 microseconds kept", async (state) => {
     const createdAt = "2026-10-01T10:00:00.123456+00:00";
     const fake = setup();
     await list({ state, cursor: { createdAt, id: uuid(5) } });
@@ -127,7 +120,7 @@ describe("queries", () => {
     for (const q of fake.queries) {
       expect(q.calls).toContainEqual([
         "or",
-        `created_at.${op}.${createdAt},and(created_at.eq.${createdAt},id.${op}.${uuid(5)})`,
+        `created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${uuid(5)})`,
       ]);
     }
   });
@@ -160,7 +153,7 @@ describe("mapping", () => {
   it("maps an article and a video comment", async () => {
     setup(
       [artRow(1, at("10:00:00"), { moderator: { display_name: "Bob" }, moderated_at: at("12:00:00") })],
-      [vidRow(2, at("11:00:00"))]
+      [vidRow(2, at("09:00:00"))]
     );
     const { comments } = await list();
     expect(comments).toEqual([
@@ -233,23 +226,14 @@ describe("merge and pagination", () => {
   const micro1 = at("10:00:00.000001");
   const micro2 = at("10:00:00.000002");
 
-  it("pending: oldest first, microseconds respected, ties broken by id across tables", async () => {
-    setup(
-      [artRow(2, early), artRow(3, micro2)],
-      [vidRow(1, early), vidRow(4, micro1)]
-    );
-    const { comments, nextCursor } = await list();
-    expect(comments.map((c) => c.id)).toEqual([uuid(1), uuid(2), uuid(4), uuid(3)]);
-    expect(nextCursor).toBeNull();
-  });
-
-  it("approved: newest first, ties broken by id descending", async () => {
+  it.each(["pending", "approved", "rejected"])("%s: newest first, microseconds respected, ties broken by id across tables", async (state) => {
     setup(
       [artRow(3, micro2), artRow(2, early)],
       [vidRow(4, micro1), vidRow(1, early)]
     );
-    const { comments } = await list({ state: "approved" });
+    const { comments, nextCursor } = await list({ state });
     expect(comments.map((c) => c.id)).toEqual([uuid(3), uuid(4), uuid(2), uuid(1)]);
+    expect(nextCursor).toBeNull();
   });
 
   it("returns 25 of the merged rows with the last returned row as cursor", async () => {
@@ -260,7 +244,7 @@ describe("merge and pagination", () => {
     );
     const { comments, nextCursor } = await list();
     expect(comments).toHaveLength(25);
-    expect(nextCursor).toEqual({ createdAt: stamp(24), id: uuid(24) });
+    expect(nextCursor).toEqual({ createdAt: stamp(1), id: uuid(1) });
   });
 
   it("exactly 25 rows has no next page", async () => {
@@ -294,7 +278,7 @@ describe("article link, moderator name and pending count", () => {
     ];
     setup(type === "article" ? rows : [], type === "video" ? rows : []);
     const { comments } = await list();
-    expect(comments.map((c) => c.moderatorName)).toEqual([null, "Bob"]);
+    expect(comments.map((c) => c.moderatorName)).toEqual(["Bob", null]);
     expect(JSON.stringify(comments)).not.toContain("Root");
   });
 

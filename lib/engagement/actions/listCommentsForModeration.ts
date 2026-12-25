@@ -33,9 +33,9 @@ function microseconds(timestamp: string): number {
   return Date.parse(timestamp.replace(/\.\d+/, "")) * 1000 + Number(fraction.padEnd(6, "0").slice(0, 6));
 }
 
-/** Same (created_at, id) order as the two queries. */
+/** Newest first: the same (created_at, id) order as the two queries. */
 function compareRows(a: ModerationRow, b: ModerationRow): number {
-  return microseconds(a.createdAt) - microseconds(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return microseconds(b.createdAt) - microseconds(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }
 
 type Writer = { display_name: string; status: string; deleted_at: string | null } | null;
@@ -60,11 +60,9 @@ export async function listCommentsForModeration(
   if (!parsed.success) return { ok: false, code: "validation_failed" };
   const { state, cursor } = parsed.data;
 
-  const ascending = state === "pending";
-  const op = ascending ? "gt" : "lt";
   const after =
     cursor &&
-    `created_at.${op}.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.${op}.${cursor.id})`;
+    `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`;
 
   try {
     const sb = createSupabaseServiceRoleClient();
@@ -97,12 +95,12 @@ export async function listCommentsForModeration(
     // One row more than a page from each table tells whether anything is left.
     const [articles, videos, pending] = await Promise.all([
       excludeSuperAdmins(articleQuery, saIds)
-        .order("created_at", { ascending })
-        .order("id", { ascending })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(PAGE_SIZE + 1),
       excludeSuperAdmins(videoQuery, saIds)
-        .order("created_at", { ascending })
-        .order("id", { ascending })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(PAGE_SIZE + 1),
       countComments(sb, saIds),
     ]);
@@ -151,9 +149,7 @@ export async function listCommentsForModeration(
       moderatedAt: r.moderated_at,
     }));
 
-    const merged = [...articleRows, ...videoRows].sort((a, b) =>
-      ascending ? compareRows(a, b) : compareRows(b, a)
-    );
+    const merged = [...articleRows, ...videoRows].sort(compareRows);
     const comments = merged.slice(0, PAGE_SIZE);
     const last = comments[comments.length - 1];
     const nextCursor =
