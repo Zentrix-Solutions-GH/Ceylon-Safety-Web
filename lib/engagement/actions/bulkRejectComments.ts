@@ -7,7 +7,7 @@ import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import type { ErrorCode } from "@/types/auth";
 import type { BulkRejectResult, CommentContentType } from "@/types/comment";
@@ -45,7 +45,7 @@ export async function bulkRejectComments(input: unknown): Promise<BulkRejectActi
 
   let saIds: string[];
   try {
-    saIds = await getSuperAdminIds();
+    saIds = await getSuperAdminIdsStrict();
   } catch (e) {
     console.error("[bulkRejectComments]", "failed", { message: (e as Error).message });
     return { ok: false, code: "unknown" };

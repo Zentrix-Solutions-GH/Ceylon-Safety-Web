@@ -93,7 +93,7 @@ export interface ModerationRow {
 
 export interface ModerationListResult {
   comments: ModerationRow[];
-  nextCursor: { createdAt: string; id: string } | null;
+  nextCursor: CommentCursor | null;
   /** All pending comments, as in the sidebar badge; null when it could not be counted. */
   pendingCount: number | null;
 }

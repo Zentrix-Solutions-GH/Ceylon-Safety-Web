@@ -120,6 +120,21 @@ let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
  * membership changes rarely; avoids a service-role round-trip on every request).
  */
 export async function getSuperAdminIds(): Promise<string[]> {
+  return (await loadSuperAdminIds()) ?? [];
+}
+
+/**
+ * Fail-closed variant: throws instead of returning [] when the ids cannot be read
+ * and none are cached, so a caller never runs without the exclusion.
+ */
+export async function getSuperAdminIdsStrict(): Promise<string[]> {
+  const ids = await loadSuperAdminIds();
+  if (!ids) throw new Error("super_admin ids unavailable");
+  return ids;
+}
+
+/** Cached ids; stale ones when the query fails, null when there are none. */
+async function loadSuperAdminIds(): Promise<string[] | null> {
   const now = Date.now();
   if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
   const { data, error } = await createSupabaseServiceRoleClient()
@@ -128,7 +143,7 @@ export async function getSuperAdminIds(): Promise<string[]> {
     .eq("role", "super_admin");
   if (error) {
     console.error("[getSuperAdminIds] failed:", error);
-    return _saIdCache?.ids ?? []; // return stale cache on error rather than caching empty
+    return _saIdCache?.ids ?? null; // return stale cache on error rather than caching empty
   }
   const ids = (data ?? [])
     .map((r: { user_id: string }) => r.user_id)

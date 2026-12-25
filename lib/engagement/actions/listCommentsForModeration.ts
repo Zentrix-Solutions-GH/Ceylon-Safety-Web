@@ -4,7 +4,7 @@ import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { countComments, getSuperAdminIds } from "@/lib/admin/today";
+import { countComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import type { ErrorCode } from "@/types/auth";
@@ -68,7 +68,7 @@ export async function listCommentsForModeration(
 
   try {
     const sb = createSupabaseServiceRoleClient();
-    const saIds = await getSuperAdminIds();
+    const saIds = await getSuperAdminIdsStrict();
 
     let articleQuery = sb
       .from("article_comments")

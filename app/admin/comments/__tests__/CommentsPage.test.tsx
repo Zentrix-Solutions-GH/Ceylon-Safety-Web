@@ -65,7 +65,7 @@ describe("row contents", () => {
   it("shows body, writer, content, article link and Colombo date and time", () => {
     render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
     const [first, second] = screen.getAllByRole("listitem");
-    expect(within(first).getByText("First body")).toHaveClass("whitespace-pre-wrap", "break-words");
+    expect(within(first).getByText("First body")).toHaveClass("whitespace-pre-wrap", "[overflow-wrap:anywhere]");
     expect(within(first).getByText("Alice")).toBeInTheDocument();
     expect(within(first).getByText(t("admin.comments.on_article"), { exact: false })).toBeInTheDocument();
     expect(within(first).getByRole("link", { name: "Safety at Work" })).toHaveAttribute("href", "/articles/safety-at-work");
@@ -176,6 +176,7 @@ describe("single actions", () => {
     ["not_allowed", t("errors.not_allowed")],
     ["mfa_required", t("errors.mfa_required")],
     ["reauth_required", t("errors.reauth_required")],
+    ["account_suspended", t("errors.account_suspended")],
     ["validation_failed", t("admin.comments.error_generic")],
     ["unknown", t("admin.comments.error_generic")],
   ])("%s keeps the row and alerts", async (code, sentence) => {
@@ -414,6 +415,70 @@ describe("errors across retry and refresh", () => {
     await click(button(approveName("Alice")));
     rerender(<CommentQueueClient state="pending" comments={[{ ...ALICE }]} />);
     expect(screen.getByRole("alert")).toHaveTextContent(t("admin.comments.error_generic"));
+  });
+});
+
+describe("layout and scroll position", () => {
+  it("wraps long unbroken text in the body, writer name and content title", () => {
+    const long = `https://example.test/${"a".repeat(200)}`;
+    render(
+      <CommentQueueClient state="pending" comments={[makeRow({ body: long, writerDisplayName: "W", contentTitle: "Title" })]} />,
+    );
+    expect(screen.getByText(long)).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByText("W")).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("link", { name: "Title" }).closest("p")).toHaveClass("[overflow-wrap:anywhere]");
+  });
+
+  it("keeps a visible notice on screen", async () => {
+    render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    expect(screen.getByRole("status")).not.toHaveClass("sticky");
+    await click(button(approveName("Alice")));
+    expect(screen.getByRole("status")).toHaveClass("sticky", "top-0", "z-10", "bg-muted");
+  });
+
+  it("moves focus to the status message without scrolling", async () => {
+    render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    const focus = vi.spyOn(screen.getByRole("status"), "focus");
+    const approve = button(approveName("Alice"));
+    approve.focus();
+    await click(approve);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("does not scroll when the closing dialog falls back to the status message", async () => {
+    const rows = [makeRow({ status: "approved" })];
+    const { rerender } = render(<CommentQueueClient state="approved" comments={rows} />);
+    await click(button(deleteName("Alice")));
+    // The row disappears from the list while the dialog is open.
+    rerender(<CommentQueueClient state="approved" comments={[]} />);
+    const focus = vi.spyOn(screen.getByRole("status", { hidden: true }), "focus");
+    await click(within(screen.getByRole("dialog")).getByRole("button", { name: t("admin.comments.confirm_delete_cancel") }));
+    await waitFor(() => expect(focus).toHaveBeenCalledWith({ preventScroll: true }));
+  });
+});
+
+describe("messages are cleared only where they belong", () => {
+  it("a bulk failure alert clears on retry", async () => {
+    mockBulk.mockResolvedValueOnce({ ok: false, code: "rate_limited" });
+    mockBulk.mockReturnValueOnce(new Promise(() => {}));
+    render(<CommentQueueClient state="pending" comments={[ALICE]} />);
+    await click(screen.getByRole("checkbox", { name: t("admin.comments.bulk_select_all") }));
+    await click(button(t("admin.comments.action.bulk_reject")));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await click(button(t("admin.comments.action.bulk_reject")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("retrying one row does not clear another row's error", async () => {
+    mockModerate.mockResolvedValue({ ok: false, code: "rate_limited" });
+    render(<CommentQueueClient state="pending" comments={[ALICE, BOB]} />);
+    await click(button(approveName("Alice")));
+    await click(button(approveName("Bob")));
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    mockModerate.mockResolvedValue({ ok: true });
+    await click(button(approveName("Alice")));
+    const bob = screen.getByRole("listitem");
+    expect(within(bob).getByRole("alert")).toHaveTextContent(t("errors.rate_limited"));
   });
 });
 

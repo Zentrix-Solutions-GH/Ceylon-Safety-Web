@@ -39,6 +39,8 @@ function failureFor(code?: ErrorCode): Failure {
       return { message: t("errors.rate_limited") };
     case "not_allowed":
       return { message: t("errors.not_allowed") };
+    case "account_suspended":
+      return { message: t("errors.account_suspended") };
     case "mfa_required":
       return {
         message: t("errors.mfa_required"),
@@ -122,7 +124,7 @@ export function CommentQueueClient({ state, comments }: Props) {
     if (!control || (control.isConnected && !control.disabled)) return;
     acted.current = null;
     const active = document.activeElement;
-    if (active === document.body || active === control) statusRef.current?.focus();
+    if (active === document.body || active === control) statusRef.current?.focus({ preventScroll: true });
   });
 
   if (seenComments !== comments) {
@@ -244,7 +246,7 @@ export function CommentQueueClient({ state, comments }: Props) {
   return (
     <div className="space-y-4">
       {/* Always mounted, so screen readers announce the text when it changes. */}
-      <p ref={statusRef} tabIndex={-1} role="status" className={notice ? "rounded-md border border-border bg-muted px-4 py-2 text-sm" : "sr-only"}>
+      <p ref={statusRef} tabIndex={-1} role="status" className={notice ? "sticky top-0 z-10 rounded-md border border-border bg-muted px-4 py-2 text-sm" : "sr-only"}>
         {notice}
       </p>
 
@@ -296,7 +298,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                 )}
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                    <span className="break-words font-medium">{name}</span>
+                    <span className="font-medium [overflow-wrap:anywhere]">{name}</span>
                     {row.writerSuspended && (
                       <Badge variant="destructive">{t("admin.comments.writer_suspended")}</Badge>
                     )}
@@ -307,7 +309,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                     )}
                   </div>
 
-                  <p className="break-words text-sm text-muted-foreground">
+                  <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                     {t(row.contentType === "video" ? "admin.comments.on_video" : "admin.comments.on_article")}{" "}
                     {row.contentType === "article" && row.contentTitle !== null && row.contentSlug ? (
                       <Link href={`/articles/${row.contentSlug}`} className="underline underline-offset-4">
@@ -318,7 +320,7 @@ export function CommentQueueClient({ state, comments }: Props) {
                     )}
                   </p>
 
-                  <p id={bodyId} className="whitespace-pre-wrap break-words">
+                  <p id={bodyId} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                     {row.body}
                   </p>
 
@@ -369,7 +371,7 @@ export function CommentQueueClient({ state, comments }: Props) {
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               if (deleteTrigger.current?.isConnected) deleteTrigger.current.focus();
-              else if (document.activeElement === document.body) statusRef.current?.focus();
+              else if (document.activeElement === document.body) statusRef.current?.focus({ preventScroll: true });
             }}
           >
             <DialogHeader>

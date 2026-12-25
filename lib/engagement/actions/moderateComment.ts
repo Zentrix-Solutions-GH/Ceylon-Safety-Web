@@ -7,7 +7,7 @@ import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import type { CommentStatus, ModerateAction, ModerateCommentResult } from "@/types/comment";
 import type { AuditEventName } from "@/types/audit";
 
@@ -72,7 +72,7 @@ export async function moderateComment(input: unknown): Promise<ModerateCommentRe
   // Admin panel design §4.5: a Super Admin's comment does not exist for this queue.
   let saIds: string[];
   try {
-    saIds = await getSuperAdminIds();
+    saIds = await getSuperAdminIdsStrict();
   } catch (e) {
     return failed({ code: "super_admin_ids", message: (e as Error).message });
   }

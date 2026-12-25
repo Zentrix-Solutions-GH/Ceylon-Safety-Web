@@ -115,6 +115,9 @@ describe("page", () => {
     `${AT}|not-a-uuid`,
     `${AT}|${ID}|extra`,
     [`${AT}|${ID}`, `${AT}|${ID}`],
+    `2026-99-99T00:00:00Z|${ID}`,
+    `2026-02-30T00:00:00Z|${ID}`,
+    `2026-11-01T25:00:00Z|${ID}`,
   ])("malformed cursor %o gives the first page", async (cursor) => {
     await renderPage({ cursor });
     expect(mockList).toHaveBeenCalledWith({ state: "pending", cursor: undefined });

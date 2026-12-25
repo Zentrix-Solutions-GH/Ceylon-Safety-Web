@@ -7,11 +7,11 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: vi.fn
 vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn(), countComments: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countComments: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
-import { getSuperAdminIds, countComments } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict, countComments } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
@@ -67,7 +67,7 @@ async function list(input: Record<string, unknown> = { state: "pending" }) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: { id: uuid(99) } } as never);
-  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
   vi.mocked(countComments).mockResolvedValue({ count: 0, oldestAt: null, failed: false });
 });
 
@@ -107,7 +107,7 @@ describe("queries", () => {
   });
 
   it("applies the super-admin exclusion to both queries", async () => {
-    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(1), uuid(2)]);
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([uuid(1), uuid(2)]);
     const fake = setup();
     await list();
     expect(fake.queries).toHaveLength(2);
@@ -287,7 +287,7 @@ describe("article link, moderator name and pending count", () => {
     ["article", artRow],
     ["video", vidRow],
   ])("hides a Super Admin moderator's name on a %s comment, not others", async (type, make) => {
-    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(70)]);
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([uuid(70)]);
     const rows = [
       make(1, at("10:00:00"), { moderated_by: uuid(70), moderator: { display_name: "Root" } }),
       make(2, at("10:00:01"), { moderated_by: uuid(71), moderator: { display_name: "Bob" } }),
@@ -299,7 +299,7 @@ describe("article link, moderator name and pending count", () => {
   });
 
   it("returns the pending count with the same Super Admin exclusion", async () => {
-    vi.mocked(getSuperAdminIds).mockResolvedValue([uuid(1)]);
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([uuid(1)]);
     vi.mocked(countComments).mockResolvedValue({ count: 7, oldestAt: null, failed: false });
     const fake = setup();
     expect((await list({ state: "approved" })).pendingCount).toBe(7);
@@ -323,9 +323,18 @@ describe("article link, moderator name and pending count", () => {
 
   it("an unreadable Super Admin list is unknown, never an unfiltered list", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getSuperAdminIds).mockRejectedValue(new Error("down"));
+    vi.mocked(getSuperAdminIdsStrict).mockRejectedValue(new Error("down"));
     const fake = setup([artRow(1, at("10:00:00"))]);
     expect(await listCommentsForModeration({})).toEqual({ ok: false, code: "unknown" });
     expect(fake.queries).toEqual([]);
   });
+});
+
+it.each(["approved", "rejected"])("%s: article and video rows carry that status", async (state) => {
+  setup([artRow(1, at("10:00:00"), { status: state })], [vidRow(2, at("11:00:00"), { status: state })]);
+  const { comments } = await list({ state });
+  expect(comments.map((c) => [c.contentType, c.status]).sort()).toEqual([
+    ["article", state],
+    ["video", state],
+  ]);
 });

@@ -11,7 +11,7 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn(), countComments: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn(), countComments: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
@@ -19,7 +19,7 @@ import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
-import { getSuperAdminIds, countComments } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict, countComments } from "@/lib/admin/today";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
 import { bulkRejectComments } from "@/lib/engagement/actions/bulkRejectComments";
@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.mocked(writeAuditRow).mockResolvedValue(undefined);
   vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
   vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
-  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
   vi.mocked(countComments).mockResolvedValue({ count: 0, oldestAt: null, failed: false });
   fake = fakeSupabase((q) => {
     if (q.calls.some(([m]) => m === "maybeSingle")) {

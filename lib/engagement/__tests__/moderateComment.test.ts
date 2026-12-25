@@ -11,14 +11,14 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.mocked(writeAuditRow).mockResolvedValue(undefined);
   vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
   vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
-  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
 });
 
 describe.each(CASES)("moderateComment — $contentType comments", ({ contentType, table, fk }) => {
@@ -171,7 +171,7 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
   it.each(["approve", "reject", "delete", "restore"])(
     "%s on a Super Admin's comment is not_found, audited against the actor, nothing written",
     async (action) => {
-      vi.mocked(getSuperAdminIds).mockResolvedValue([WRITER_ID]);
+      vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([WRITER_ID]);
       const fake = setup({ status: SEEN[action], fk });
       expect(await run(action)).toEqual({ ok: false, code: "not_found" });
       expect(writes(fake)).toEqual([]);
@@ -192,7 +192,7 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
   );
 
   it("a Super Admin target is still not_found when the audit write fails", async () => {
-    vi.mocked(getSuperAdminIds).mockResolvedValue([WRITER_ID]);
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([WRITER_ID]);
     vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
     setup({ fk });
     expect(await run("approve")).toEqual({ ok: false, code: "not_found" });
@@ -200,7 +200,7 @@ describe.each(CASES)("moderateComment — $contentType comments", ({ contentType
 
   it("an unreadable Super Admin list is unknown and nothing is written", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getSuperAdminIds).mockRejectedValue(new Error("down"));
+    vi.mocked(getSuperAdminIdsStrict).mockRejectedValue(new Error("down"));
     const fake = setup({ fk });
     expect(await run("approve")).toEqual({ ok: false, code: "unknown" });
     expect(writes(fake)).toEqual([]);

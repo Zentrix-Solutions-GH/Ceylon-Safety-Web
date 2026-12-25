@@ -2,14 +2,14 @@
 -- Proves: staff DELETE of an approved comment drops comment_count, status 'deleted'
 -- is refused by the CHECK constraint, anon / another customer cannot update or delete
 -- someone else's comment or read a pending or rejected one, the writer cannot approve
--- or delete their own pending comment, and a customer insert cannot set created_at,
--- moderated_by or moderated_at (migration 20261225000002).
+-- or delete their own pending comment, and a customer insert cannot use another user's
+-- user_id or set created_at, moderated_by or moderated_at (migration 20261225000010).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 36
+-- Assertion count: 38
 
 BEGIN;
-SELECT plan(36);
+SELECT plan(38);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -131,6 +131,10 @@ SELECT throws_ok(
   $q$INSERT INTO public.article_comments (article_id, user_id, body, moderated_at)
      VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'x', now())$q$,
   '42501', NULL, 'article: customer insert with moderated_at set is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.article_comments (article_id, user_id, body)
+     VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000001', 'x')$q$,
+  '42501', NULL, 'article: customer insert as another user is refused');
 SELECT lives_ok(
   $q$INSERT INTO public.article_comments (article_id, user_id, body, status)
      VALUES ('10c00000-0000-4000-8000-000000000020', '10c00000-0000-4000-8000-000000000002', 'Normal', 'pending')$q$,
@@ -151,6 +155,10 @@ SELECT throws_ok(
   $q$INSERT INTO public.video_comments (video_id, user_id, body, moderated_at)
      VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'x', now())$q$,
   '42501', NULL, 'video: customer insert with moderated_at set is refused');
+SELECT throws_ok(
+  $q$INSERT INTO public.video_comments (video_id, user_id, body)
+     VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000001', 'x')$q$,
+  '42501', NULL, 'video: customer insert as another user is refused');
 SELECT lives_ok(
   $q$INSERT INTO public.video_comments (video_id, user_id, body, status)
      VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000002', 'Normal', 'pending')$q$,

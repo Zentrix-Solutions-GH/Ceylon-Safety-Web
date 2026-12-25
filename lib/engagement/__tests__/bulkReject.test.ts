@@ -8,14 +8,14 @@ vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 vi.mock("@/lib/ratelimit", () => ({ checkAdminWriteLimit: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
 vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
-vi.mock("@/lib/admin/today", () => ({ getSuperAdminIds: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
-import { getSuperAdminIds } from "@/lib/admin/today";
+import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { bulkRejectComments } from "@/lib/engagement/actions/bulkRejectComments";
 import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.mocked(writeAuditRow).mockResolvedValue(undefined);
   vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
   vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
-  vi.mocked(getSuperAdminIds).mockResolvedValue([]);
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
 });
 
 describe("bulkRejectComments", () => {
@@ -104,7 +104,7 @@ describe("bulkRejectComments", () => {
 
   it("excludes Super Admin authors in both UPDATEs and reports their refs as skipped", async () => {
     const sa = "c041b707-38ed-4695-bf71-52f9e0efc000";
-    vi.mocked(getSuperAdminIds).mockResolvedValue([sa]);
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([sa]);
     // The database leaves the Super Admin rows out of what it returns.
     const fake = setup({ article: { data: [artRow(ART_1)] }, video: { data: [] } });
     const result = await bulkRejectComments([art(ART_1), art(ART_2), vid(VID_1)]);
@@ -117,7 +117,7 @@ describe("bulkRejectComments", () => {
   });
 
   it("an unreadable Super Admin list is unknown and nothing is written", async () => {
-    vi.mocked(getSuperAdminIds).mockRejectedValue(new Error("down"));
+    vi.mocked(getSuperAdminIdsStrict).mockRejectedValue(new Error("down"));
     const fake = setup();
     expect(await bulkRejectComments([art(ART_1)])).toEqual({ ok: false, code: "unknown" });
     expect(fake.queries).toEqual([]);
