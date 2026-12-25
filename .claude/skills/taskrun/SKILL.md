@@ -898,6 +898,6 @@ propose a fix — then ASK before updating.
   `origin/dev` — the missing commit was the very doc PR the story depended on.
   An architect review agent spawned against that worktree reported the design
   doc as "missing" and nearly caused a false re-baseline. Fixed: the script now
-  always branches from `origin/dev` directly (fast-forwarding local `dev` to
-  match when it is a clean ancestor, warning instead of silently using a
-  diverged local `dev`), so Step 3 can no longer hand a stale base to a story.
+  branches from `origin/dev` directly and leaves local `dev` alone. Only if the
+  fetch fails does it fall back to local `dev`, with a warning — if you see that
+  warning in Step 3, treat the base as possibly stale.
