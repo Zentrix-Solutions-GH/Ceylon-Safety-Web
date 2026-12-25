@@ -4,6 +4,7 @@ import { unstable_noStore as noStore } from "next/cache";
 
 import { requireStaff } from "@/lib/auth/server";
 import { writeSessionStart } from "@/lib/audit/index";
+import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type { ActionResult, SessionUser } from "@/types/auth";
 import type { AdminTodayResult, QueueLine, BankSlipLine, TodayOrdersLine } from "@/types/admin";
@@ -113,10 +114,12 @@ let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
 /**
  * Returns the IDs of all super_admin accounts so they can be excluded from
  * queue counts visible to Admins/Maintainers (design section 4.5).
+ * Exported so the dashboard (L-001) applies the exact same exclusion — the
+ * Today list, the sidebar badge and the dashboard card must never disagree.
  * Uses service role to read across RLS. Cached for 5 minutes (super_admin
  * membership changes rarely; avoids a service-role round-trip on every request).
  */
-async function getSuperAdminIds(): Promise<string[]> {
+export async function getSuperAdminIds(): Promise<string[]> {
   const now = Date.now();
   if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
   const { data, error } = await createSupabaseServiceRoleClient()
@@ -138,18 +141,23 @@ async function getSuperAdminIds(): Promise<string[]> {
 
 type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-async function countComments(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
+/**
+ * Pending article + video comments. `failed` means `count` is not the real
+ * total (zero or partial), so a caller must not present it as one.
+ */
+export async function countComments(
+  supabase: Supabase,
+  saIds: string[]
+): Promise<QueueLine & { failed: boolean }> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
-    if (saIds.length > 0) q = q.not("user_id", "in", `(${saIds.join(",")})`);
-    return q as Promise<{ count: number | null; error: unknown }>;
+    const q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
+    return excludeSuperAdmins(q, saIds) as Promise<{ count: number | null; error: unknown }>;
   }
   function oldestQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
-    if (saIds.length > 0) q = q.not("user_id", "in", `(${saIds.join(",")})`);
-    return q.maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
+    const q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
+    return excludeSuperAdmins(q, saIds).maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
   }
 
   const [artCnt, artOld, vidCnt, vidOld] = await Promise.all([
@@ -158,6 +166,14 @@ async function countComments(supabase: Supabase, saIds: string[]): Promise<Queue
     countQ("video_comments"),
     oldestQ("video_comments"),
   ]);
+
+  // A count can also come back missing with no error (a bodyless 404).
+  const failed = [artCnt, vidCnt].some((res) => res.error || res.count === null);
+  if (failed && !artCnt.error && !vidCnt.error) console.error("[countComments] count missing");
+
+  for (const res of [artCnt, artOld, vidCnt, vidOld]) {
+    if (res.error) console.error("[countComments] query failed:", res.error);
+  }
 
   const count = (artCnt.count ?? 0) + (vidCnt.count ?? 0);
   const artOldestAt = artOld.data?.created_at ?? null;
@@ -169,7 +185,7 @@ async function countComments(supabase: Supabase, saIds: string[]): Promise<Queue
     oldestAt = artOldestAt ?? vidOldestAt;
   }
 
-  return { count, oldestAt };
+  return { count, oldestAt, failed };
 }
 
 async function countBankSlips(): Promise<BankSlipLine> {
@@ -193,17 +209,12 @@ async function countBankSlips(): Promise<BankSlipLine> {
 
 async function countDownloadRequests(supabase: Supabase, saIds: string[]): Promise<QueueLine> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let countQ: any = supabase.from("download_requests").select("id", { count: "exact", head: true }).eq("status", "open");
+  const countQ: any = supabase.from("download_requests").select("id", { count: "exact", head: true }).eq("status", "open");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let oldestQ: any = supabase.from("download_requests").select("requested_at").eq("status", "open").order("requested_at", { ascending: true }).limit(1);
-  if (saIds.length > 0) {
-    const csv = `(${saIds.join(",")})`;
-    countQ = countQ.not("user_id", "in", csv);
-    oldestQ = oldestQ.not("user_id", "in", csv);
-  }
+  const oldestQ: any = supabase.from("download_requests").select("requested_at").eq("status", "open").order("requested_at", { ascending: true }).limit(1);
   const [cntRes, oldRes] = await Promise.all([
-    countQ as Promise<{ count: number | null; error: unknown }>,
-    oldestQ.maybeSingle() as Promise<{ data: { requested_at: string } | null; error: unknown }>,
+    excludeSuperAdmins(countQ, saIds) as Promise<{ count: number | null; error: unknown }>,
+    excludeSuperAdmins(oldestQ, saIds).maybeSingle() as Promise<{ data: { requested_at: string } | null; error: unknown }>,
   ]);
   return { count: cntRes.count ?? 0, oldestAt: oldRes.data?.requested_at ?? null };
 }
@@ -227,7 +238,26 @@ async function countTodayOrders(supabase: Supabase): Promise<TodayOrdersLine> {
     supabase.from("orders").select("gross:total_cents.sum()").eq("status", "paid").gte("paid_at", start).lt("paid_at", end),
   ]);
   type SumRow = { gross: number | null };
+  if (cntRes.error) console.error("[countTodayOrders] count failed:", cntRes.error);
   if (sumRes.error) console.error("[countTodayOrders] aggregate failed:", sumRes.error);
+  const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
+  return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };
+}
+
+/**
+ * Failed payments today, bucketed by `updated_at` (not `paid_at` — a failed
+ * order has no `paid_at`; design doc §5.2). Mirrors `countTodayOrders` exactly.
+ */
+async function countFailedPaymentsToday(supabase: Supabase): Promise<TodayOrdersLine> {
+  const { start, end } = todayColomboRange();
+  const [cntRes, sumRes] = await Promise.all([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "failed").gte("updated_at", start).lt("updated_at", end) as any) as Promise<{ count: number | null; error: unknown }>,
+    supabase.from("orders").select("gross:total_cents.sum()").eq("status", "failed").gte("updated_at", start).lt("updated_at", end),
+  ]);
+  type SumRow = { gross: number | null };
+  if (cntRes.error) console.error("[countFailedPaymentsToday] count failed:", cntRes.error);
+  if (sumRes.error) console.error("[countFailedPaymentsToday] aggregate failed:", sumRes.error);
   const sumRow = (sumRes.data as SumRow[] | null)?.[0] ?? null;
   return { count: cntRes.count ?? 0, grossCents: sumRow?.gross ?? 0 };
 }
@@ -259,7 +289,8 @@ export async function getAdminToday(): Promise<ActionResult<AdminTodayResult>> {
   const tasks: Promise<void>[] = [];
 
   if (permMap["comments.moderate"]) {
-    tasks.push(countComments(supabase, saIds).then((l) => { result.comments = l; }));
+    // The Today page does not act on `failed`; its payload stays { count, oldestAt }.
+    tasks.push(countComments(supabase, saIds).then(({ count, oldestAt }) => { result.comments = { count, oldestAt }; }));
   }
 
   if (permMap["bank_transfers.review"]) {
@@ -274,6 +305,7 @@ export async function getAdminToday(): Promise<ActionResult<AdminTodayResult>> {
     tasks.push(
       countOrdersNeedingReview(supabase).then((l) => { result.ordersNeedingReview = l; }),
       countTodayOrders(supabase).then((l) => { result.todayOrders = l; }),
+      countFailedPaymentsToday(supabase).then((l) => { result.failedPaymentsToday = l; }),
     );
   }
 

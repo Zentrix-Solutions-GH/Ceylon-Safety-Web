@@ -30,6 +30,9 @@ run "TypeScript" npx tsc --noEmit
 # 3. Unit tests
 run "Vitest (unit)" npx vitest run --passWithNoTests
 
+# 3b. Shell script suites (nothing else runs these — L-002)
+run "new-story-branch.sh tests" bash scripts/__tests__/test-new-story-branch.sh
+
 # Detect Supabase CLI (prefer global install, fall back to npx)
 SUPABASE_CMD="supabase"
 if ! command -v supabase &>/dev/null; then
@@ -38,10 +41,14 @@ fi
 
 # 4. pgTAP RLS suite (skipped when Supabase is not running)
 if $SUPABASE_CMD status --output json 2>/dev/null | grep -q '"DB_URL"'; then
-  run "pgTAP RLS suite" $SUPABASE_CMD test db supabase/tests/zz-schema-verification.test.sql
-  run "pgTAP seed suite" $SUPABASE_CMD test db supabase/tests/seed.test.sql
-  # L-006: the permission map and role_permissions must not disagree (auth-design §11)
-  run "pgTAP permission map suite" $SUPABASE_CMD test db supabase/tests/permission-map.generated.test.sql
+  # L-001: run EVERY pgTAP file, the same way CI does (`supabase test db` with no
+  # argument). The old hand-kept list of three silently skipped each new suite —
+  # audit-views.test.sql (found in L-002) and admin-dashboard.test.sql (found in
+  # L-001) both passed CI while never running in the local gate. A glob cannot
+  # drift. seed.dev.test.sql is excluded here and run below, after the dev seed
+  # is applied, because it asserts fixtures that do not exist before that.
+  PGTAP_FILES=$(ls supabase/tests/*.test.sql | grep -v '/seed\.dev\.test\.sql$')
+  run "pgTAP suites (all of supabase/tests)" $SUPABASE_CMD test db $PGTAP_FILES
   # Apply dev seed (idempotent) then verify AC6 fixture counts
   # Uses docker exec because psql may not be installed on the host
   DB_CONTAINER=$(docker ps --filter name=supabase_db_ --format "{{.Names}}" 2>/dev/null | head -1)

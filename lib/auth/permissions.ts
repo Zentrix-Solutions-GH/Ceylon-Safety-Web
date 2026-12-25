@@ -43,6 +43,9 @@ const ADMIN_PERMISSIONS = [
   "orders.export",
   "users.read",
   "users.suspend",
+  // L-001: /admin/dashboard. Seeded by 20261223000004_dashboard_view_permission.sql.
+  // Deliberately absent from EDITOR_PERMISSIONS — design §8.3, owner decision.
+  "dashboard.view",
 ] as const;
 
 /**

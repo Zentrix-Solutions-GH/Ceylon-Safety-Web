@@ -26,13 +26,21 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
     expect(editorPerms).toHaveLength(15);
   });
 
-  it("EC2: admin has all 19 permissions including the three excluded from editor", () => {
+  it("EC2: admin has all 20 permissions including the three excluded from editor", () => {
     const adminPerms = PERMISSION_MAP.admin;
     expect(adminPerms).toContain("users.read");
     expect(adminPerms).toContain("users.suspend");
     expect(adminPerms).toContain("settings.site");
-    // L-004: 19 = 18 + orders.export, which was seeded but missing from the map.
-    expect(adminPerms).toHaveLength(19);
+    // L-001: dashboard.view — Super Admin and Admin only (dashboard design §8.3).
+    expect(adminPerms).toContain("dashboard.view");
+    // L-004: orders.export was seeded but missing from the map.
+    expect(adminPerms).toContain("orders.export");
+    // 20 = 18 base + orders.export (L-004) + dashboard.view (L-001).
+    expect(adminPerms).toHaveLength(20);
+  });
+
+  it("L-001: editor does not get dashboard.view (owner decision, design §8.3)", () => {
+    expect(editorPerms).not.toContain("dashboard.view");
   });
 
   it("EC2: editor still does not get orders.export (L-004)", () => {
