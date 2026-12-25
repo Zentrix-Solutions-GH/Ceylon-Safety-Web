@@ -213,7 +213,7 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
     await writeDenied("unknown", "document_files", "complete").catch(() => {});
     return { ok: false, code: "not_allowed" };
   }
-  if (!z.string().uuid().safeParse(fileId).success) return { ok: false, code: "not_found" };
+  if (!z.guid().safeParse(fileId).success) return { ok: false, code: "not_found" };
 
   const cfg = r2Config();
   if (!cfg) return { ok: false, code: "unknown", reason: "r2_not_configured" };

@@ -69,6 +69,30 @@ describe("startDocumentFileUpload input checks", () => {
   });
 });
 
+// Seeded rows, including the courses created by a migration, use this ID form.
+describe("seeded IDs are accepted", () => {
+  const SEEDED = "02000056-0000-0000-0000-000000000001";
+
+  it("startDocumentFileUpload reaches the document lookup", async () => {
+    await start({ ...valid, documentId: SEEDED });
+    expect(m.from).toHaveBeenCalledWith("documents");
+  });
+
+  it("completeDocumentFileUpload reaches the file lookup", async () => {
+    m.from.mockReturnValue({
+      select: () => ({ eq: () => ({ single: vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST116" } }) }) }),
+    });
+    await complete(SEEDED);
+    expect(m.from).toHaveBeenCalledWith("document_files");
+  });
+
+  it("countArticleRefs returns the count", async () => {
+    const is = vi.fn().mockResolvedValue({ count: 2, error: null });
+    m.from.mockReturnValue({ select: () => ({ eq: () => ({ eq: () => ({ is }) }) }) });
+    await expect(count("course", SEEDED)).resolves.toEqual({ ok: true, count: 2 });
+  });
+});
+
 describe("completeDocumentFileUpload input checks", () => {
   it.each([["null", null], ["undefined", undefined], ["a non-UUID", "1"], ["an object", { id: ID }]])(
     "answers not_found for %s without touching the database",

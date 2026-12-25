@@ -6,7 +6,7 @@ import type { RefKind } from "@/lib/content/schema";
 
 const inputSchema = z.object({
   kind: z.enum(["document", "course", "video", "media"]),
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 type CountResult =

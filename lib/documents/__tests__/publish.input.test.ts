@@ -60,6 +60,14 @@ describe("setDocumentStatus input checks", () => {
     expect(m.writeDenied).toHaveBeenCalledWith("unknown", "documents", "hide");
   });
 
+  it("accepts a seeded document ID", async () => {
+    single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    await expect(call("02000050-0000-0000-0000-000000000001", "hide", UPDATED_AT)).resolves.toEqual({
+      ok: false, code: "not_found",
+    });
+    expect(m.from).toHaveBeenCalledWith("documents");
+  });
+
   it("accepts the raw Postgres timestamp form", async () => {
     single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
     await expect(call(DOC_ID, "hide", UPDATED_AT)).resolves.toEqual({ ok: false, code: "not_found" });

@@ -46,15 +46,16 @@ export const changeDocumentPriceSchema = z.object({
     .optional(),
 });
 
+// z.guid(), not uuid(): some seeded rows have IDs that Postgres accepts but strict RFC 4122 does not.
 export const setDocumentStatusSchema = z.object({
-  documentId: z.string().uuid(),
+  documentId: z.guid(),
   action: z.enum(["publish", "hide"]),
   updatedAt: z.string().refine((v) => !isNaN(new Date(v).getTime())),
 });
 
 // Shape only: startDocumentFileUpload checks the allowed kinds, languages and formats itself.
 export const startUploadSchema = z.object({
-  documentId: z.string().uuid(),
+  documentId: z.guid(),
   kind: z.string(),
   language: z.string(),
   sortOrder: z.number().int(),
