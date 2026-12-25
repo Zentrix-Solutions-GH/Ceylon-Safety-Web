@@ -6,10 +6,10 @@
 -- user_id or set created_at, moderated_by or moderated_at (migration 20261225000010).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 40
+-- Assertion count: 72
 
 BEGIN;
-SELECT plan(65);
+SELECT plan(72);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -249,6 +249,32 @@ SELECT throws_ok(
      VALUES ('10c00000-0000-4000-8000-000000000030', '10c00000-0000-4000-8000-000000000043', 'Skips moderation', 'approved')$q$,
   '42501', NULL, 'editor cannot insert an approved row into video_comments');
 RESET role;
+
+-- ── Deleting an article or video would delete its comments, unaudited ────
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000041","role":"authenticated"}', true);
+SELECT is(pg_temp.affected($q$DELETE FROM public.articles WHERE id = '10c00000-0000-4000-8000-000000000020'$q$), 0,
+  'admin cannot delete an article directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.videos WHERE id = '10c00000-0000-4000-8000-000000000030'$q$), 0,
+  'admin cannot delete a video directly');
+RESET role;
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000042","role":"authenticated"}', true);
+SELECT is(pg_temp.affected($q$DELETE FROM public.articles WHERE id = '10c00000-0000-4000-8000-000000000020'$q$), 0,
+  'super_admin cannot delete an article directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.videos WHERE id = '10c00000-0000-4000-8000-000000000030'$q$), 0,
+  'super_admin cannot delete a video directly');
+RESET role;
+SET LOCAL role TO authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10c00000-0000-4000-8000-000000000043","role":"authenticated"}', true);
+SELECT is(pg_temp.affected($q$DELETE FROM public.articles WHERE id = '10c00000-0000-4000-8000-000000000020'$q$), 0,
+  'editor cannot delete an article directly');
+SELECT is(pg_temp.affected($q$DELETE FROM public.videos WHERE id = '10c00000-0000-4000-8000-000000000030'$q$), 0,
+  'editor cannot delete a video directly');
+RESET role;
+SELECT is((SELECT count(*)::int FROM public.article_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000a1', '10c00000-0000-4000-8000-0000000000a2', '10c00000-0000-4000-8000-0000000000a3'))
+        + (SELECT count(*)::int FROM public.video_comments WHERE id IN ('10c00000-0000-4000-8000-0000000000b1', '10c00000-0000-4000-8000-0000000000b2', '10c00000-0000-4000-8000-0000000000b3')), 6,
+  'every comment is still there');
 
 -- ── Staff actions run as service_role ─────────────────────────────────────
 SET LOCAL role TO service_role;

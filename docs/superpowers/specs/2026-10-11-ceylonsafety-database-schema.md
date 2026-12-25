@@ -1016,7 +1016,7 @@ The "Staff" column means a person with a row in `user_roles` who ALSO passes `ha
 | user_roles | none | none | read, EXCEPT super_admin rows are hidden from Admin and Maintainer (writes: service role or Super Admin only) |
 | role_permissions | none | none | read; write only Super Admin or service role, enforced by a database rule (policy plus trigger, v15) |
 | categories, authors, trainers, activity_images, pages | read active | same | full |
-| articles, videos, documents, courses | read where visible (published, published_at <= now, not deleted) | same | full |
+| articles, videos, documents, courses | read where visible (published, published_at <= now, not deleted) | same | full, except that articles and videos cannot be deleted directly: that would delete their comments unaudited (L-010) |
 | article_refs | none (derived index for the admin; public pages read the article body itself) | none | read (articles permission); written only by the service role on article save |
 | document_files | NONE | NONE | full (downloads go through the server with the service role) |
 | article_comments, video_comments | read `approved` | read approved + own (any status, shown to the author as waiting or rejected); insert own via server action, always as `pending`, only with an active account (verified email is guaranteed by the "Confirm email" setting); at most 10 per hour and at most 5 pending at once, counted across both comment tables together (triggers) | full (approve, reject, set an approved comment to rejected, move a rejected one back to approved, delete a published comment) through the server actions only, which write the audit log; direct access is read-only (L-010); `moderated_by` and `moderated_at` are set |
