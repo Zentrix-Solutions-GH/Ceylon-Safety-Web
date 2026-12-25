@@ -3,7 +3,7 @@ import Link from "next/link";
 import { t, type MessageKey } from "@/messages/en";
 
 /**
- * The "could not load" screen shared by /admin and /admin/dashboard.
+ * The "could not load" screen shared by the admin pages.
  * mfa_required and reauth_required mean "with access, not right now" and must
  * never show a denial sentence.
  */

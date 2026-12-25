@@ -45,6 +45,11 @@ const en = {
   "errors.account_suspended": "This account has been suspended. Contact support",
   "errors.already_enrolled": "An authenticator is already set up on this account.",
 
+  // --- suspended account page (L-022) ---
+  "auth.suspended.heading": "Account suspended",
+  "auth.suspended.body": "This account has been suspended and you have been signed out.",
+  "auth.suspended.contact": "If you think this is a mistake, contact us at",
+
   // --- navigation and site chrome (S-025) ---
   "nav.home": "Home",
   "nav.articles": "Articles",

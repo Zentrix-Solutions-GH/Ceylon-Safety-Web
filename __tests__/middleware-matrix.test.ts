@@ -422,6 +422,17 @@ describe("AC5 — next cookie on admin redirect", () => {
     expect(cookie?.value).not.toContain("?");
   });
 
+  // The authenticator pages read this cookie to return staff to their page.
+  it.each([
+    ["/admin/mfa", true],
+    ["/admin/security", false],
+  ])("remembers the page when sending staff to %s", async (target, totpEnrolled) => {
+    staffUser("editor", { totpEnrolled, totpInSession: false });
+    const res = await middleware(req("/admin/authors"));
+    expect(res.headers.get("location")).toBe(`https://ceylonsafety.com${target}`);
+    expect(res.cookies.get("next")?.value).toBe("/admin/authors");
+  });
+
   it("next cookie is HttpOnly on admin redirect", async () => {
     noUser();
     const res = await middleware(req("/admin/dashboard"));

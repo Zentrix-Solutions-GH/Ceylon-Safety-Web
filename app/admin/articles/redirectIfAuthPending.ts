@@ -13,8 +13,7 @@ type ArticleErrorCode = Extract<
 /**
  * For the article screens that have no inline error state. "Has access, not
  * right now" codes go to the page that explains them, never to the denial path.
- * Not /sign-in: it is guest-only, so a signed-in user is bounced to "/".
- * /admin renders the "sign in again" message.
+ * /admin renders the "sign in again" message with a link to the sign-in form.
  */
 export function redirectIfAuthPending(code: ArticleErrorCode): void {
   if (code === "reauth_required") redirect("/admin");

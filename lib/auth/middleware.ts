@@ -241,9 +241,9 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     ) ?? false;
 
     if (!hasTotpEnrolled) {
-      return applyPrivateHeaders(
-        NextResponse.redirect(new URL("/admin/security", req.url))
-      );
+      const res = NextResponse.redirect(new URL("/admin/security", req.url));
+      setNextCookie(res, req);
+      return applyPrivateHeaders(res);
     }
 
     // getAuthenticatorAssuranceLevel() is the correct API — user.amr is not
@@ -252,9 +252,9 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     const hasAuthenticatorLevel = aal?.currentLevel === "aal2";
 
     if (!hasAuthenticatorLevel) {
-      return applyPrivateHeaders(
-        NextResponse.redirect(new URL("/admin/mfa", req.url))
-      );
+      const res = NextResponse.redirect(new URL("/admin/mfa", req.url));
+      setNextCookie(res, req);
+      return applyPrivateHeaders(res);
     }
 
     return applyPrivateHeaders(response);

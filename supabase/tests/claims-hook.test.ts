@@ -1,17 +1,12 @@
 // @vitest-environment node
 // AC6 — Integration test for the custom access token hook.
-// Requires the local Supabase stack to be running:
-//   npx supabase start
-//   npx vitest run supabase/tests/claims-hook.test.ts
+// Runs in the CI db-tests job. SKIPPED when the SUPABASE_* variables are not set.
 //
-// This test is SKIPPED when SUPABASE_URL / SUPABASE_ANON_KEY are not set,
-// so it does not block the unit-test CI run.
-//
-// To run manually:
+// To run it locally, with the stack started (`npx supabase start`):
 //   export SUPABASE_URL=http://127.0.0.1:54321
 //   export SUPABASE_ANON_KEY=<anon key from `npx supabase status`>
 //   export SUPABASE_SERVICE_ROLE_KEY=<service-role key>
-//   npx vitest run supabase/tests/claims-hook.test.ts
+//   npx vitest run --config vitest.stack.config.ts
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readTokenClaims } from "@/lib/auth/token-claims";
