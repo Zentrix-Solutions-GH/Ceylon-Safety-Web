@@ -46,6 +46,12 @@ export const changeDocumentPriceSchema = z.object({
     .optional(),
 });
 
+export const setDocumentStatusSchema = z.object({
+  documentId: z.string().uuid(),
+  action: z.enum(["publish", "hide"]),
+  updatedAt: z.string().refine((v) => !isNaN(new Date(v).getTime())),
+});
+
 export type SaveDocumentSchemaInput = z.input<typeof saveDocumentSchema>;
 export type ChangeDocumentPriceSchemaInput = z.input<typeof changeDocumentPriceSchema>;
 

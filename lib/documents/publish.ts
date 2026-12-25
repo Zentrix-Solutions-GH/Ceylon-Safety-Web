@@ -4,6 +4,7 @@ import { writeDenied, writeAuditRow } from "@/lib/audit/index";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
 import { purgeDocument } from "@/lib/cache/purge";
+import { setDocumentStatusSchema } from "@/lib/validation/document";
 import type { SetDocumentStatusResult } from "@/types/document";
 
 const LANGUAGES = ["en", "si", "ta"] as const;
@@ -17,11 +18,15 @@ export async function setDocumentStatus(
   action: "publish" | "hide",
   updatedAt: string,
 ): Promise<SetDocumentStatusResult> {
+  // Callable from the browser, so the TypeScript types are not enough.
+  const parsed = setDocumentStatusSchema.safeParse({ documentId, action, updatedAt });
+
   const auth = await requireStaff("documents.*");
   if (!auth.ok) {
-    await writeDenied("unknown", "documents", action).catch(() => {});
+    await writeDenied("unknown", "documents", parsed.success ? action : "set_status").catch(() => {});
     return { ok: false, code: "not_allowed" };
   }
+  if (!parsed.success) return { ok: false, code: "unknown", reason: "invalid_input" };
 
   const rl = await checkAdminWriteLimit(auth.user.id);
   if (!rl.ok) return { ok: false, code: "unknown", reason: "rate_limited" };
