@@ -494,6 +494,26 @@ const en = {
   "admin.badge.bank_transfers_aria": "pending bank transfers",
   "admin.badge.download_requests_aria": "pending download requests",
 
+  // L-005: Orders CSV export
+  "admin.reports.title": "Export Orders",
+  "admin.reports.heading": "Orders CSV Export",
+  "admin.reports.description": "Download a CSV of orders for the selected date range.",
+  "admin.reports.label_from": "From date",
+  "admin.reports.label_to": "To date",
+  "admin.reports.label_include_email": "Include buyer email",
+  "admin.reports.btn_export": "Download CSV",
+  "admin.reports.btn_exporting": "Downloading...",
+  "admin.reports.error_not_allowed": "You do not have permission to export orders.",
+  "admin.reports.error_mfa_required": "Enter the code from your authenticator app to continue.",
+  "admin.reports.error_reauth_required": "Please sign in again to continue.",
+  "admin.reports.error_rate_limited": "Export limit reached. Try again after {time}.",
+  "admin.reports.error_validation_failed": "Invalid date range. Check both dates are valid ISO dates, the start is not after the end, and the range is at most 366 days.",
+  "admin.reports.error_unknown": "Export failed. Please try again.",
+  "admin.reports.success_started": "Your CSV is downloading.",
+  "admin.reports.sr_export_form": "Orders CSV export form",
+  "admin.reports.retry_after_seconds": "{n} seconds",
+  "admin.reports.retry_after_minutes": "{n} minutes",
+
   // S-097: Bank transfers admin
   "admin.bank_transfers.page_title": "Bank transfers",
   "admin.bank_transfers.heading": "Bank transfers",

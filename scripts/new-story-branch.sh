@@ -59,16 +59,19 @@ fi
 BRANCH="feature/${STORY_ID}-${SLUG}"
 WORKTREE_DIR=".claude/worktrees/${STORY_ID}"
 
-# ── EC4: ensure dev is not behind remote ─────────────────────────────────────
+# ── EC4: branch from origin/dev, never a possibly-stale local dev ────────────
+# Local dev is not moved: it is usually checked out in the main worktree, where
+# git refuses to update it.
 echo "Fetching origin/dev ..."
-git fetch origin dev --quiet || { echo "Warning: could not reach origin; proceeding with local dev." >&2; }
-LOCAL=$(git rev-parse dev 2>/dev/null || echo "")
-REMOTE=$(git rev-parse origin/dev 2>/dev/null || echo "")
-if [[ -n "$LOCAL" && -n "$REMOTE" && "$LOCAL" != "$REMOTE" ]]; then
-  # Warn only when local is behind (REMOTE is not reachable from LOCAL)
-  if ! git merge-base --is-ancestor "$REMOTE" "$LOCAL" 2>/dev/null; then
-    echo "Warning: local dev is behind origin/dev. Run: git checkout dev && git pull origin dev" >&2
+BASE_REF="dev"
+if git fetch origin dev --quiet; then
+  BASE_REF="origin/dev"
+  if git show-ref --verify --quiet refs/heads/dev \
+    && ! git merge-base --is-ancestor dev origin/dev; then
+    echo "Warning: local dev has commits that are not on origin/dev; the new branch will not include them." >&2
   fi
+else
+  echo "Warning: could not reach origin; proceeding with local dev (may be stale)." >&2
 fi
 
 # ── EC1: branch must not already exist (local or remote) ─────────────────────
@@ -96,8 +99,9 @@ fi
 mkdir -p "$(dirname "$WORKTREE_DIR")"
 
 # ── Create branch from dev and worktree ──────────────────────────────────────
-echo "Creating branch '$BRANCH' from dev ..."
-git worktree add "$WORKTREE_DIR" -b "$BRANCH" dev
+# --no-track: a story branch must not have origin/dev as its push/pull upstream.
+echo "Creating branch '$BRANCH' from ${BASE_REF} ..."
+git worktree add --no-track "$WORKTREE_DIR" -b "$BRANCH" "$BASE_REF"
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
