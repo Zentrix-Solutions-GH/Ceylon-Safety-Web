@@ -11,7 +11,7 @@ import type { DocumentLanguageSlot, DocumentLanguage } from "@/types/document";
 type SlotKind = "full" | "preview";
 
 interface UploadSlotState {
-  status: "idle" | "uploading" | "completing" | "failed";
+  status: "idle" | "uploading" | "completing" | "ready" | "failed";
   error?: string;
   progress: number;
 }
@@ -162,7 +162,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
             : errorMessage(completeResult.code, reason);
           setState({ status: "failed", error: errorText, progress: 0 });
         } else {
-          setState({ status: "idle", progress: 0 });
+          setState({ status: "ready", progress: 0 });
           onReady();
         }
         resolve();
@@ -208,8 +208,18 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
     return t("admin.documents.upload.status.missing");
   })();
 
+  // The visible percentage changes too often to announce, so only the start and the end are.
+  const announcement = isUploading
+    ? t("admin.documents.upload.status.uploading")
+    : state.status === "ready"
+      ? t("admin.documents.upload.status.ready")
+      : null;
+
   return (
     <div className="border rounded p-3 space-y-1">
+      <p role="status" className="sr-only">
+        {announcement && `${t(`admin.documents.upload.language.${language}`)}, ${label}: ${announcement}`}
+      </p>
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium">{label}</span>
         <span className="text-xs text-muted-foreground">{statusLabel}</span>
@@ -238,7 +248,7 @@ function FileUploadBox({ documentId, language, kind, sortOrder, serverMark, onRe
         </div>
       ) : state.status === "failed" && state.error ? (
         <div className="space-y-1">
-          <p className="text-xs text-destructive">{state.error}</p>
+          <p role="alert" className="text-xs text-destructive">{state.error}</p>
           {state.error === t("admin.documents.upload.error.upload_failed") && (
             <button
               type="button"

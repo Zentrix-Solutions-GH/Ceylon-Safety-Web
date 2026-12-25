@@ -210,7 +210,7 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(enFullInput, makePptxFile("test.pptx"));
 
     // Should show Uploading state
-    expect(await screen.findByText(/Uploading/)).toBeInTheDocument();
+    expect(await screen.findByText(/Uploading \d+%/)).toBeInTheDocument();
 
     // Trigger XHR load
     if (onloadFn) onloadFn();
@@ -346,7 +346,7 @@ describe("DocumentLanguageFiles", () => {
     // Now uploading — the old "Ready" label should stay during upload
     // (The local state for the new upload shows Uploading separately, old stays)
     await waitFor(() => {
-      expect(screen.getByText(/Uploading/)).toBeInTheDocument();
+      expect(screen.getByText(/Uploading \d+%/)).toBeInTheDocument();
     });
     // Old "Ready" should still be visible
     expect(screen.getAllByText("Ready").length).toBeGreaterThan(0);
@@ -501,7 +501,7 @@ describe("DocumentLanguageFiles", () => {
 
     // Both should be in uploading state
     await waitFor(() => {
-      expect(screen.getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText(/Uploading \d+%/).length).toBeGreaterThanOrEqual(2);
     });
     vi.unstubAllGlobals();
   });
@@ -616,7 +616,7 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(siFullInput, makePptxFile("si.pptx"));
 
     await waitFor(() =>
-      expect(screen.getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2)
+      expect(screen.getAllByText(/Uploading \d+%/).length).toBeGreaterThanOrEqual(2)
     );
 
     // Complete en first, then si — the stale-slots bug would overwrite en's mark
@@ -698,7 +698,7 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(enPreviewInput, makeJpegFile("en-preview1.jpg"));
 
     await waitFor(() =>
-      expect(within(enSection).getAllByText(/Uploading/).length).toBeGreaterThanOrEqual(2)
+      expect(within(enSection).getAllByText(/Uploading \d+%/).length).toBeGreaterThanOrEqual(2)
     );
 
     // Fire both completions before a re-render — this is the scenario that exposes the bug
@@ -745,7 +745,7 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
 
     // Start is in-flight — uploading state must appear
-    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Uploading \d+%/)).toBeInTheDocument());
 
     // Cancel while start has not yet resolved
     await user.click(screen.getByRole("button", { name: /Cancel upload/i }));
@@ -845,7 +845,7 @@ describe("DocumentLanguageFiles", () => {
 
     // Upload first file — start hangs
     await user.upload(enFullInput, makePptxFile("first.pptx"));
-    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Uploading \d+%/)).toBeInTheDocument());
 
     // Cancel
     await user.click(within(enSection).getByRole("button", { name: /Cancel upload/i }));
@@ -853,7 +853,7 @@ describe("DocumentLanguageFiles", () => {
 
     // Upload second file — this start resolves normally
     await user.upload(enFullInput, makePptxFile("second.pptx"));
-    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Uploading \d+%/)).toBeInTheDocument());
 
     // Fire the first start late — after the second upload already started
     resolveStart1({ ok: true, upload: { fileId: "file-c2a", uploadUrl: "https://r2.example.com/c2a" } });
@@ -905,7 +905,7 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(inputs[0] as HTMLInputElement, makePptxFile());
 
     // Wait for XHR to be in flight (Uploading progress shown)
-    await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Uploading \d+%/)).toBeInTheDocument());
 
     // Cancel — should abort the XHR (abort listener fires → promise settles)
     await user.click(screen.getByRole("button", { name: /Cancel upload/i }));
@@ -975,7 +975,7 @@ describe("DocumentLanguageFiles", () => {
       expect(within(enSection).queryByRole("button", { name: /Cancel upload/i })).not.toBeInTheDocument()
     );
     // Progress bar / uploading text still shown (we're in completing, not idle)
-    expect(within(enSection).queryByText(/Uploading/)).toBeInTheDocument();
+    expect(within(enSection).queryByText(/Uploading \d+%/)).toBeInTheDocument();
 
     // Resolve complete with success
     resolveComplete({ ok: true, fileId: "file-c4", status: "ready" } satisfies UploadStatus);
@@ -986,5 +986,47 @@ describe("DocumentLanguageFiles", () => {
     );
 
     vi.unstubAllGlobals();
+  });
+
+  it("a11y: announces the start and the end of an upload, naming the file slot", async () => {
+    const user = userEvent.setup();
+    mockStart.mockResolvedValueOnce({
+      ok: true,
+      upload: { fileId: "file-a11y", uploadUrl: "https://r2.example.com/a11y" },
+    } satisfies StartUploadResult);
+    mockComplete.mockResolvedValueOnce({ ok: true, fileId: "file-a11y", status: "ready" } satisfies UploadStatus);
+
+    let onloadFn: (() => void) | undefined;
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => ({
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: (e: string, fn: () => void) => { if (e === "load") onloadFn = fn; },
+      status: 200,
+    })));
+
+    // Replacing a ready file: the visible badge says "Ready" throughout, so only the announcement changes.
+    const { container } = render(
+      <DocumentLanguageFiles documentId="doc-1" slots={withReadyEnFull} onSlotsChange={noop} />
+    );
+    const enSection = container.querySelector('[aria-labelledby="lang-en"]') as HTMLElement;
+    const region = within(enSection).getAllByRole("status")[0];
+    expect(region).toBeEmptyDOMElement();
+
+    await user.upload(enSection.querySelector('input[accept=".pptx"]') as HTMLInputElement, makePptxFile());
+    await waitFor(() => expect(region).toHaveTextContent("English, PowerPoint file: Uploading…"));
+
+    await waitFor(() => expect(onloadFn).toBeDefined());
+    onloadFn!();
+    await waitFor(() => expect(region).toHaveTextContent("English, PowerPoint file: Ready"));
+    expect(region).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("a11y: an upload error is announced as an alert", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={noop} />);
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, makeTxtFile());
+    expect(await screen.findByRole("alert")).toHaveTextContent("This file type is not accepted.");
   });
 });
