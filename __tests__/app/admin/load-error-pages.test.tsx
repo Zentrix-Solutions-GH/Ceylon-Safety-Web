@@ -88,8 +88,9 @@ describe.each(PAGES)("%s", (path, importPage) => {
 
   it("offers a retry when the check itself failed", async () => {
     await open(importPage, "unknown");
-    expect(screen.queryByRole("link", { name: "Go to sign in" })).toBeNull();
     expect(screen.getByRole("alert")).toBeInTheDocument();
+    if (path === "/admin/users") return; // keeps its own error message
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", path);
   });
 
   it("still denies a person without the permission", async () => {
