@@ -5,7 +5,7 @@
 // These tests only verify what the page renders for each ok/error outcome.
 
 import { render, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as React from "react";
 import { t } from "@/messages/en";
 
@@ -55,6 +55,21 @@ async function renderPage(searchParams: Record<string, string | string[]> = {}) 
   const result = await Page({ searchParams: Promise.resolve(searchParams) });
   return render(result as React.ReactElement);
 }
+
+// ─── Setup / teardown ────────────────────────────────────────────────────────
+
+// Reset the data mock between every test so a resolved/rejected value from one
+// test cannot bleed into the next when execution order changes.
+beforeEach(() => {
+  mockListEmailLogs.mockReset();
+});
+
+// Restore any vi.spyOn spies (e.g. the console.error spy in the catch-block
+// tests) even when an assertion fails before the in-test restore line.
+// vi.restoreAllMocks only touches spies; vi.mock() factory mocks are unaffected.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // ─── Role outcomes ────────────────────────────────────────────────────────────
 
@@ -150,8 +165,6 @@ describe("Role outcomes", () => {
     expect(logged).toContain("QueryError"); // error.name is safe to log
     expect(logged).not.toContain(sensitiveEmail);
     expect(logged).not.toContain("Query failed"); // message text must not appear
-
-    spy.mockRestore();
   });
 
   it("thrown non-Error value: renders generic error; does not log the thrown string", async () => {
@@ -170,8 +183,6 @@ describe("Role outcomes", () => {
     expect(logged).toContain("[admin/email-logs]");
     expect(logged).not.toContain(sensitiveEmail);
     expect(logged).not.toContain("Connection refused");
-
-    spy.mockRestore();
   });
 
   it("validation_failed (array searchParams): renders generic error", async () => {
