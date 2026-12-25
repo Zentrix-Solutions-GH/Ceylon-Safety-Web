@@ -20,7 +20,15 @@ export async function getArticleForEdit(id: string): Promise<GetArticleForEditRe
   }
 
   const auth = await requireStaff("articles.*");
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) {
+    switch (auth.code) {
+      case "reauth_required":
+      case "mfa_required":
+        return { ok: false, code: auth.code };
+      default:
+        return { ok: false, code: "not_allowed" };
+    }
+  }
 
   const supabase = createSupabaseServiceRoleClient();
 

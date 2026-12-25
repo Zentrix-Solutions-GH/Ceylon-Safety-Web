@@ -78,8 +78,12 @@ function isSystemPath(pathname: string): boolean {
   return pathname === "/admin/system" || pathname.startsWith("/admin/system/");
 }
 
+// Q63 (confirmed 2026-11-03): Editor has full access except User Roles and
+// Settings, so it reaches the panel. See EDITOR_PERMISSIONS in
+// lib/auth/permissions.ts and migration 20261103000001. Per-screen permission
+// checks (requireStaff) still apply.
 function hasStaffAccess(role: UserRole | undefined): boolean {
-  return role === "super_admin" || role === "admin";
+  return role === "super_admin" || role === "admin" || role === "editor";
 }
 
 // ── next cookie (AC4) ─────────────────────────────────────────────────────────

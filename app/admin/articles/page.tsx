@@ -1,6 +1,8 @@
-﻿import { redirect } from "next/navigation";
+﻿import Link from "next/link";
+import { redirect } from "next/navigation";
 import { listAdminArticles } from "@/lib/articles/listAdminArticles";
 import { listCategories } from "@/lib/articles/listCategories";
+import { t } from "@/messages/en";
 import ArticlesPageClient, { type FilterStatus } from "./ArticlesPageClient";
 import type { ArticleStatus } from "@/types/article";
 
@@ -28,8 +30,25 @@ export default async function AdminArticlesPage({
   ]);
 
   if (!articlesResult.ok) {
+    if (articlesResult.code === "mfa_required") redirect("/admin/mfa");
     if (articlesResult.code === "not_allowed") redirect("/admin");
-    redirect("/admin/articles");
+    // Rendered inline: redirecting to this page would loop.
+    return (
+      <div className="max-w-xl">
+        <h1 className="mb-4 text-2xl font-semibold">{t("admin.articles.page_title")}</h1>
+        <p className="text-destructive">
+          {articlesResult.code === "reauth_required"
+            ? t("admin.articles.error_reauth_required")
+            : t("admin.articles.error_generic")}
+        </p>
+        <Link
+          href="/admin/articles"
+          className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"
+        >
+          {t("admin.articles.retry")}
+        </Link>
+      </div>
+    );
   }
 
   return (

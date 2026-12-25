@@ -118,10 +118,26 @@ describe("AC5 — /admin/** route matrix", () => {
     expect(res.status).toBe(404);
   });
 
-  it("editor → 404 (no panel access by default, ASSUMPTION accepted)", async () => {
+  // Q63 confirmed 2026-11-03: Editor has full access except User Roles and Settings
+  // (REQ-130f; lib/auth/permissions.ts EDITOR_PERMISSIONS). L-022.
+  it("editor → 200 (Q63 confirmed: editor reaches the admin panel)", async () => {
     staffUser("editor");
     const res = await middleware(req("/admin/dashboard"));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+  });
+
+  it("editor without TOTP enrolled → redirect to /admin/security", async () => {
+    staffUser("editor", { totpEnrolled: false, totpInSession: false });
+    const res = await middleware(req("/admin/dashboard"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/admin/security");
+  });
+
+  it("editor with TOTP enrolled but not in session → redirect to /admin/mfa", async () => {
+    staffUser("editor", { totpEnrolled: true, totpInSession: false });
+    const res = await middleware(req("/admin/dashboard"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/admin/mfa");
   });
 
   it("suspended user (no staff claim) → signOut + redirect /suspended", async () => {
@@ -256,6 +272,66 @@ describe("AC5 — /admin/system/** super_admin only", () => {
     noUser();
     const res = await middleware(req("/admin/system"));
     expect(res.status).toBe(307);
+  });
+});
+
+// ── L-022: /admin/articles — one test per role ───────────────────────────────
+
+describe("L-022 — /admin/articles per role", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s → passes through", async (role) => {
+    staffUser(role);
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(200);
+  });
+
+  it("signed-in customer → 404", async () => {
+    customer();
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(404);
+  });
+
+  it("signed out → 307 to /sign-in", async () => {
+    noUser();
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/sign-in");
+  });
+
+  it.each(["super_admin", "admin", "editor"] as const)(
+    "suspended %s → 307 to /suspended",
+    async (role) => {
+      mockGetUser.mockResolvedValue({
+        data: {
+          user: {
+            id: "staff3",
+            email: "staff@example.com",
+            app_metadata: { user_role: role, account_status: "suspended" },
+            factors: [{ factor_type: "totp", status: "verified" }],
+          },
+        },
+        error: null,
+      });
+      const res = await middleware(req("/admin/articles"));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/suspended");
+      expect(mockSignOut).toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    "/admin/articles/new",
+    "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/edit",
+    "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/preview",
+  ])("editor → passes through %s", async (path) => {
+    staffUser("editor");
+    const res = await middleware(req(path));
+    expect(res.status).toBe(200);
+  });
+
+  it.each(["/admin/system", "/admin/system/anything"])("editor → 404 on %s", async (path) => {
+    staffUser("editor");
+    const res = await middleware(req(path));
+    expect(res.status).toBe(404);
   });
 });
 

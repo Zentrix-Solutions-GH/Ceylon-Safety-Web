@@ -1,12 +1,26 @@
 -- S-048: pgTAP RLS tests — articles and article_refs tables.
 -- Run with: supabase test db (requires Docker + local Supabase stack).
 --
--- Assertion count: 32
---   articles table: 6, RLS anon: 4, RLS customer: 4, RLS staff: 6,
---   article_refs table: 4, RLS article_refs: 8
+-- Assertion count: 54
+--   articles table: 6, article_refs table: 4, RLS anon: 4, RLS customer: 4,
+--   RLS staff: 6, RLS article_refs: 8, S-049 visibility: 3,
+--   L-022 seed grants: 1, editor: 7, super_admin: 7, negative controls: 4
 
 BEGIN;
-SELECT plan(35);
+SELECT plan(54);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- L-022: the migrations themselves must grant articles.* to admin and editor.
+-- Checked BEFORE the fixtures below replace those rows. — 1 assertion
+-- ─────────────────────────────────────────────────────────────────────────────
+
+SELECT results_eq(
+  $$SELECT role::text FROM public.role_permissions
+    WHERE action = 'articles.*' AND role IN ('admin', 'editor')
+    ORDER BY role$$,
+  ARRAY['admin', 'editor'],
+  'L-022: migrations grant articles.* to admin and editor'
+);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Fixtures (postgres/service role; all rolled back after the test)
@@ -17,18 +31,23 @@ DECLARE
   v_sa     uuid := '48111111-0000-0000-0000-000000000001'::uuid;
   v_admin  uuid := '48111111-0000-0000-0000-000000000002'::uuid;
   v_cust   uuid := '48111111-0000-0000-0000-000000000003'::uuid;
+  v_editor uuid := '48111111-0000-0000-0000-000000000004'::uuid;
   v_author uuid := '48111111-0000-0000-0000-000000000010'::uuid;
   v_cat    uuid := '48111111-0000-0000-0000-000000000011'::uuid;
 BEGIN
   INSERT INTO public.profiles (id, display_name, email, status) VALUES
     (v_sa,    'SA Articles',    'sa_articles@test.com',    'active'),
     (v_admin, 'Admin Articles', 'admin_articles@test.com', 'active'),
-    (v_cust,  'Cust Articles',  'cust_articles@test.com',  'active');
+    (v_cust,  'Cust Articles',  'cust_articles@test.com',  'active'),
+    (v_editor, 'Editor Articles', 'editor_articles@test.com', 'active');
   INSERT INTO public.user_roles (user_id, role) VALUES
-    (v_sa, 'super_admin'), (v_admin, 'admin');
+    (v_sa, 'super_admin'), (v_admin, 'admin'), (v_editor, 'editor');
+  -- The fixture owns every articles permission row, so the staff assertions depend
+  -- only on what is written here: exactly the row articles_staff_all asks for.
+  DELETE FROM public.role_permissions
+    WHERE role IN ('admin', 'editor') AND action LIKE 'articles.%';
   INSERT INTO public.role_permissions (role, action) VALUES
-    ('admin', 'articles.write'), ('admin', 'articles.publish')
-  ON CONFLICT (role, action) DO NOTHING;
+    ('admin', 'articles.*'), ('editor', 'articles.*');
   -- minimal author and category for FK
   INSERT INTO public.authors  (id, slug, name, is_active) VALUES (v_author, 'test-author-048', 'Test Author', TRUE);
   INSERT INTO public.categories (id, slug, name, applies_to) VALUES (v_cat, 'test-cat-048', 'Test Cat 048', ARRAY['article']::text[]);
@@ -148,7 +167,7 @@ SELECT results_eq(
 RESET ROLE;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- RLS: staff (admin with articles.write) — can read all, write own — 6 assertions
+-- RLS: staff (admin with articles.*) — can read and write all — 6 assertions
 -- ─────────────────────────────────────────────────────────────────────────────
 
 SET LOCAL ROLE authenticated;
@@ -168,9 +187,13 @@ SELECT results_eq(
   'S-048 RLS: staff can read published article'
 );
 
-SELECT lives_ok(
-  $$UPDATE public.articles SET title = 'Staff Updated'
-    WHERE id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.articles SET title = 'Staff Updated'
+        WHERE id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[1],
   'S-048 RLS: staff can update draft article'
 );
 
@@ -327,6 +350,203 @@ SELECT results_eq(
     WHERE id = '49aaaaaa-0000-4000-8000-000000000003'$$,
   ARRAY[0],
   'S-049 RLS: anon cannot read future-published article'
+);
+
+RESET ROLE;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- L-022 fixture: a ref on the DRAFT article (public readers never see drafts)
+-- ─────────────────────────────────────────────────────────────────────────────
+
+INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
+  VALUES ('48aaaaaa-0000-4000-8000-000000000001'::uuid, 'node-draft', 'media', 'img/draft.webp');
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- L-022: editor — read, insert, update on articles and article_refs — 7 assertions
+-- article_refs has a staff SELECT policy only; writes are service_role only.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000004","role":"authenticated"}';
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.articles
+    WHERE id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[1],
+  'L-022 RLS: editor can read draft article'
+);
+
+SELECT lives_ok(
+  $$INSERT INTO public.articles (locale, slug, title, body, body_version, status, author_id, category_id)
+    VALUES ('en','editor-draft-048','editor draft',
+            '{"schema_version":1,"type":"doc","content":[]}'::jsonb,1,'draft',
+            '48111111-0000-0000-0000-000000000010',
+            '48111111-0000-0000-0000-000000000011')$$,
+  'L-022 RLS: editor can insert draft article'
+);
+
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.articles SET title = 'editor updated'
+        WHERE id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[1],
+  'L-022 RLS: editor can update draft article'
+);
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.article_refs
+    WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[1],
+  'L-022 RLS: editor can read refs of a draft article'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
+    VALUES ('48aaaaaa-0000-4000-8000-000000000001','node-editor','media','img/node-editor.webp')$$,
+  '42501', NULL,
+  'L-022 RLS: editor cannot insert article_refs directly (service_role only)'
+);
+
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.article_refs SET ref_id = 'img/changed.webp'
+        WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[0],
+  'L-022 RLS: editor cannot update article_refs directly (service_role only)'
+);
+
+SELECT results_eq(
+  $$WITH del AS (
+      DELETE FROM public.article_refs
+        WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM del$$,
+  ARRAY[0],
+  'L-022 RLS: editor cannot delete article_refs directly (service_role only)'
+);
+
+RESET ROLE;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- L-022: super_admin — read, insert, update on articles and article_refs — 7 assertions
+-- article_refs has a staff SELECT policy only; writes are service_role only.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000001","role":"authenticated"}';
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.articles
+    WHERE id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[1],
+  'L-022 RLS: super_admin can read draft article'
+);
+
+SELECT lives_ok(
+  $$INSERT INTO public.articles (locale, slug, title, body, body_version, status, author_id, category_id)
+    VALUES ('en','sa-draft-048','super_admin draft',
+            '{"schema_version":1,"type":"doc","content":[]}'::jsonb,1,'draft',
+            '48111111-0000-0000-0000-000000000010',
+            '48111111-0000-0000-0000-000000000011')$$,
+  'L-022 RLS: super_admin can insert draft article'
+);
+
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.articles SET title = 'super_admin updated'
+        WHERE id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[1],
+  'L-022 RLS: super_admin can update draft article'
+);
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.article_refs
+    WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[1],
+  'L-022 RLS: super_admin can read refs of a draft article'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.article_refs (article_id, node_id, ref_type, ref_id)
+    VALUES ('48aaaaaa-0000-4000-8000-000000000001','node-sa','media','img/node-sa.webp')$$,
+  '42501', NULL,
+  'L-022 RLS: super_admin cannot insert article_refs directly (service_role only)'
+);
+
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.article_refs SET ref_id = 'img/changed.webp'
+        WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[0],
+  'L-022 RLS: super_admin cannot update article_refs directly (service_role only)'
+);
+
+SELECT results_eq(
+  $$WITH del AS (
+      DELETE FROM public.article_refs
+        WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM del$$,
+  ARRAY[0],
+  'L-022 RLS: super_admin cannot delete article_refs directly (service_role only)'
+);
+
+RESET ROLE;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- L-022 negative controls: without an articles.* row, narrower rows are not enough.
+-- Proves the staff assertions above really depend on that row. — 4 assertions
+-- ─────────────────────────────────────────────────────────────────────────────
+
+DELETE FROM public.role_permissions
+  WHERE role IN ('admin', 'editor') AND action = 'articles.*';
+INSERT INTO public.role_permissions (role, action) VALUES
+  ('admin', 'articles.write'), ('admin', 'articles.publish'),
+  ('editor', 'articles.write'), ('editor', 'articles.publish')
+ON CONFLICT (role, action) DO NOTHING;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000002","role":"authenticated"}';
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.articles
+    WHERE id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[0],
+  'L-022 control: admin without articles.* cannot read draft article'
+);
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.article_refs
+    WHERE article_id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[0],
+  'L-022 control: admin without articles.* cannot read article_refs'
+);
+
+SET LOCAL request.jwt.claims TO '{"sub":"48111111-0000-0000-0000-000000000004","role":"authenticated"}';
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int FROM public.articles
+    WHERE id = '48aaaaaa-0000-4000-8000-000000000001'$$,
+  ARRAY[0],
+  'L-022 control: editor without articles.* cannot read draft article'
+);
+
+SELECT results_eq(
+  $$WITH upd AS (
+      UPDATE public.articles SET title = 'No permission'
+        WHERE id = '48aaaaaa-0000-4000-8000-000000000001'
+      RETURNING id
+    ) SELECT COUNT(*)::int FROM upd$$,
+  ARRAY[0],
+  'L-022 control: editor without articles.* cannot update draft article'
 );
 
 RESET ROLE;

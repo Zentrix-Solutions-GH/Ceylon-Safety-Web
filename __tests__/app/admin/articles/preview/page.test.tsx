@@ -74,6 +74,17 @@ describe("renderPreviewOrRedirect — EC2 (not_allowed)", () => {
   });
 });
 
+describe("renderPreviewOrRedirect — L-022 AC4 (auth codes)", () => {
+  it.each([
+    ["reauth_required", "/admin"],
+    ["mfa_required", "/admin/mfa"],
+  ])("%s redirects to %s", async (code, target) => {
+    mockGetArticlePreview.mockResolvedValue({ ok: false, code });
+    await expect(renderPreviewOrRedirect("art-1")).rejects.toThrow(`NEXT_REDIRECT:${target}`);
+    expect(mockRedirect).toHaveBeenCalledWith(target);
+  });
+});
+
 describe("PreviewPageInner — EC3 (cover image pending)", () => {
   it("shows cover-image-pending-notice when coverImageKey set and status=pending", () => {
     render(

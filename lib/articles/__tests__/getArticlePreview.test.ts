@@ -150,3 +150,18 @@ describe("getArticlePreview — EC8", () => {
     expect(result.data.coverImageStatus).toBe("pending");
   });
 });
+
+describe("getArticlePreview — L-022 AC4: auth codes", () => {
+  it.each([
+    ["reauth_required", "reauth_required"],
+    ["mfa_required", "mfa_required"],
+    ["not_allowed", "not_allowed"],
+    ["account_suspended", "not_allowed"],
+    ["unknown", "not_allowed"],
+  ])("requireStaff %s → %s", async (authCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: authCode });
+    const result = await getArticlePreview("art-1");
+    expect(result).toEqual({ ok: false, code: expected });
+    expect(createSupabaseServiceRoleClient).not.toHaveBeenCalled();
+  });
+});

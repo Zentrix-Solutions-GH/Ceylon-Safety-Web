@@ -220,3 +220,18 @@ describe("getArticleForEdit — AC7", () => {
     expect(fromCalls).not.toContain("documents");
   });
 });
+
+describe("getArticleForEdit — L-022 AC4: auth codes", () => {
+  it.each([
+    ["reauth_required", "reauth_required"],
+    ["mfa_required", "mfa_required"],
+    ["not_allowed", "not_allowed"],
+    ["account_suspended", "not_allowed"],
+    ["unknown", "not_allowed"],
+  ])("requireStaff %s → %s", async (authCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: authCode });
+    const result = await getArticleForEdit("00000000-0000-4000-8000-000000000001");
+    expect(result).toEqual({ ok: false, code: expected });
+    expect(createSupabaseServiceRoleClient).not.toHaveBeenCalled();
+  });
+});

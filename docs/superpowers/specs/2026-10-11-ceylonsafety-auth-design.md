@@ -1,6 +1,15 @@
 # CeylonSafety - Authentication and Authorization (Section 3)
 
-Status: DRAFT v8, fix round from the decisions summary Part 3 (2026-10-17); not final, because the Maintainer permission set and several owner and client answers are still open - documentation only
+Status: DRAFT v8, fix round from the decisions summary Part 3 (2026-10-17); not final, because several owner and client answers are still open - documentation only
+
+> **SUPERSEDED, 2026-11-03 (Q62 and Q63 CONFIRMED; recorded by L-022).** The Maintainer role was renamed
+> **Editor** and its permission set is settled: full access except User Roles and Settings, including
+> `articles.*`. **An Editor reaches the admin panel.** Every statement below that a Maintainer has no
+> panel access, has no `role_permissions` rows, or is shown "not found" is superseded and must not be
+> used to write code or tests. The seeded rows are in
+> `supabase/migrations/20261103000001_rename_maintainer_to_editor.sql`; the TypeScript map is
+> `EDITOR_PERMISSIONS` in `lib/auth/permissions.ts`. Sections 8 and 11 below are corrected in place;
+> the revision-history tables near the end are left as written, as a record of what was believed then.
 Date: 2026-10-17 (first written 2026-10-11)
 Depends on (v8): database schema v15, admin panel design v2, content design v3.2, infrastructure design v2, commerce design v5, file-structure v7. Older dependency line kept for history: requirements v12 (2026-10-13 file), database schema v14 (being revised from v13; the tables used here are profiles, user_roles, role_permissions, entitlements, site_settings, email_logs, public_profiles, comments), commerce design v5, file-structure v7 and content design v2 (2026-10-17). Schema v14 will confirm the provisional names used here (`super_admin`, `admin`, `maintainer`, `requireStaff(permission)`, `carts`, `cart_items`, `download_requests`, `bank_transfer_slips`).
 History: v8 (shared error list, permission names, rate limits, PROPOSED security additions, CSP and consent pointers; see section 31) -> v7 (content design v2: no videos area, new public read routes, content permissions for Admin, comment read rules, consent table, free Supabase plan operations; see section 30) -> v6 (revision for requirements v12: three staff roles, Super Admin hiding, cart and likes need sign-in, enquiry form removed, idle-account deletion, hosting no longer Vercel-first, email limits; see section 29) -> v1 (first draft) -> v2 (second-pass fixes: direct-call protection, code strength, metadata sanitising, caching rules, admin lockout recovery, typed action contract) -> v3 (third-pass fixes: captcha token rules, database-level limits, middleware scope, in-app browsers, admin re-authentication, threat model, secrets and incident basics, monitoring) -> v4 (fourth-pass fixes: middleware exemptions, authenticator redirect loop, session refresh rule, missing actions, deletion during a payment, lost-email support path).
@@ -56,7 +65,7 @@ Six kinds of user. "Suspended" is a customer an admin has blocked. Staff roles a
 | Create or remove Admin and Maintainer accounts, change roles | no | no | no | yes (only role) | no | no |
 | Technical settings (`/admin/system`) | no | no | no | yes | no | no |
 
-A suspended person cannot sign in at all (section 12). The column exists for the window of up to about an hour while an old token is still valid. Everything staff may do is further limited by the permission table. The default is deny: a role passes only if the table gives it the action. The table is seeded before launch for the Admin role with the content permissions (D9, section 11); the Maintainer has no rows until Q62 and Q63 are answered; the Super Admin passes everything.
+A suspended person cannot sign in at all (section 12). The column exists for the window of up to about an hour while an old token is still valid. Everything staff may do is further limited by the permission table. The default is deny: a role passes only if the table gives it the action. The table is seeded before launch for the Admin role with the content permissions (D9, section 11); the Editor (formerly Maintainer) is seeded with the content permissions including `articles.*` (Q62/Q63 CONFIRMED 2026-11-03, L-022); the Super Admin passes everything.
 
 ## 3. Supabase Auth settings (checklist for the backend developer)
 
@@ -162,7 +171,7 @@ In Next.js 15 the file is `middleware.ts`; later major versions rename it (secti
 | Guest-only | `/sign-in`, `/sign-up`, `/forgot-password`, `/verify-email` | A signed-in person is redirected to the home page |
 | Reset | `/reset-password` | NOT guest-only. Checking the emailed code already starts a session at the lower authentication level, before the authenticator step and the new password, so the page must stay reachable while signed in. It shows the right step from a short-lived pending-reset cookie (same settings as the pending-email cookie) |
 | Customer | `/cart`, `/checkout/**`, `/purchases/**`, `/profile/**` | No session: redirect to `/sign-in` and store this page in the `next` cookie (the one and only mechanism for the return address, on every sign-in path; always read through `safeNext`). Suspended claim: sign out and go to `/suspended` |
-| Staff | `/admin/**` | No session: redirect to sign-in. Session without a staff claim (`super_admin`, `admin` or `maintainer`): show the normal "not found" page (do not reveal that an admin area exists; REQ-150). ASSUMPTION: a Maintainer has no panel access by default, so a `maintainer` claim also gets "not found" until the permission table (REQ-130f) grants something. If TOTP is required (assumed for all staff) and the person has no authenticator yet: redirect to `/admin/security` (every admin page, until one is enrolled). If one is enrolled but the session is not at the authenticator level: redirect to `/admin/mfa`. The two pages `/admin/security` and `/admin/mfa` themselves need only a session and a staff claim, not the authenticator level, otherwise the redirect would loop. Each admin screen is further limited by the permission table in the server code (section 9), not by the middleware |
+| Staff | `/admin/**` | No session: redirect to sign-in. Session without a staff claim (`super_admin`, `admin` or `editor`): show the normal "not found" page (do not reveal that an admin area exists; REQ-150). CONFIRMED (Q63, 2026-11-03; REQ-130f; L-022): an Editor (formerly Maintainer) has `articles.*` and the other content permissions and reaches the admin panel. Do not restore a "not found" for the `editor` claim. If TOTP is required (assumed for all staff) and the person has no authenticator yet: redirect to `/admin/security` (every admin page, until one is enrolled). If one is enrolled but the session is not at the authenticator level: redirect to `/admin/mfa`. The two pages `/admin/security` and `/admin/mfa` themselves need only a session and a staff claim, not the authenticator level, otherwise the redirect would loop. Each admin screen is further limited by the permission table in the server code (section 9), not by the middleware |
 | Technical settings | `/admin/system/**` | Super Admin claim only; everyone else (including Admins) gets the normal "not found" page |
 | API | `/api/**` | Each route protects itself (section 10); the middleware only applies the coarse limit, with the exemptions in step 2 |
 
@@ -239,12 +248,12 @@ Names (dotted area style): `articles.*`, `videos.*`, `authors.*`, `media.upload`
 PROPOSED defaults (pending owner decisions, M16, M18, Q63):
 - Admin: `articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`, `documents.*`, `courses.*` (M16), `trainers.*`, `pages.publish`, `settings.site`, `banners.read`, `banners.write`, `coupons.*`, `bank_transfers.review`, `download_requests.review`, `orders.read`, `users.read`, `users.suspend`.
 - Super Admin only: `pages.publish_legal`, `settings.contact`, `settings.business`, `settings.analytics`, `ads.settings`, `orders.grant`, `staff.*`, changing a customer's email (S7, M8), audit export.
-- Maintainer: none. A Maintainer with no permissions gets "not found" on admin pages (M18 option (a), PENDING; later content-only, Q62).
+- Editor (formerly Maintainer): CONFIRMED (Q62 and Q63, 2026-11-03; REQ-130f; L-022): full access except User Roles and Settings, including `articles.*`. An Editor reaches the admin panel; the middleware must not answer "not found" for the `editor` claim. The seeded rows are in `supabase/migrations/20261103000001_rename_maintainer_to_editor.sql`.
 
 Roles (REQ-130):
 - Super Admin: held by our development team, not the client (REQ-130b). Can create and remove Admin and Maintainer accounts, change roles, do everything an Admin can, and reach technical settings (REQ-130c).
 - Admin: the client's staff who run the site day to day (REQ-130d).
-- Maintainer: a role below Super Admin, undefined (REQ-130e, Q62). ASSUMPTION: no panel access and no seeded permissions until Q62 and Q63 are answered (D9; recommended set when filled: articles, videos, comment moderation, no money). Filling the table later is a data change, not a redesign.
+- Editor (formerly Maintainer): a role below Admin (REQ-130e, Q62). CONFIRMED (Q62 and Q63, 2026-11-03; L-022): reaches the admin panel with `articles.*` and the other content permissions; no User Roles and no Settings.
 
 Creating staff:
 - No sign-up path produces any staff role. The first Super Admin row is inserted by our team with a service-role script.
@@ -488,8 +497,8 @@ Local development uses the Supabase command-line stack, which includes a built-i
 | Google | First sign-in creates a profile with name; second sign-in does not create another; same email as an existing verified password account links to one account; unverified pre-registration attack does not give access |
 | Reset | Neutral message for unknown email; reset signs out other devices; old password stops working |
 | Direct-call attacks | Sign-up sent straight to Supabase with a hostile avatar address, a staff-like name or an overlong name ends with sanitised profile data; a role placed in user metadata grants nothing; a user changing their own email still gets the profile email synced |
-| Routing | Each route class for each of the six user kinds (section 2 table); admin area shows "not found" to non-staff and to a Maintainer by default; `/admin/system` shows "not found" to Admins; `/cart` redirects visitors to sign in; `next` open-redirect attempts are refused; the second host redirects to the canonical one |
-| Server checks | `requireStaff()` refuses a user whose staff row was removed even though the token still says admin; a Maintainer is refused every action while it has no `role_permissions` rows; an Admin passes content actions (`articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`) and is refused anything not seeded; `requireActiveAccount()` refuses a suspended user holding a valid token |
+| Routing | Each route class for each of the six user kinds (section 2 table); admin area shows "not found" to non-staff; an **Editor reaches the admin panel** (Q63 CONFIRMED 2026-11-03, L-022 - do not assert "not found" for `editor`); `/admin/system` shows "not found" to Admins; `/cart` redirects visitors to sign in; `next` open-redirect attempts are refused; the second host redirects to the canonical one |
+| Server checks | `requireStaff()` refuses a user whose staff row was removed even though the token still says admin; an Editor passes the content actions its seeded rows grant, `articles.*` among them, and is refused User Roles and Settings (Q62/Q63 CONFIRMED 2026-11-03, L-022); an Admin passes content actions (`articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`) and is refused anything not seeded; `requireActiveAccount()` refuses a suspended user holding a valid token |
 | Caching | Public pages stay statically generated or cached (the build output confirms no page in the public group reads cookies); private pages return `no-store` and `noindex` |
 | Hook failure drill | A deliberately broken claims hook in a test project shows the symptom and the recovery steps |
 | Staff lockout drill | The recovery procedure in section 11 (Admin and Super Admin cases) is rehearsed before launch |
@@ -537,7 +546,7 @@ Local development uses the Supabase command-line stack, which includes a built-i
 | Item | Recommendation | Status |
 |---|---|---|
 | Enforce authenticator codes for all three staff roles | ASSUMPTION: yes, with the recovery procedure (section 11) | To confirm |
-| Maintainer role | ASSUMPTION: role value exists, no panel access by default until the permission table is answered (REQ-130e, REQ-130f, Q62, Q63) | Open with client |
+| Maintainer role | CONFIRMED 2026-11-03 (L-022): renamed Editor; reaches the admin panel with the content permissions including `articles.*`; no User Roles, no Settings (REQ-130e, REQ-130f, Q62, Q63 closed) | Confirmed |
 | Number of Admin and Maintainer accounts (REQ-143, Q36) | At least two Admins recommended | Open with client |
 | Who changes roles | ASSUMPTION: only the Super Admin, no deputy (REQ-130c, Q64) | To confirm |
 | Super Admin comments publicly | ASSUMPTION: never | To confirm |
@@ -555,7 +564,7 @@ Local development uses the Supabase command-line stack, which includes a built-i
 | Support-assisted change of account email (customers who lose their mailbox) | Yes: admin action plus a short support procedure (section 12) | To confirm |
 | Breached-password check in our own actions | Yes, optional but cheap (free range service) | To confirm |
 | Daily summary email to the owner | Cut in v1 (content design section 29); listed in section 25 as a later item | To confirm |
-| Content permissions for Admin (D9; content design section 17) | Seeded for Admin: `articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`. Maintainer none until Q62, Q63 (recommended set: articles, videos, comment moderation, no money). Super Admin passes everything | Accepted (assumption; Q62, Q63 open) |
+| Content permissions for Admin (D9; content design section 17) | Seeded for Admin: `articles.*`, `videos.*`, `authors.*`, `media.upload`, `comments.moderate`. Editor (formerly Maintainer) seeded with the content permissions including `articles.*`; no User Roles, no Settings. Super Admin passes everything | CONFIRMED 2026-11-03 (Q62, Q63 closed; L-022) |
 | Search rate limit | 30 per minute per IP plus a global cap (ASSUMPTION, starting value) | To confirm |
 | D1 Article body as one JSON document (REQ-026, REQ-027) | Yes; no auth impact except the schema v14 change | Accepted (assumption) |
 | D2 Video popup at `/?video=<id>`, no video pages (REQ-061, REQ-063, REQ-033) | Yes; `/videos/**` removed from the public routes | Accepted (assumption) |
@@ -565,7 +574,7 @@ Local development uses the Supabase command-line stack, which includes a built-i
 | D6 Link rules: http and https only (no REQ) | Yes; `mailto` later if asked | Accepted (assumption) |
 | D7 Cut list (no scheduled-publish job, no view counter, no daily comment email, phrase-link editor later; no REQ) | Yes; no view-counter route in v1 | Accepted (assumption) |
 | D8 No SVG and no GIF images in v1 (no REQ) | Yes; matches the image policy (section 16) | Accepted (assumption) |
-| D9 Content permissions seeded for Admin; Maintainer none (REQ-130f, Q62, Q63) | Yes (row above) | Accepted (assumption) |
+| D9 Content permissions seeded for Admin; Editor (formerly Maintainer) seeded with the content permissions including `articles.*` (REQ-130f, Q62, Q63) | Yes (row above) | CONFIRMED 2026-11-03 (L-022) |
 
 ## 21. Facts to verify against current documentation before building
 
