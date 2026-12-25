@@ -642,6 +642,12 @@ WHERE n.nspname IN ('public', 'private')
     ARRAY['has_permission','is_staff_member','is_super_admin','profile_is_super_admin','create_order_locked','cancel_order_locked']
   ))
   AND NOT (n.nspname = 'public' AND p.proname = 'search_all')
+  -- L-018: private.super_admin_refs() (no args) needs EXECUTE for authenticated so the
+  -- RLS policy on email_logs can call it by OID. Authenticated has no USAGE on schema
+  -- private so it cannot call the function by name — tested in email-logs-rls.test.sql.
+  -- Matched on name AND empty arg list: a future overload with arguments still fails.
+  AND NOT (n.nspname = 'private' AND p.proname = 'super_admin_refs'
+           AND oidvectortypes(p.proargtypes) = '')
 ORDER BY n.nspname, p.proname;
 
 -- ── Whitelisted functions are callable by anon and authenticated ──────────────

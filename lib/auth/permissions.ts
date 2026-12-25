@@ -46,6 +46,9 @@ const ADMIN_PERMISSIONS = [
   // L-001: /admin/dashboard. Seeded by 20261223000004_dashboard_view_permission.sql.
   // Deliberately absent from EDITOR_PERMISSIONS — design §8.3, owner decision.
   "dashboard.view",
+  // L-018: /admin/email-logs. Seeded by 20261225000002_email_logs_read_permission.sql.
+  // Super Admin and Admin only; Editor excluded (L-018).
+  "email_logs.read",
 ] as const;
 
 /**

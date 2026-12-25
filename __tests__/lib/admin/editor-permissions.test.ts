@@ -26,7 +26,7 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
     expect(editorPerms).toHaveLength(15);
   });
 
-  it("EC2: admin has all 20 permissions including the three excluded from editor", () => {
+  it("EC2: admin has all 21 permissions including the three excluded from editor", () => {
     const adminPerms = PERMISSION_MAP.admin;
     expect(adminPerms).toContain("users.read");
     expect(adminPerms).toContain("users.suspend");
@@ -35,8 +35,10 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
     expect(adminPerms).toContain("dashboard.view");
     // L-004: orders.export was seeded but missing from the map.
     expect(adminPerms).toContain("orders.export");
-    // 20 = 18 base + orders.export (L-004) + dashboard.view (L-001).
-    expect(adminPerms).toHaveLength(20);
+    // L-018: email_logs.read — Admin only, Editor excluded (design §4.5 rule 2).
+    expect(adminPerms).toContain("email_logs.read");
+    // 21 = 18 base + orders.export (L-004) + dashboard.view (L-001) + email_logs.read (L-018).
+    expect(adminPerms).toHaveLength(21);
   });
 
   it("L-001: editor does not get dashboard.view (owner decision, design §8.3)", () => {
@@ -45,5 +47,9 @@ describe("Editor permission set (EC2, Q63 confirmed 2026-11-03)", () => {
 
   it("EC2: editor still does not get orders.export (L-004)", () => {
     expect(editorPerms).not.toContain("orders.export");
+  });
+
+  it("L-018: editor does not get email_logs.read (design §4.5 rule 2)", () => {
+    expect(editorPerms).not.toContain("email_logs.read");
   });
 });
