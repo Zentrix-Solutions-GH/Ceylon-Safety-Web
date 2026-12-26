@@ -231,6 +231,7 @@ describe("add form — save", () => {
   it.each([
     ["mfa_required", "/admin/mfa"],
     ["reauth_required", "/sign-in"],
+    ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();
     m.addVideoAction.mockResolvedValue({ ok: false, code });
@@ -298,6 +299,26 @@ describe("thumbnail upload — A3", () => {
     await user.click(addButton());
     expect(m.addVideoAction).toHaveBeenCalledWith(
       expect.objectContaining({ customThumbnailMediaId: "media-1" })
+    );
+  });
+});
+
+describe("thumbnail upload on the edit form — A3", () => {
+  it("sends the uploaded thumbnail id with the save", async () => {
+    const user = userEvent.setup();
+    const variants = [{ width: 480, height: 270, mimeType: "image/webp", blob: new Blob(["x"]) }];
+    m.resizeImage.mockResolvedValue(variants);
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => {} }));
+    await renderEdit();
+    await user.upload(screen.getByLabelText(/custom thumbnail/i), new File(["x"], "t.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(m.upload).toHaveBeenCalledWith(variants));
+    act(() => {
+      m.media.onSuccess!("media-1");
+      m.media.setStatus!("ready");
+    });
+    await user.click(saveButton());
+    expect(m.updateVideoAction).toHaveBeenCalledWith(
+      expect.objectContaining({ id: VIDEO.id, customThumbnailMediaId: "media-1" })
     );
   });
 });
@@ -519,6 +540,7 @@ describe("edit form", () => {
   it.each([
     ["mfa_required", "/admin/mfa"],
     ["reauth_required", "/sign-in"],
+    ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();
     m.updateVideoAction.mockResolvedValue({ ok: false, code });

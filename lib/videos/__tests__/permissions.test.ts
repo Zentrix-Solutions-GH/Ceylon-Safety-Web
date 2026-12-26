@@ -92,7 +92,7 @@ describe("L-011 B6: each refusal is returned as itself", () => {
     ["updateVideo", () => updateVideo({ id: VID, title: "T", updatedAt: UPDATED }), true],
     ["setVideoStatus", () => setVideoStatus({ id: VID, action: "hide", updatedAt: UPDATED }), true],
   ];
-  const codes = ["not_allowed", "mfa_required", "reauth_required"] as const;
+  const codes = ["not_allowed", "mfa_required", "reauth_required", "account_suspended"] as const;
 
   describe.each(actions)("%s", (_name, call, isWrite) => {
     it.each(codes)("returns %s", async (code) => {
@@ -122,6 +122,7 @@ describe("L-011: every refused write is audited with its reason", () => {
     ["signed out", "reauth_required"],
     ["customer without TOTP", "mfa_required"],
     ["customer with TOTP", "not_allowed"],
+    ["suspended staff", "account_suspended"],
   ] as const;
 
   describe.each(writes)("%s", (_name, call, entityId) => {

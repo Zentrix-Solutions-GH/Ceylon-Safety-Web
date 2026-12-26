@@ -138,11 +138,13 @@ describe.each(PAGES)("admin videos $name page — access by role", ({ name, open
     expect(m.redirect).not.toHaveBeenCalled();
   });
 
-  it("any other code: shows the generic inline error", async () => {
+  it("suspended staff: says the account is suspended, with a way out", async () => {
     deny("account_suspended");
     render(<>{await open()}</>);
-    expect(screen.getByRole("link", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("This account is suspended. Please contact a Super Admin.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", "/");
+    noVideoData();
+    expect(m.redirect).not.toHaveBeenCalled();
   });
 
   it("unknown: shows an inline error with a retry link and does not redirect", async () => {

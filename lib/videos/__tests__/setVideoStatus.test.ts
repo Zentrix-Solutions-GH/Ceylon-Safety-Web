@@ -247,3 +247,41 @@ describe("setVideoStatus — L-011: written values", () => {
     expect(table.updates).toEqual([values]);
   });
 });
+
+describe("setVideoStatus — L-011: only the requested video", () => {
+  const FROM: Record<Action, string> = { publish: "draft", hide: "published", unhide: "hidden", delete: "draft" };
+  const ACTIONS = Object.keys(FROM) as Action[];
+
+  const target = (action: Action, over: Record<string, unknown> = {}) =>
+    makeRow({ status: FROM[action], updated_at: DB_TIMESTAMP, deleted_at: null, ...over });
+  const other = (action: Action) =>
+    target(action, { id: "00000000-0000-4000-8000-000000000031", title: "Other video" });
+
+  async function runOn(action: Action, rows: Record<string, unknown>[]) {
+    const table = fakeVideoTable(rows);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    return { result: await run(action), table };
+  }
+
+  it.each(ACTIONS)("%s changes the requested video and leaves the other one alone", async (action) => {
+    const { result, table } = await runOn(action, [other(action), target(action)]);
+    expect(result).toMatchObject({ ok: true, video: { id: VIDEO_ID } });
+    expect(table.rows[0]).toEqual(other(action));
+    expect(table.rows[1]).not.toEqual(target(action));
+  });
+
+  it.each(ACTIONS)("%s never changes another video that has the same version", async (action) => {
+    const { result, table } = await runOn(action, [
+      other(action),
+      target(action, { updated_at: "2026-12-26T00:00:00+00:00" }),
+    ]);
+    expect(result).toEqual({ ok: false, code: "version_conflict" });
+    expect(table.rows[0]).toEqual(other(action));
+  });
+
+  it.each(ACTIONS)("%s reports a missing video as not_found while others exist", async (action) => {
+    const { result, table } = await runOn(action, [other(action)]);
+    expect(result).toEqual({ ok: false, code: "not_found" });
+    expect(table.rows).toEqual([other(action)]);
+  });
+});

@@ -133,6 +133,7 @@ describe("status changes", () => {
   it.each([
     ["mfa_required", "/admin/mfa"],
     ["reauth_required", "/sign-in"],
+    ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();
     m.publishVideoAction.mockResolvedValue({ ok: false, code });

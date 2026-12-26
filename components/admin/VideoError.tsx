@@ -12,6 +12,11 @@ const BY_CODE: Record<string, { message: MessageKey; href?: string; linkLabel?: 
     href: "/sign-in",
     linkLabel: "admin.load_error.go_to_sign_in",
   },
+  account_suspended: {
+    message: "admin.load_error.account_suspended",
+    href: "/",
+    linkLabel: "admin.load_error.go_to_home",
+  },
   version_conflict: { message: "admin.videos.error_version_conflict" },
   not_found: { message: "admin.videos.error_not_found" },
   validation_failed: { message: "admin.videos.error_validation" },

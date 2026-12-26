@@ -6,7 +6,7 @@ describe("videoAuthCode — L-011 B6", () => {
     ["not_allowed", "not_allowed"],
     ["mfa_required", "mfa_required"],
     ["reauth_required", "reauth_required"],
-    ["account_suspended", "not_allowed"],
+    ["account_suspended", "account_suspended"],
     ["unknown", "unknown"],
   ] as const)("maps %s to %s", (input, expected) => {
     expect(videoAuthCode(input)).toBe(expected);

@@ -192,3 +192,39 @@ describe("updateVideo — L-011: server trims title and description", () => {
     expect(table.updates[0]).toEqual({ title: "T", description: "D" });
   });
 });
+
+describe("updateVideo — L-011: only the requested video", () => {
+  const OTHER = {
+    ...SAVED_ROW,
+    id: "00000000-0000-4000-8000-000000000031",
+    youtube_id: "aaaaaaaaaaa",
+    title: "Other video",
+    updated_at: DB_TIMESTAMP,
+    deleted_at: null,
+  };
+
+  async function update(rows: Record<string, unknown>[]) {
+    const table = fakeVideoTable(rows);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(table.client);
+    const result = await updateVideo({ id: VIDEO_ID, title: "New", updatedAt: DB_TIMESTAMP });
+    return { result, table };
+  }
+
+  it("changes the requested video and leaves the other one alone", async () => {
+    const { result, table } = await update([OTHER, { ...SAVED_ROW, updated_at: DB_TIMESTAMP, deleted_at: null }]);
+    expect(result).toMatchObject({ ok: true, video: { id: VIDEO_ID, title: "New" } });
+    expect(table.rows.map((r) => r.title)).toEqual(["Other video", "New"]);
+  });
+
+  it("never changes another video that has the same version", async () => {
+    const { result, table } = await update([OTHER, { ...SAVED_ROW, deleted_at: null }]);
+    expect(result).toEqual({ ok: false, code: "version_conflict" });
+    expect(table.rows[0]).toEqual(OTHER);
+  });
+
+  it("reports a missing video as not_found while others exist", async () => {
+    const { result, table } = await update([OTHER]);
+    expect(result).toEqual({ ok: false, code: "not_found" });
+    expect(table.rows).toEqual([OTHER]);
+  });
+});

@@ -3,7 +3,7 @@
 -- Run via: supabase test db
 
 begin;
-select plan(23);
+select plan(28);
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -275,6 +275,65 @@ select results_eq(
   $$ select title from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
   $$ values('Re-added'::text) $$,
   'anon cannot update or delete a video'
+);
+
+-- ── L-011: likes and comments are not edits ──────────────────────────────────
+-- Admin saves are refused when updated_at changed since the form was loaded, so a
+-- visitor's like or comment must not change it.
+
+reset role;
+
+create temp table video_version as
+  select updated_at from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+
+insert into public.video_likes (video_id, user_id)
+values ('bbbbbbbb-0000-4000-8000-000000000005', 'bbbbbbbb-0000-4000-9000-000000000004');
+
+select results_eq(
+  $$ select v.like_count, v.updated_at = o.updated_at from public.videos v, video_version o
+     where v.id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
+  $$ values(1, true) $$,
+  'a like is counted and leaves updated_at alone'
+);
+
+insert into public.video_comments (id, video_id, user_id, body, status)
+values ('bbbbbbbb-0000-4000-a000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000005',
+        'bbbbbbbb-0000-4000-9000-000000000004', 'Useful video', 'pending');
+
+select results_eq(
+  $$ select v.comment_count, v.updated_at = o.updated_at from public.videos v, video_version o
+     where v.id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
+  $$ values(0, true) $$,
+  'a pending comment rewrites the same count and leaves updated_at alone'
+);
+
+update public.video_comments set status = 'approved'
+where id = 'bbbbbbbb-0000-4000-a000-000000000001';
+
+select results_eq(
+  $$ select v.comment_count, v.updated_at = o.updated_at from public.videos v, video_version o
+     where v.id = 'bbbbbbbb-0000-4000-8000-000000000005' $$,
+  $$ values(1, true) $$,
+  'an approved comment is counted and leaves updated_at alone'
+);
+
+update public.videos set title = 'Real edit' where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+
+select ok(
+  (select v.updated_at > o.updated_at from public.videos v, video_version o
+   where v.id = 'bbbbbbbb-0000-4000-8000-000000000005'),
+  'an edit still changes updated_at'
+);
+
+update video_version set updated_at =
+  (select updated_at from public.videos where id = 'bbbbbbbb-0000-4000-8000-000000000005');
+update public.videos set title = 'Edit with a counter', like_count = 0
+where id = 'bbbbbbbb-0000-4000-8000-000000000005';
+
+select ok(
+  (select v.updated_at > o.updated_at from public.videos v, video_version o
+   where v.id = 'bbbbbbbb-0000-4000-8000-000000000005'),
+  'an edit that also touches a counter changes updated_at'
 );
 
 select * from finish();

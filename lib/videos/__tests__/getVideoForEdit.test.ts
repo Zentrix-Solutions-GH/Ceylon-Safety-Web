@@ -48,7 +48,7 @@ const ref = (articleId: string, over: Partial<Ref> = {}): Ref => ({
 
 // The count query is answered from `refs`, applying only the filters it was given,
 // so a missing filter changes the count.
-function setup(row: typeof ROW | null, refs: Ref[] = [], refsError: unknown = null) {
+function setup(row: typeof ROW | (typeof ROW)[] | null, refs: Ref[] = [], refsError: unknown = null) {
   const videos = fakeVideoTable(row);
   const columns: Record<string, (r: Ref) => unknown> = {
     "article_refs.ref_type": (r) => r.refType,
@@ -127,6 +127,14 @@ describe("getVideoForEdit — L-011 B4", () => {
     expect(result.video.computedStatus).toBe("scheduled");
     expect(result.video.updatedAt).toBe(DB_TIMESTAMP);
     expect(result.articleCount).toBe(0);
+  });
+
+  it("returns the requested video when others exist", async () => {
+    const other = { ...ROW, id: "00000000-0000-4000-8000-000000000031", title: "Other video" };
+    setup([other, ROW]);
+    expect(await getVideoForEdit(VIDEO_ID)).toMatchObject({ ok: true, video: { id: VIDEO_ID, title: "Test Video" } });
+    setup([other]);
+    expect(await getVideoForEdit(VIDEO_ID)).toEqual({ ok: false, code: "not_found" });
   });
 
   it("accepts a dev-seed id that is not an RFC 4122 uuid", async () => {

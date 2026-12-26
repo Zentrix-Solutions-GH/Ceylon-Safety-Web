@@ -119,10 +119,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLxxx", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) {
-      expect(insertCall.youtube_id).toBe("dQw4w9WgXcQ");
-      expect(insertCall.youtube_id).not.toContain("http");
-    }
+    expect(insertCall.youtube_id).toBe("dQw4w9WgXcQ");
   });
 
   it("always creates row as draft", async () => {
@@ -130,7 +127,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://youtu.be/dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) expect(insertCall.status).toBe("draft");
+    expect(insertCall.status).toBe("draft");
   });
 
   it("writes locale = 'en'", async () => {
@@ -138,7 +135,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://youtu.be/dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) expect(insertCall.locale).toBe("en");
+    expect(insertCall.locale).toBe("en");
   });
 });
 

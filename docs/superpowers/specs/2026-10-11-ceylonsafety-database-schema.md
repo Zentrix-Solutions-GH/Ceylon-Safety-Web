@@ -967,7 +967,7 @@ page_revisions              (history of legal pages, proof of what the buyer acc
 
 | Name | What it does |
 |---|---|
-| `set_updated_at` | Sets `updated_at` on every update, on all tables that have it |
+| `set_updated_at` | Sets `updated_at` on every update, on all tables that have it. EXCEPTION for `videos` (L-011): an update that changes nothing except `like_count` or `comment_count` leaves it alone, because admin saves are refused when `updated_at` changed since the form was loaded, and a visitor's like is not an edit |
 | `handle_new_user` | After a new auth user is created, inserts the `profiles` row. Because anyone can call Supabase Auth directly, it does NOT trust the sign-up metadata: it trims and length-limits names, refuses staff-like names (admin, support, moderator, the site name), copies an avatar ONLY when the sign-in provider is Google, accepts a terms revision only if that revision exists, and builds `display_name` as first name + last initial (otherwise "Member" + random suffix, never part of the email). Reads names from the sign-up form or from Google (`given_name`, `family_name`, `full_name`). Must never fail on odd input; the server also creates a missing profile on demand |
 | `sync_auth_email` | When an auth user's email changes, updates `profiles.email` |
 | `create_profile_for(auth_user)` | The ONE place that builds a profile row: sanitises names, picks the display name, copies an avatar only for Google, validates the terms revision. Called by `handle_new_user` AND by the server's "create the profile if missing" step, so the rules cannot differ |

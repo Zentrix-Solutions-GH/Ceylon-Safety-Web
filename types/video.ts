@@ -38,7 +38,11 @@ export interface AddVideoInput {
 }
 
 /** Auth refusals. mfa_required / reauth_required mean "has access, not right now". */
-export type VideoAuthCode = "not_allowed" | "mfa_required" | "reauth_required";
+export type VideoAuthCode =
+  | "not_allowed"
+  | "mfa_required"
+  | "reauth_required"
+  | "account_suspended";
 
 export type AddVideoErrorCode =
   | VideoAuthCode
