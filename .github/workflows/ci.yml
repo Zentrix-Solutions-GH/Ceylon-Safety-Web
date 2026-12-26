@@ -139,6 +139,21 @@ jobs:
       - name: Run pgTAP tests
         run: supabase test db
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - run: npm ci
+
+      # The role must survive a real sign-in; a hand-made event cannot prove that (L-022).
+      # The :? checks stop the test from being skipped silently.
+      - name: Run sign-in token test
+        run: |
+          eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          export SUPABASE_URL="${API_URL:?}" SUPABASE_ANON_KEY="${ANON_KEY:?}" SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY:?}"
+          npx vitest run --config vitest.stack.config.ts
+
       - name: Check types file freshness
         run: |
           supabase gen types typescript --local > /tmp/database.ts.generated

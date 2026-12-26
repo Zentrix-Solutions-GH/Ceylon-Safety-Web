@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { removeFromCart } from "@/lib/cart/index";
 
-const cartItemIdSchema = z.string().uuid();
+const cartItemIdSchema = z.guid();
 
 export async function removeFromCartAction(
   cartItemId: string,

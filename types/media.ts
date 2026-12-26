@@ -7,14 +7,17 @@ export type AllowedImageMime = "image/jpeg" | "image/png" | "image/webp";
 export type MediaVariantInput = {
   /** Target width in pixels. Must be > 0 and ≤ 1200. */
   width: number;
-  /** Size cap in bytes for server-side enforcement after upload. */
+  /**
+   * Exact byte size of the file being sent; it is signed into the upload URL.
+   * Must not exceed the cap for this width (120 KB up to 480 px, else 400 KB).
+   */
   sizeCap: number;
-  /** Declared MIME type for this variant. Must be an allowed image type. */
+  /** MIME type of the encoded file being sent. Must be an allowed image type. */
   mimeType: AllowedImageMime;
 };
 
 export type GetImageUploadLinkInput = {
-  /** Overall session MIME type (the original file type before resizing). */
+  /** MIME type of the encoded files being sent (not of the source file). */
   mimeType: AllowedImageMime;
   /** One or two variant descriptors. Widths must be unique and > 0. */
   variants: [MediaVariantInput] | [MediaVariantInput, MediaVariantInput];

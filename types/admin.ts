@@ -36,6 +36,14 @@ export interface AdminTodayResult {
   ordersNeedingReview?: QueueLine;
   /** Today's paid orders (requires orders.read). */
   todayOrders?: TodayOrdersLine;
+  /**
+   * Failed payments today (requires orders.read). Bucketed by `updated_at`,
+   * not `paid_at` — a failed order has no `paid_at` (the
+   * `orders_paid_at_consistency` constraint forces it NULL for every status
+   * except `paid`/`chargeback`). Known limitation: `updated_at` moves on any
+   * later write to the row (design doc §5.2).
+   */
+  failedPaymentsToday?: TodayOrdersLine;
 }
 
 // ─── L-001: Admin dashboard (`/admin/dashboard`) ──────────────────────────────

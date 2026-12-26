@@ -3,7 +3,7 @@ import Link from "next/link";
 import { t, type MessageKey } from "@/messages/en";
 
 /**
- * The "could not load" screen shared by /admin and /admin/dashboard.
+ * The "could not load" screen shared by the admin pages.
  * mfa_required and reauth_required mean "with access, not right now" and must
  * never show a denial sentence.
  */
@@ -22,7 +22,7 @@ interface AdminLoadErrorProps {
 /**
  * One entry per code, so the sentence and the way-forward link can never
  * silently disagree the way they could when each was its own if-chain
- * (round-2 full-review P2). A code with a destination (mfa/reauth) sets
+ * (round-2 full-review P2). A code with a destination (mfa/reauth/suspended) sets
  * `href`/`labelKey`; one that only overrides the sentence (rate_limited)
  * leaves them unset and falls back to `retryHref`.
  */
@@ -36,6 +36,11 @@ const LOAD_ERROR_BY_CODE: Record<string, { sentenceKey?: MessageKey; href?: stri
     sentenceKey: "admin.load_error.reauth_required",
     href: "/sign-in",
     labelKey: "admin.load_error.go_to_sign_in",
+  },
+  account_suspended: {
+    sentenceKey: "admin.load_error.account_suspended",
+    href: "/",
+    labelKey: "admin.load_error.go_to_home",
   },
   rate_limited: { sentenceKey: "admin.load_error.rate_limited" },
 };
@@ -60,7 +65,12 @@ export default function AdminLoadError({
    */
   function action(): { href: string; label: string } {
     if (entry?.href && entry.labelKey) {
-      return { href: entry.href, label: t(entry.labelKey) };
+      // Signing in again should return to the page that asked for it.
+      const href =
+        code === "reauth_required"
+          ? `${entry.href}?next=${encodeURIComponent(retryHref)}`
+          : entry.href;
+      return { href, label: t(entry.labelKey) };
     }
     return { href: retryHref, label: t("admin.load_error.retry") };
   }
@@ -70,7 +80,7 @@ export default function AdminLoadError({
   return (
     <div className="max-w-xl">
       <h1 className="mb-4 text-2xl font-semibold">{heading}</h1>
-      <p className="text-destructive">{sentence()}</p>
+      <p role="alert" className="text-destructive">{sentence()}</p>
       <Link
         href={href}
         className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"

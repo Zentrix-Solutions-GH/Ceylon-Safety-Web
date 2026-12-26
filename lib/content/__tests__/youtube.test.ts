@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractYouTubeId, YOUTUBE_ID_RE } from "../youtube";
+import { extractYouTubeId, YOUTUBE_ID_RE, parseYouTubeInput } from "../youtube";
 
 describe("extractYouTubeId — AC1 / EC1", () => {
   // Valid link shapes
@@ -96,4 +96,24 @@ describe("extractYouTubeId — AC1 / EC1", () => {
   it("YOUTUBE_ID_RE rejects id with special char", () => {
     expect(YOUTUBE_ID_RE.test("dQw4w9WgX?Q")).toBe(false);
   });
+});
+
+describe("parseYouTubeInput — L-011 B7", () => {
+  it.each([
+    "dQw4w9WgXcQ",
+    "  dQw4w9WgXcQ \n",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "  https://youtu.be/dQw4w9WgXcQ  ",
+    "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+  ])("reads the id from %j", (input) => {
+    expect(parseYouTubeInput(input)).toBe("dQw4w9WgXcQ");
+  });
+
+  it.each(["", "   ", "dQw4w9WgXc", "dQw4w9WgXcQQ", "dQw4w9 gXcQ", "https://vimeo.com/123", "not a link"])(
+    "refuses %j",
+    (input) => {
+      expect(parseYouTubeInput(input)).toBeNull();
+    }
+  );
 });

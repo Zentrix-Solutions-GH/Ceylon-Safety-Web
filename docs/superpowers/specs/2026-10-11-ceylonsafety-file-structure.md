@@ -1,5 +1,9 @@
 # CeylonSafety - Project File Structure
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v8 (fix round of 2026-10-17: decisions and fixes document Part 3.4 items 30 to 41, frontend architecture v1 conflicts, infrastructure v1 conflicts C2 to C4, shared rules R1 to R9. Earlier: aligned with requirements v12 and the content system design v2. The commerce design (v5) and the authentication design (v7) are already aligned; the database schema is being revised to v14, and until it is done the names marked "provisional" below are working names)
 Date: 2026-10-11 (updated 2026-10-17)
 Source documents: Feature & Budget Proposal v1.pdf, HS_Platform_Idea_and_Client_Requirements_UPDATED.txt, Untitled.rtf, requirements v12 (2026-10-13), content system design v2 (2026-10-17)
