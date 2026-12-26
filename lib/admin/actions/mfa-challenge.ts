@@ -3,6 +3,7 @@ import "server-only";
 
 import { z } from "zod";
 import { requireStaffNoMfa } from "@/lib/auth/server";
+import { clearNextCookie } from "@/lib/auth/cookies";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { MFAChallengeResult } from "@/types/auth";
 
@@ -66,5 +67,6 @@ export async function submitMFAChallenge(input: {
   const { error: refreshErr } = await supabase.auth.refreshSession();
   if (refreshErr) return { ok: false, code: "unknown" };
 
+  await clearNextCookie();
   return { ok: true };
 }

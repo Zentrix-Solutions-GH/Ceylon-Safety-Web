@@ -3,7 +3,9 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { getClientIp } from "@/lib/ratelimit/client-ip";
-import type { UserRole, AccountStatus } from "@/types/auth";
+import { getLastFullSignIn, isWithinStaffWindow } from "@/lib/auth/claims";
+import { readTokenClaims } from "@/lib/auth/token-claims";
+import type { UserRole } from "@/types/auth";
 
 // ── Private response headers (AC6) ───────────────────────────────────────────
 
@@ -33,10 +35,10 @@ function isRateLimitExempt(pathname: string): boolean {
 }
 
 
-// Copy Set-Cookie headers from a NextResponse.next() onto a redirect response
-// so that auth cookie clearing (written by supabase.auth.signOut via the setAll
-// callback) reaches the browser even though signOut runs before we decide to
-// return a different NextResponse object.
+// Copy Set-Cookie headers from a NextResponse.next() onto another response, so
+// that auth cookies written through the setAll callback (a refreshed session, or
+// the clearing done by signOut) reach the browser when we return a different
+// NextResponse object.
 function forwardCookies(from: NextResponse, to: NextResponse): NextResponse {
   for (const cookie of from.cookies.getAll()) {
     to.cookies.set(cookie.name, cookie.value, cookie);
@@ -52,6 +54,8 @@ const GUEST_ONLY_PATHS = new Set([
   "/forgot-password",
   "/verify-email",
 ]);
+
+const SIGN_IN_AGAIN_PATHS = new Set(["/sign-in", "/forgot-password"]);
 
 // /admin/security and /admin/mfa require staff claim but NOT TOTP (EC4)
 const ADMIN_NO_MFA_PATHS = new Set(["/admin/security", "/admin/mfa"]);
@@ -78,14 +82,24 @@ function isSystemPath(pathname: string): boolean {
   return pathname === "/admin/system" || pathname.startsWith("/admin/system/");
 }
 
+// Q63 (confirmed 2026-11-03): Editor has full access except User Roles and
+// Settings, so it reaches the panel. See EDITOR_PERMISSIONS in
+// lib/auth/permissions.ts and migration 20261103000001. Per-screen permission
+// checks (requireStaff) still apply.
 function hasStaffAccess(role: UserRole | undefined): boolean {
-  return role === "super_admin" || role === "admin";
+  return role === "super_admin" || role === "admin" || role === "editor";
 }
 
 // ── next cookie (AC4) ─────────────────────────────────────────────────────────
 
+const MAX_NEXT_LENGTH = 2048;
+
+// Read back by getSavedPage (lib/auth/cookies.ts) and the authenticator pages.
 function setNextCookie(res: NextResponse, req: NextRequest): void {
-  const nextUrl = req.nextUrl.pathname;
+  const { pathname, search } = req.nextUrl;
+  // Browsers drop a cookie over 4 KB; then the page alone is better than nothing.
+  const fits = encodeURIComponent(pathname + search).length <= MAX_NEXT_LENGTH;
+  const nextUrl = fits ? pathname + search : pathname;
   res.cookies.set("next", nextUrl, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -149,16 +163,24 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     data: { user },
   } = await supabase.auth.getUser();
 
-  const claimedRole = user?.app_metadata?.["user_role"] as UserRole | undefined;
-  const claimedStatus = user?.app_metadata?.["account_status"] as AccountStatus | undefined;
+  const claims = user ? await readTokenClaims(supabase, user.id) : {};
+  const { user_role: claimedRole, account_status: claimedStatus } = claims;
   const isSignedIn = !!user;
 
   // ── Step 4: Route class rules ─────────────────────────────────────────────────
 
   // Guest-only paths (AC3)
   if (GUEST_ONLY_PATHS.has(pathname)) {
-    if (isSignedIn) {
-      return NextResponse.redirect(new URL("/", req.url));
+    // Staff outside the full sign-in window (auth design §11) must sign in
+    // again, so they may open the form (and its "forgot password" page) while
+    // their session still exists.
+    const mustSignInAgain =
+      SIGN_IN_AGAIN_PATHS.has(pathname) &&
+      !!user &&
+      hasStaffAccess(claimedRole) &&
+      !isWithinStaffWindow(getLastFullSignIn(user, claims));
+    if (isSignedIn && !mustSignInAgain) {
+      return forwardCookies(response, NextResponse.redirect(new URL("/", req.url)));
     }
     return applyPrivateHeaders(response);
   }
@@ -173,7 +195,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!isSignedIn) {
       const res = NextResponse.redirect(new URL("/sign-in", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
     if (claimedStatus === "suspended") {
       const { error } = await supabase.auth.signOut();
@@ -191,7 +213,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!isSignedIn) {
       const res = NextResponse.redirect(new URL("/sign-in", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     // Suspended → sign out unconditionally regardless of role (P1 fix: covers editor)
@@ -206,12 +228,12 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     // No staff claim → not found (do not reveal the admin area exists, REQ-150)
     if (!hasStaffAccess(claimedRole)) {
-      return new NextResponse(null, { status: 404 });
+      return forwardCookies(response, new NextResponse(null, { status: 404 }));
     }
 
     // /admin/system/** — super_admin only (AC5)
     if (isSystemPath(pathname) && claimedRole !== "super_admin") {
-      return new NextResponse(null, { status: 404 });
+      return forwardCookies(response, new NextResponse(null, { status: 404 }));
     }
 
     // /admin/security and /admin/mfa — staff claim only, no TOTP check (EC4)
@@ -228,9 +250,9 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     ) ?? false;
 
     if (!hasTotpEnrolled) {
-      return applyPrivateHeaders(
-        NextResponse.redirect(new URL("/admin/security", req.url))
-      );
+      const res = NextResponse.redirect(new URL("/admin/security", req.url));
+      setNextCookie(res, req);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     // getAuthenticatorAssuranceLevel() is the correct API — user.amr is not
@@ -239,9 +261,9 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     const hasAuthenticatorLevel = aal?.currentLevel === "aal2";
 
     if (!hasAuthenticatorLevel) {
-      return applyPrivateHeaders(
-        NextResponse.redirect(new URL("/admin/mfa", req.url))
-      );
+      const res = NextResponse.redirect(new URL("/admin/mfa", req.url));
+      setNextCookie(res, req);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     return applyPrivateHeaders(response);

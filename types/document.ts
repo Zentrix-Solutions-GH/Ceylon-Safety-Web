@@ -136,13 +136,13 @@ export type ListDocumentsFilter = {
 
 export type ListDocumentsResult =
   | { ok: true; rows: AdminDocumentRow[]; total: number; page: number; pageSize: number }
-  | { ok: false; code: "not_allowed" }
+  | { ok: false; code: "not_allowed" | "mfa_required" | "reauth_required" }
   | { ok: false; code: "validation_failed"; reason: string }
   | { ok: false; code: "unknown"; reason?: string };
 
 export type GetDocumentResult =
   | { ok: true; document: AdminDocument }
-  | { ok: false; code: "not_allowed" }
+  | { ok: false; code: "not_allowed" | "mfa_required" | "reauth_required" }
   | { ok: false; code: "not_found" }
   | { ok: false; code: "unknown"; reason?: string };
 

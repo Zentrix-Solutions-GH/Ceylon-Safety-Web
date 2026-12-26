@@ -10,7 +10,7 @@ import type { MyOrder } from "@/types/order";
 // AC7: fetch an order with its items and entitlement ids for the authenticated owner.
 // Another user's order returns not_found (never 403 — avoids leaking order existence).
 export async function getMyOrder(orderId: string): Promise<ActionResult<MyOrder>> {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false, code: "validation_failed" };
   }
 

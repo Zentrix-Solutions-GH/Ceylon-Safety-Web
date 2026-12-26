@@ -152,7 +152,7 @@ function setupEmptyQueues() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockWriteSessionStart.mockResolvedValue(undefined);
-  // Default: service role returns empty rows (bank_transfer_queue + user_roles cache)
+  // Default: service role returns empty rows (bank_transfer_queue + user_roles)
   mockServiceRoleFrom.mockImplementation((table: string) => {
     if (table === "user_roles") return qb({ rows: [] });
     return qb({ count: 0, oldest: null });
@@ -362,10 +362,6 @@ describe("AC3: noStore() is called", () => {
 
 describe("super-admin exclusion: non-empty saIds filters counts", () => {
   it("applies NOT IN filter when super_admin IDs are present", async () => {
-    // Expire the module-level _saIdCache so getSuperAdminIds() re-fetches
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(6 * 60 * 1000);
-
     setupAdminWithAllPerms();
     const SA_ID = "11111111-1111-1111-1111-111111111111";
     // Track all query-builder instances returned by mockFrom so we can inspect .not() calls
@@ -382,7 +378,6 @@ describe("super-admin exclusion: non-empty saIds filters counts", () => {
       return chain;
     });
     const result = await getAdminToday();
-    vi.useRealTimers();
 
     expect(result).toMatchObject({ ok: true });
 
@@ -415,41 +410,16 @@ describe("countTodayOrders: grossCents > 0", () => {
   });
 });
 
-// ─── getSuperAdminIds: cache hit / miss ───────────────────────────────────────
+// ─── getSuperAdminIds: never cached ───────────────────────────────────────────
 
-describe("getSuperAdminIds: cache behaviour", () => {
-  it("calls service-role DB after TTL expires (stale cache)", async () => {
-    // Advance time 15 minutes to expire whatever cache is loaded from prior tests
-    // (prior tests may have advanced fake timers, so use a large margin)
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(15 * 60 * 1000);
+describe("getSuperAdminIds", () => {
+  it("is read once for every call, so a new Super Admin is left out of the counts at once", async () => {
     setupAdminWithAllPerms();
     setupEmptyQueues();
-    mockServiceRoleFrom.mockClear();
-    await getAdminToday();
-    const userRoleCalls = mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles");
-    expect(userRoleCalls.length).toBeGreaterThanOrEqual(1);
-    vi.useRealTimers();
-  });
-
-  it("does not call DB again within the 5-minute TTL (warm cache)", async () => {
-    setupAdminWithAllPerms();
-    setupEmptyQueues();
-    // First call populates cache
-    await getAdminToday();
-
-    // Reset only the call count, not the implementation
-    mockServiceRoleFrom.mockClear();
-    mockServiceRoleFrom.mockImplementation((table: string) => {
-      if (table === "user_roles") return qb({ rows: [] });
-      return qb({ count: 0, oldest: null });
-    });
-    setupAdminWithAllPerms();
-
-    await getAdminToday();
-    const userRoleCallsSecond = mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles").length;
-    // Cache hit: no additional user_roles DB call
-    expect(userRoleCallsSecond).toBe(0);
+    for (const expected of [1, 2]) {
+      await getAdminToday();
+      expect(mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles")).toHaveLength(expected);
+    }
   });
 });
 

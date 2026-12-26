@@ -83,3 +83,20 @@ describe("L-004: the permission map itself", () => {
     expect(PERMISSION_MAP.admin).toHaveLength(21);
   });
 });
+
+describe("L-022: Articles link visibility, one case per role", () => {
+  function articlesLink(): HTMLElement | null {
+    return within(nav()).queryByRole("link", { name: /^articles$/i });
+  }
+
+  it.each(["super_admin", "admin", "editor"] as const)("%s sees the Articles link", (role) => {
+    renderAs(role);
+    expect(articlesLink()).toHaveAttribute("href", "/admin/articles");
+  });
+
+  // UserRole has no customer value; the cast proves the sidebar fails closed.
+  it("a signed-in customer does not see the Articles link", () => {
+    renderAs("customer" as UserRole);
+    expect(articlesLink()).toBeNull();
+  });
+});

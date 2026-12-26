@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getBankTransferDetail } from "@/lib/admin/actions/bank-transfers";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import BankTransferDetailClient from "./BankTransferDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +24,12 @@ export default async function AdminBankTransferDetailPage({
     if (result.code === "not_allowed") notFound();
     if (result.code === "not_found") notFound();
     return (
-      <div>
-        <h1 className="mb-6 text-2xl font-semibold">{t("admin.bank_transfers.detail.heading")}</h1>
-        <p className="text-destructive py-8 text-center">{t("admin.bank_transfers.detail.load_error")}</p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.bank_transfers.detail.heading")}
+        code={result.code}
+        genericMessage={t("admin.bank_transfers.detail.load_error")}
+        retryHref={`/admin/bank-transfers/${id}`}
+      />
     );
   }
   const detail = result.data!;

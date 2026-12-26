@@ -1,6 +1,7 @@
 import "server-only";
 import { DOCUMENTS_PAGE_SIZE } from "@/lib/admin/constants";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { requireStepUp } from "@/lib/auth/step-up";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
@@ -175,7 +176,7 @@ export async function listDocuments(
   filter: ListDocumentsFilter = {}
 ): Promise<ListDocumentsResult> {
   const auth = await requireStaff("documents.*");
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const supabase = createSupabaseServiceRoleClient();
   const page = Math.max(1, filter.page ?? 1);
@@ -214,9 +215,9 @@ export async function listDocuments(
 
 export async function getDocument(id: string): Promise<GetDocumentResult> {
   const auth = await requireStaff("documents.*");
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
-  if (!z.string().uuid().safeParse(id).success) {
+  if (!z.guid().safeParse(id).success) {
     return { ok: false, code: "not_found" };
   }
 

@@ -3,6 +3,7 @@ import "server-only";
 
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { isSelfApproval } from "@/lib/bank/review";
@@ -29,7 +30,7 @@ function checkActionLimit(actorId: string) {
 
 export async function getDownloadRequestQueue(): Promise<ActionResult<DownloadQueueResult>> {
   const auth = await requireStaff(PERMISSION);
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const sbService = await createSupabaseServiceRoleClient();
 
@@ -91,7 +92,7 @@ export async function approveDownloadRequest(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
   const actor = auth.user;
 
-  if (!z.string().uuid().safeParse(requestId).success) {
+  if (!z.guid().safeParse(requestId).success) {
     return { ok: false, code: "validation_failed" };
   }
 
@@ -192,7 +193,7 @@ export async function rejectDownloadRequest(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
   const actor = auth.user;
 
-  if (!z.string().uuid().safeParse(requestId).success) {
+  if (!z.guid().safeParse(requestId).success) {
     return { ok: false, code: "validation_failed" };
   }
   if (!z.string().min(1).max(500).safeParse(note?.trim()).success) {

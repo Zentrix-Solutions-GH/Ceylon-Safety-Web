@@ -460,7 +460,7 @@ describe("error states keep the same wording and a way forward", () => {
     // actually resolve them; every other code still retries /admin.
     const forward: Record<string, [string, string]> = {
       mfa_required: ["/admin/mfa", "Enter your code"],
-      reauth_required: ["/sign-in", "Go to sign in"],
+      reauth_required: ["/sign-in?next=%2Fadmin", "Go to sign in"],
     };
     const [href, label] = forward[code] ?? ["/admin", "Try again"];
     expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);

@@ -15,7 +15,7 @@ import type { ActionResult } from "@/types/api";
 export async function requestDownloadAction(
   entitlementId: string,
 ): Promise<ActionResult<{ requestId: string }>> {
-  if (!z.string().uuid().safeParse(entitlementId).success) {
+  if (!z.guid().safeParse(entitlementId).success) {
     return { ok: false, code: "validation_failed" };
   }
 
@@ -52,7 +52,7 @@ export async function resendReceiptAction(
 export async function cancelOrderAction(
   orderId: string,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false, code: "validation_failed" };
   }
   return cancelPendingOrder(orderId);

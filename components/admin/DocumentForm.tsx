@@ -10,7 +10,6 @@ import { resizeImage } from "@/lib/content/image-resize";
 import { publicUrl } from "@/lib/media/publicUrl";
 import type { AdminDocument, DocKind, SaveDocumentInput } from "@/types/document";
 import type { Category } from "@/types/article";
-import type { AllowedImageMime } from "@/types/media";
 
 interface Props {
   mode: "create" | "edit";
@@ -182,7 +181,7 @@ export function DocumentForm({ mode, document: doc, categories, onSaved }: Props
     setCoverPreview(preview);
     try {
       const variants = await resizeImage(file);
-      await uploadMedia(variants, file.type as AllowedImageMime);
+      await uploadMedia(variants);
     } catch {
       URL.revokeObjectURL(preview);
       setCoverPreview(null);
@@ -360,7 +359,7 @@ export function DocumentForm({ mode, document: doc, categories, onSaved }: Props
             onChange={handleCoverChange}
             className="block text-sm"
           />
-          {uploadStatus === "upload_failed" && (
+          {(uploadStatus === "upload_failed" || uploadStatus === "error") && (
             <p className="mt-1 text-xs text-destructive">
               {t("admin.documents.form_error_upload_failed")}
             </p>

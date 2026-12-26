@@ -3,6 +3,7 @@ import "server-only";
 
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { requireStepUp } from "@/lib/auth/step-up";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkRateLimit } from "@/lib/ratelimit";
@@ -31,7 +32,7 @@ function checkBankActionLimit(actorId: string) {
 
 export async function getBankTransferQueue(): Promise<ActionResult<BankQueueResult>> {
   const auth = await requireStaff(PERMISSION);
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   // The view is staff-only (SELECT revoked from authenticated in migration 002).
   // Must use the service-role client; the user-scoped client returns zero rows.
@@ -73,8 +74,8 @@ export async function approveBankOrder(
   slipId: string,
   code: string | undefined,
 ): Promise<ActionResult<{ outcome: string }>> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
-  if (!z.string().uuid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
   if (!auth.ok) return { ok: false, code: "not_allowed" };
@@ -173,8 +174,8 @@ export async function rejectBankOrder(
   reason: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
-  if (!z.string().uuid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
   if (!reason || reason.trim().length === 0)          return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -288,7 +289,7 @@ export async function rejectAndCancelBankOrder(
   reason: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
   if (!reason || reason.trim().length === 0)          return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -380,7 +381,7 @@ export async function reopenBankOrder(
   note: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
   if (!note || note.trim().length === 0)              return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -436,10 +437,10 @@ export async function reopenBankOrder(
 
 // ─── getBankTransferDetail (S-097) ────────────────────────────────────────────
 export async function getBankTransferDetail(orderId: string): Promise<ActionResult<BankTransferDetail>> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
   const actor = auth.user;
 
   const sbService = await createSupabaseServiceRoleClient();

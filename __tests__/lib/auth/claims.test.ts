@@ -19,45 +19,57 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
   it("uses last_sign_in_at when amr is absent", () => {
     const signInTime = new Date(Date.now() - 3600 * 1000).toISOString();
     const user = buildSessionUser(
-      baseUser({ last_sign_in_at: signInTime }) as never
+      baseUser({ last_sign_in_at: signInTime }) as never,
+      {}
     );
 
     expect(user.lastFullSignIn).toBe(signInTime);
     expect(user.hasAuthenticatorLevel).toBe(false);
   });
 
-  it("uses last_sign_in_at when amr array is empty", () => {
-    const signInTime = new Date(Date.now() - 7200 * 1000).toISOString();
-    const user = buildSessionUser(
-      baseUser({ last_sign_in_at: signInTime, amr: [] }) as never
-    );
+  // Empty means unreadable or malformed, so the sign-in time is not known.
+  it("does not use last_sign_in_at when amr is empty", () => {
+    const user = buildSessionUser(baseUser({ last_sign_in_at: NOW_ISO }) as never, { amr: [] });
 
-    expect(user.lastFullSignIn).toBe(signInTime);
+    expect(user.lastFullSignIn).toBeUndefined();
     expect(user.hasAuthenticatorLevel).toBe(false);
   });
 
-  it("prefers the AMR password timestamp over last_sign_in_at when AMR is present", () => {
-    const amrTs = Math.floor(Date.now() / 1000) - 1800;
-    const oldSignIn = new Date(Date.now() - 10 * 3600 * 1000).toISOString();
+  // last_sign_in_at belongs to the user: signing in on a phone updates it for an
+  // old laptop session too. The session's own token must decide.
+  it("uses this session's sign-in time, not a later sign-in on another device", () => {
+    const threeDaysAgo = Math.floor(Date.now() / 1000) - 3 * 86400;
     const user = buildSessionUser(
-      baseUser({
-        last_sign_in_at: oldSignIn,
-        amr: [{ method: "password", timestamp: amrTs }],
-      }) as never
+      baseUser({ last_sign_in_at: NOW_ISO }) as never,
+      { amr: [{ method: "totp", timestamp: threeDaysAgo }, { method: "password", timestamp: threeDaysAgo }] }
     );
 
-    const expectedIso = new Date(amrTs * 1000).toISOString();
-    expect(user.lastFullSignIn).toBe(expectedIso);
+    expect(user.lastFullSignIn).toBe(new Date(threeDaysAgo * 1000).toISOString());
+    expect(isWithinStaffWindow(user.lastFullSignIn)).toBe(false);
+  });
+
+  it.each(["password", "oauth", "otp", "magiclink"])(
+    "counts %s as a full sign-in",
+    (method) => {
+      const ts = Math.floor(Date.now() / 1000) - 600;
+      const user = buildSessionUser(baseUser() as never, { amr: [{ method, timestamp: ts }] });
+      expect(user.lastFullSignIn).toBe(new Date(ts * 1000).toISOString());
+    }
+  );
+
+  it("does not fall back to last_sign_in_at when the session has no full sign-in", () => {
+    const user = buildSessionUser(
+      baseUser({ last_sign_in_at: NOW_ISO }) as never,
+      { amr: [{ method: "totp", timestamp: Math.floor(Date.now() / 1000) }] }
+    );
+    expect(user.lastFullSignIn).toBeUndefined();
   });
 
   it("sets hasAuthenticatorLevel true only when totp appears in amr", () => {
     const ts = Math.floor(Date.now() / 1000) - 600;
-    const withTotp = buildSessionUser(
-      baseUser({ amr: [{ method: "password", timestamp: ts }, { method: "totp", timestamp: ts }] }) as never
-    );
-    const withoutTotp = buildSessionUser(
-      baseUser({ amr: [{ method: "password", timestamp: ts }] }) as never
-    );
+    const password = { method: "password", timestamp: ts };
+    const withTotp = buildSessionUser(baseUser() as never, { amr: [password, { method: "totp", timestamp: ts }] });
+    const withoutTotp = buildSessionUser(baseUser() as never, { amr: [password] });
 
     expect(withTotp.hasAuthenticatorLevel).toBe(true);
     expect(withoutTotp.hasAuthenticatorLevel).toBe(false);

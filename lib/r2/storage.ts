@@ -70,7 +70,9 @@ export async function presignedPut(
   key: string,
   mimeType: string,
   ttlSeconds = PRESIGN_TTL_SECONDS,
-  maxBytes?: number
+  maxBytes?: number,
+  // Opt-in: the uploader must then send exactly this Content-Type, or R2 refuses.
+  options?: { signContentType?: boolean }
 ): Promise<string> {
   const client = getClient();
   const cmd = new PutObjectCommand({
@@ -79,7 +81,10 @@ export async function presignedPut(
     ContentType: mimeType,
     ...(maxBytes !== undefined ? { ContentLength: maxBytes } : {}),
   });
-  return getSignedUrl(client, cmd, { expiresIn: ttlSeconds });
+  return getSignedUrl(client, cmd, {
+    expiresIn: ttlSeconds,
+    ...(options?.signContentType ? { signableHeaders: new Set(["content-type"]) } : {}),
+  });
 }
 
 /** Read the first `maxBytes` bytes of an R2 object. Returns null on any error. */

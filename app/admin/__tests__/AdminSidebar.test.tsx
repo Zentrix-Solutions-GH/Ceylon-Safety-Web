@@ -50,6 +50,45 @@ describe("AdminSidebar — Audit log link visibility by role", () => {
   });
 });
 
+describe("AdminSidebar — Videos link visibility by role (L-011)", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s: Videos link is visible", (role) => {
+    renderSidebar(role);
+    expect(screen.getByRole("link", { name: "Videos" })).toHaveAttribute("href", "/admin/videos");
+  });
+
+  it("customer: Videos link is NOT visible", () => {
+    renderSidebar("customer" as UserRole);
+    expect(screen.queryByRole("link", { name: "Videos" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AdminSidebar — Comments link visibility by role (L-010)", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s: Comments link is visible", (role) => {
+    renderSidebar(role);
+    expect(screen.getByRole("link", { name: "Comments" })).toHaveAttribute("href", "/admin/comments");
+  });
+
+  // A role with no comments.moderate row (a customer is not a UserRole).
+  it("a role without comments.moderate: no Comments link", () => {
+    renderSidebar("customer" as UserRole);
+    expect(screen.queryByRole("link", { name: "Comments" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AdminSidebar — Users and Settings links by role", () => {
+  it.each([
+    ["super_admin", true],
+    ["admin", true],
+    ["editor", false],
+  ] as const)("%s: visible is %s", (role, visible) => {
+    renderSidebar(role);
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.includes("/admin/users")).toBe(visible);
+    expect(hrefs.includes("/admin/settings")).toBe(visible);
+    expect(hrefs).toContain("/admin/articles");
+  });
+});
+
 describe("AdminSidebar — Email log link visibility by role", () => {
   it("super_admin: Email log link is visible with correct href", () => {
     renderSidebar("super_admin");

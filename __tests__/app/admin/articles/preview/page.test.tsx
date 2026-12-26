@@ -29,6 +29,7 @@ vi.mock("@/components/articles/ArticleBody", () => ({
 }));
 
 import PreviewPageInner from "@/app/admin/articles/[id]/preview/PreviewPageInner";
+import ArticlePreviewPage from "@/app/admin/articles/[id]/preview/page";
 import { renderPreviewOrRedirect } from "@/app/admin/articles/[id]/preview/renderPreviewOrRedirect";
 import type { ArticlePreviewData } from "@/types/article";
 
@@ -71,6 +72,33 @@ describe("renderPreviewOrRedirect — EC2 (not_allowed)", () => {
     mockGetArticlePreview.mockResolvedValue({ ok: false, code: "not_allowed" });
     await expect(renderPreviewOrRedirect("art-1")).rejects.toThrow("NEXT_REDIRECT:/admin");
     expect(mockRedirect).toHaveBeenCalledWith("/admin");
+  });
+});
+
+describe("renderPreviewOrRedirect — L-022 AC4 (auth codes)", () => {
+  it.each([
+    ["reauth_required", "/admin"],
+    ["mfa_required", "/admin/mfa"],
+  ])("%s redirects to %s", async (code, target) => {
+    mockGetArticlePreview.mockResolvedValue({ ok: false, code });
+    await expect(renderPreviewOrRedirect("art-1")).rejects.toThrow(`NEXT_REDIRECT:${target}`);
+    expect(mockRedirect).toHaveBeenCalledWith(target);
+  });
+});
+
+describe("ArticlePreviewPage — the check itself failed", () => {
+  it("offers a retry instead of leaving the page", async () => {
+    mockGetArticlePreview.mockResolvedValue({ ok: false, code: "unknown" });
+    render(await ArticlePreviewPage({ params: Promise.resolve({ id: "art-1" }) }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load the article.");
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/admin/articles/art-1/preview");
+  });
+
+  it("still sends a missing article to the list", async () => {
+    mockGetArticlePreview.mockResolvedValue({ ok: false, code: "not_found" });
+    await expect(ArticlePreviewPage({ params: Promise.resolve({ id: "art-1" }) })).rejects.toThrow(
+      "NEXT_REDIRECT:/admin/articles"
+    );
   });
 });
 

@@ -12,7 +12,7 @@ interface Props {
 export default async function CancelPage({ searchParams }: Props) {
   const { order: orderId } = await searchParams;
 
-  if (!orderId || !z.string().uuid().safeParse(orderId).success) notFound();
+  if (!orderId || !z.guid().safeParse(orderId).success) notFound();
 
   const result = await getMyOrder(orderId);
 
