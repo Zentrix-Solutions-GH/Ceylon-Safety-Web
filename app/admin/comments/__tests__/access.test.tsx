@@ -53,6 +53,8 @@ interface Caller {
   /** Defaults to the seeded map for the role. */
   permissions?: readonly string[];
   suspended?: boolean;
+  /** false: no verified authenticator, like nearly every customer. */
+  authenticator?: boolean;
   aal?: "aal1" | "aal2";
   signedInAt?: Date;
 }
@@ -93,7 +95,7 @@ function signIn(caller: Caller | null) {
     email: "caller@example.test",
     last_sign_in_at: (caller.signedInAt ?? new Date()).toISOString(),
     app_metadata: claims,
-    factors: [{ factor_type: "totp", status: "verified" }],
+    factors: caller.authenticator === false ? [] : [{ factor_type: "totp", status: "verified" }],
   };
   const auth = {
     getUser: async () => ({ data: { user }, error: null }),
@@ -154,7 +156,10 @@ const HOURS = 60 * 60 * 1000;
 
 describe.each<[string, Caller | null, string, string]>([
   ["staff without the permission", { role: "editor", permissions: [] }, "not_allowed", t("admin.comments.error_not_allowed")],
-  ["customer", {}, "not_allowed", t("admin.comments.error_not_allowed")],
+  // requireStaff asks for the authenticator before it reads the role, so an ordinary
+  // customer stops there; one who has an authenticator reaches the denial.
+  ["customer", { authenticator: false, aal: "aal1" }, "mfa_required", t("admin.load_error.mfa_required")],
+  ["customer with an authenticator", {}, "not_allowed", t("admin.comments.error_not_allowed")],
   ["signed out", null, "reauth_required", t("admin.load_error.reauth_required")],
   ["staff without the authenticator step", { role: "admin", aal: "aal1" }, "mfa_required", t("admin.load_error.mfa_required")],
   [
@@ -163,7 +168,7 @@ describe.each<[string, Caller | null, string, string]>([
     "reauth_required",
     t("admin.load_error.reauth_required"),
   ],
-  ["suspended staff", { role: "admin", suspended: true }, "account_suspended", ""],
+  ["suspended staff", { role: "admin", suspended: true }, "account_suspended", t("admin.load_error.account_suspended")],
 ])("%s", (_name, caller, code, sentence) => {
   beforeEach(() => signIn(caller));
 
@@ -180,12 +185,13 @@ describe.each<[string, Caller | null, string, string]>([
     await renderPage();
     expect(screen.queryByText("Body 11")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: t("admin.comments.page_title") })).toBeInTheDocument();
-    if (sentence) expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 });
 
 it.each<[string, Caller | null]>([
-  ["customer", {}],
+  ["customer", { authenticator: false, aal: "aal1" }],
+  ["customer with an authenticator", {}],
   ["signed out", null],
 ])("%s is sent to sign-in by the layout", async (_name, caller) => {
   signIn(caller);

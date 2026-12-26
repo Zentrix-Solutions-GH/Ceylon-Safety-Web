@@ -158,7 +158,8 @@ export async function listCommentsForModeration(
 
     return { ok: true, comments, nextCursor, pendingCount: pending.failed ? null : pending.count };
   } catch (e) {
-    console.error("[listCommentsForModeration]", "failed", { message: (e as Error).message });
+    // Name only: a message could carry comment text or personal data.
+    console.error("[listCommentsForModeration]", "failed", { name: e instanceof Error ? e.name : typeof e });
     return { ok: false, code: "unknown" };
   }
 }

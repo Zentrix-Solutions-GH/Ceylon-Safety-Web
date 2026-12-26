@@ -149,6 +149,15 @@ describe("queries", () => {
       { code: "42703", message: "no column" }
     );
   });
+
+  it("a thrown error is unknown and only its name is logged", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createSupabaseServiceRoleClient).mockImplementation(() => {
+      throw new TypeError("private comment text");
+    });
+    expect(await listCommentsForModeration({})).toEqual({ ok: false, code: "unknown" });
+    expect(log.mock.calls).toEqual([["[listCommentsForModeration]", "failed", { name: "TypeError" }]]);
+  });
 });
 
 describe("mapping", () => {

@@ -164,7 +164,12 @@ describe("bulkRejectComments", () => {
       setupDenied({ data: null, ...dbError });
       const result = await bulkRejectComments([art(ART_1), art(ART_2)]);
       expect(result).toEqual({ ok: true, rejected: [ART_1], skipped: [ART_2] });
-      expect(console.error).toHaveBeenCalledWith("[bulkRejectComments]", "denied lookup failed", { code: "XX000" });
+      expect(console.error).toHaveBeenCalledWith("[bulkRejectComments]", "denied lookup failed", {
+        code: "XX000",
+        actorId: STAFF_USER.id,
+        contentType: "article",
+        commentIds: [ART_2],
+      });
     });
 
     it("nothing skipped means no extra query", async () => {

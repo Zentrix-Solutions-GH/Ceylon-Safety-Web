@@ -120,7 +120,15 @@ async function auditDenied(
     const table = contentType === "article" ? "article_comments" : "video_comments";
     const { data, error } = await sb.from(table).select("id").in("id", ids).in("user_id", saIds);
     // The rejects are already saved, so a failed lookup must not fail the request.
-    if (error) console.error("[bulkRejectComments]", "denied lookup failed", { code: error.code });
+    // The log keeps who tried what; some of these ids may only be already handled comments.
+    if (error) {
+      console.error("[bulkRejectComments]", "denied lookup failed", {
+        code: error.code,
+        actorId,
+        contentType,
+        commentIds: ids,
+      });
+    }
     await Promise.all(
       (data ?? []).map(({ id }) =>
         auditOrLog({
