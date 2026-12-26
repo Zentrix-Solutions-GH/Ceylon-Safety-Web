@@ -97,9 +97,14 @@ describe.skipIf(!URL || !KEY)("admin videos against a real database", () => {
   afterAll(async () => {
     if (!client) return;
     // article_refs go with their articles
-    await client.from("articles").delete().in("id", articleIds);
-    await client.from("videos").delete().in("id", videoIds);
-    await client.from("categories").delete().in("id", [categoryId, otherCategoryId]);
+    for (const [table, ids] of [
+      ["articles", articleIds],
+      ["videos", videoIds],
+      ["categories", [categoryId, otherCategoryId]],
+    ] as const) {
+      const { error } = await client.from(table).delete().in("id", [...ids]);
+      if (error) throw new Error(`cleanup ${table}: ${error.message}`);
+    }
   });
 
   it("lists live videos of the category, newest change first, with the category name", async () => {
@@ -137,8 +142,8 @@ describe.skipIf(!URL || !KEY)("admin videos against a real database", () => {
   });
 
   it("counts each live article that uses the video once", async () => {
-    const id = await addVideo("used");
-    const other = await addVideo("used elsewhere");
+    const id = await addVideo("used", { category_id: otherCategoryId });
+    const other = await addVideo("used elsewhere", { category_id: otherCategoryId });
     await addArticle(id, 2);
     await addArticle(id, 1);
     await addArticle(id, 1, { deleted_at: PAST });
@@ -148,7 +153,7 @@ describe.skipIf(!URL || !KEY)("admin videos against a real database", () => {
   });
 
   it("saves with the loaded version, then refuses the same version again", async () => {
-    const id = await addVideo("edit me");
+    const id = await addVideo("edit me", { category_id: otherCategoryId });
     const loaded = await getVideoForEdit(id);
     if (!loaded.ok) throw new Error(loaded.code);
     const { updatedAt } = loaded.video;
@@ -158,7 +163,7 @@ describe.skipIf(!URL || !KEY)("admin videos against a real database", () => {
   });
 
   it("deletes with the loaded version; the video is then not_found", async () => {
-    const id = await addVideo("delete me");
+    const id = await addVideo("delete me", { category_id: otherCategoryId });
     const loaded = await getVideoForEdit(id);
     if (!loaded.ok) throw new Error(loaded.code);
     const { updatedAt } = loaded.video;
