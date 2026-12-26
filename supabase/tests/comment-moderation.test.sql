@@ -6,7 +6,7 @@
 -- user_id or set created_at, moderated_by or moderated_at (migration 20261225000010).
 -- Run with: supabase test db supabase/tests/comment-moderation.test.sql
 --
--- Assertion count: 76
+-- Assertion count: 77
 
 BEGIN;
 SELECT plan(77);

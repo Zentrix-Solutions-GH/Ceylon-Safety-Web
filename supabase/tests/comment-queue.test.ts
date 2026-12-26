@@ -60,7 +60,11 @@ describe.skipIf(!URL_ || !SERVICE_KEY)("the moderation queue on a real database"
 
   it("pages through comments of the same time once each, with their writer and title", async () => {
     const seen: ModerationRow[] = [];
-    let cursor: CommentCursor | undefined;
+    // Starts one microsecond above the test rows, so newer comments in a used database do not matter.
+    let cursor: CommentCursor | undefined = {
+      createdAt: SAME.replace("123456", "123457"),
+      id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    };
     let pages = 0;
     do {
       const page = await listCommentsForModeration({ state: "rejected", cursor });
