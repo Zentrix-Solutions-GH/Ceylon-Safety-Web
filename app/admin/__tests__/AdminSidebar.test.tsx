@@ -1,4 +1,4 @@
-// L-017: AdminSidebar — per-role nav link visibility tests (audit log link)
+// L-017 / L-018: AdminSidebar — per-role nav link visibility tests
 
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
@@ -61,5 +61,26 @@ describe("AdminSidebar — Users and Settings links by role", () => {
     expect(hrefs.includes("/admin/users")).toBe(visible);
     expect(hrefs.includes("/admin/settings")).toBe(visible);
     expect(hrefs).toContain("/admin/articles");
+  });
+});
+
+describe("AdminSidebar — Email log link visibility by role", () => {
+  it("super_admin: Email log link is visible with correct href", () => {
+    renderSidebar("super_admin");
+    const link = screen.getByRole("link", { name: /email log/i });
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", "/admin/email-logs");
+  });
+
+  it("admin: Email log link is visible with correct href", () => {
+    renderSidebar("admin");
+    const link = screen.getByRole("link", { name: /email log/i });
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", "/admin/email-logs");
+  });
+
+  it("editor: Email log link is NOT visible (lacks email_logs.read permission)", () => {
+    renderSidebar("editor");
+    expect(screen.queryByRole("link", { name: /email log/i })).not.toBeInTheDocument();
   });
 });
