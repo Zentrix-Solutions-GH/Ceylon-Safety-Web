@@ -18,7 +18,8 @@ type CountResult =
  * Used for "Used in N articles" warnings in admin screens.
  */
 export async function countArticleRefs(kind: RefKind, id: string): Promise<CountResult> {
-  const auth = await requireStaff("articles.*");
+  // Whoever may hide a document must be able to see where it is used.
+  const auth = await requireStaff(kind === "document" ? "documents.*" : "articles.*");
   if (!auth.ok) {
     return { ok: false, code: "not_allowed" };
   }

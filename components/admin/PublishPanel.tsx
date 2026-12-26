@@ -3,23 +3,31 @@ import * as React from "react";
 import { t, errorMessage } from "@/messages/en";
 import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions/document-edit";
 import type { DocumentStatus } from "@/types/document";
+import type { MessageKey } from "@/messages/en";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-const LANGUAGE_LABEL_KEYS: Record<string, string> = {
+const LANGUAGE_LABEL_KEYS: Record<string, MessageKey> = {
   en: "admin.documents.upload.language.en",
   si: "admin.documents.upload.language.si",
   ta: "admin.documents.upload.language.ta",
 };
 
+/** Server items are "price", "category", "full:<lang>" or "preview:<lang>". */
 function parseMissingList(missing: string[]): string[] {
   return missing.map((m) => {
-    const [, lang] = m.split(":");
-    if (!lang) return m;
+    if (m === "price") return t("admin.documents.publish.missing_price");
+    if (m === "category") return t("admin.documents.publish.missing_category");
+    const [kind, lang] = m.split(":");
     const key = LANGUAGE_LABEL_KEYS[lang];
-    return key ? t(key as Parameters<typeof t>[0]) : lang;
+    if (!key) return m;
+    const file =
+      kind === "preview"
+        ? t("admin.documents.upload.preview_label", { n: "1" })
+        : t("admin.documents.upload.full_label");
+    return t("admin.documents.publish.missing_file", { language: t(key), file });
   });
 }
 

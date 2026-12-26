@@ -29,6 +29,7 @@ vi.mock("@/lib/ratelimit/index", () => ({
   checkAdminWriteLimit: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
+vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
   writeDenied: vi.fn().mockResolvedValue(undefined),

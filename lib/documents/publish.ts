@@ -29,7 +29,7 @@ export async function setDocumentStatus(
   if (!parsed.success) return { ok: false, code: "unknown", reason: "invalid_input" };
 
   const rl = await checkAdminWriteLimit(auth.user.id);
-  if (!rl.ok) return { ok: false, code: "unknown", reason: "rate_limited" };
+  if (!rl.ok) return { ok: false, code: "rate_limited" };
 
   const supabase = createSupabaseServiceRoleClient();
 

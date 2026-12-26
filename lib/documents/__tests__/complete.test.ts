@@ -40,6 +40,9 @@ vi.mock("@/lib/audit/index", () => ({
   writeDenied: vi.fn().mockResolvedValue(undefined),
 }));
 
+const mockAlert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: mockAlert }));
+
 import { completeDocumentFileUpload } from "@/lib/documents/upload";
 import { requireStaff } from "@/lib/auth/server";
 import { headObject, getObjectBytes, deleteObject } from "@/lib/r2/storage";
@@ -255,5 +258,74 @@ describe("completeDocumentFileUpload — EC9, EC10, EC11", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe("upload_failed");
+  });
+});
+
+// Admin panel design: replacing a language file of a published document alerts the owner.
+describe("completeDocumentFileUpload — owner alert on a replaced file", () => {
+  function setup(kind: "full" | "preview", doc: { data: unknown; error?: unknown }) {
+    setupPendingRow(kind, kind === "full" ? "pptx" : "png");
+    const files = mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation((table: string) =>
+      table === "documents"
+        ? { select: () => ({ eq: () => ({ single: async () => ({ error: null, ...doc }) }) }) }
+        : files(table));
+    mockHeadObject.mockResolvedValue({ contentLength: 1000 });
+    mockGetObjectBytes.mockResolvedValue(kind === "full" ? PPTX_MAGIC : PNG_MAGIC);
+  }
+  const published = { data: { title: "Fire Checklist", status: "published" } };
+
+  beforeEach(() => mockAlert.mockResolvedValue(undefined));
+
+  it("alerts when a PowerPoint of a published document is replaced", async () => {
+    setup("full", published);
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+    expect(mockAlert).toHaveBeenCalledWith("document.language_file_replace", expect.objectContaining({
+      auditRowId: `file-${FILE_ID}`,
+      actorId: "actor-uuid-0001",
+      field: "File of Fire Checklist (en)",
+      newValue: "version 1",
+    }));
+  });
+
+  it("never puts the file key in the alert", async () => {
+    setup("full", published);
+    await completeDocumentFileUpload(FILE_ID);
+    expect(JSON.stringify(mockAlert.mock.calls)).not.toContain(KEY);
+  });
+
+  it.each([
+    ["a draft document", "full" as const, { data: { title: "T", status: "draft" } }],
+    ["a preview image", "preview" as const, published],
+  ])("sends nothing for %s", async (_name, kind, doc) => {
+    setup(kind, doc);
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the new file was not activated", async () => {
+    setup("full", published);
+    mockRpc.mockResolvedValue({ error: { message: "db" } });
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(false);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it("alerts anyway when the document status cannot be read", async () => {
+    setup("full", { data: null, error: { message: "db" } });
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("still reports success when the alert itself fails", async () => {
+    setup("full", published);
+    mockAlert.mockRejectedValueOnce(new Error("mail down"));
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+  });
+
+  it("asks for documents.*", async () => {
+    vi.mocked(requireStaff).mockResolvedValueOnce({ ok: false, code: "not_allowed" });
+    await completeDocumentFileUpload(FILE_ID);
+    expect(requireStaff).toHaveBeenCalledWith("documents.*");
   });
 });

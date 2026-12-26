@@ -213,9 +213,7 @@ describe("DocumentEditPanels — AC3: missing languages sentence and language na
       await screen.findByText("Upload all three language files and the preview first.")
     ).toBeInTheDocument();
 
-    // "English" appears at least twice: section heading AND error list item
-    const allEnglish = await screen.findAllByText("English");
-    expect(allEnglish.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("English: PowerPoint file")).toBeInTheDocument();
   });
 });
 

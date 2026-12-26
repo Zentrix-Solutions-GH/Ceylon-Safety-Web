@@ -212,4 +212,14 @@ describe("PriceDialog", () => {
     );
     expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
   });
+
+  it("EC7: a lost permission shows the denial and keeps the old price", async () => {
+    const user = await openDialog();
+    mockChange.mockResolvedValue({ ok: false, code: "not_allowed" } satisfies ChangeDocumentPriceResult);
+    await user.type(screen.getByPlaceholderText("Enter new price in LKR"), "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
+    expect(BASE_PROPS.onPriceChange).not.toHaveBeenCalled();
+  });
 });

@@ -1029,4 +1029,18 @@ describe("DocumentLanguageFiles", () => {
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, makeTxtFile());
     expect(await screen.findByRole("alert")).toHaveTextContent("This file type is not accepted.");
   });
+
+  it("EC7: a lost permission shows the denial and sends no file", async () => {
+    const user = userEvent.setup();
+    const xhr = vi.fn();
+    vi.stubGlobal("XMLHttpRequest", xhr);
+    const onSlotsChange = vi.fn();
+    mockStart.mockResolvedValue({ ok: false, code: "not_allowed" } satisfies StartUploadResult);
+    render(<DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={onSlotsChange} />);
+    await user.upload(document.querySelectorAll("input[type='file']")[0] as HTMLInputElement, makePptxFile());
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
+    expect(xhr).not.toHaveBeenCalled();
+    expect(onSlotsChange).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });

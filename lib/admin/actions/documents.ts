@@ -4,7 +4,9 @@ import { requireStaff } from "@/lib/auth/server";
 import { requireStepUp } from "@/lib/auth/step-up";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
-import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
+import { checkAdminWriteLimit, checkPriceDropLimit } from "@/lib/ratelimit/index";
+import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
+import { formatPrice } from "@/lib/utils/price";
 import { generateSlug, RESERVED_SLUGS } from "@/lib/content/slug";
 import { z } from "zod";
 import { saveDocumentSchema, changeDocumentPriceSchema } from "@/lib/validation/document";
@@ -24,41 +26,6 @@ import type {
   GetDocumentResult,
 } from "@/types/document";
 import type { AuditEventName } from "@/types/audit";
-
-// ---------------------------------------------------------------------------
-// Daily drop limit — max 2 drops of > 50% per actor per UTC calendar day.
-// Production: Upstash via Redis key; dev/test: in-memory Map.
-// ---------------------------------------------------------------------------
-
-const MAX_DAILY_DROPS = 2;
-// Map key: "actorId:YYYY-MM-DD"
-const _dailyDrops = new Map<string, number>();
-
-function todayKey(actorId: string): string {
-  return `${actorId}:${new Date().toISOString().slice(0, 10)}`;
-}
-
-async function checkDailyDropLimit(actorId: string): Promise<boolean> {
-  const key = todayKey(actorId);
-  return (_dailyDrops.get(key) ?? 0) < MAX_DAILY_DROPS;
-}
-
-async function incrementDailyDropCount(actorId: string): Promise<void> {
-  const key = todayKey(actorId);
-  _dailyDrops.set(key, (_dailyDrops.get(key) ?? 0) + 1);
-}
-
-async function decrementDailyDropCount(actorId: string): Promise<void> {
-  const key = todayKey(actorId);
-  const current = _dailyDrops.get(key) ?? 0;
-  if (current > 0) _dailyDrops.set(key, current - 1);
-}
-
-/** @internal Reset per-actor daily drop counter between tests. Never call in production. */
-export function _resetDailyDropCountForTest(actorId: string): void {
-  const key = todayKey(actorId);
-  _dailyDrops.delete(key);
-}
 
 // ---------------------------------------------------------------------------
 // Slug helpers for documents (no locale; unique slug where deleted_at IS NULL)
@@ -526,7 +493,7 @@ export async function changeDocumentPrice(input: {
   const supabase = createSupabaseServiceRoleClient();
   const { data: docRow, error: docErr } = await supabase
     .from("documents")
-    .select("id, price_cents, status, updated_at")
+    .select("id, title, price_cents, status, updated_at")
     .eq("id", data.documentId)
     .is("deleted_at", null)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -534,7 +501,7 @@ export async function changeDocumentPrice(input: {
 
   if (docErr || !docRow) return { ok: false, code: "not_found" };
 
-  const doc = docRow as { id: string; price_cents: number; status: string; updated_at: string };
+  const doc = docRow as { id: string; title: string; price_cents: number; status: string; updated_at: string };
   const oldPriceCents = doc.price_cents;
   const newPriceCents = data.newPriceLkr * 100;
 
@@ -556,17 +523,11 @@ export async function changeDocumentPrice(input: {
   }
 
   // ── Daily drop limit (EC9) ────────────────────────────────────────────────
-  // Increment BEFORE the update to close the TOCTOU window: two concurrent
-  // requests at count=1 would otherwise both pass the check and both succeed.
-  // If the update fails we decrement (rollback). False positives on rollback
-  // are acceptable; false negatives (over-limit drops) are not.
-  const isDrop = newPriceCents < oldPriceCents;
-  if (isDrop && isLargeChange) {
-    const withinLimit = await checkDailyDropLimit(actorId);
-    if (!withinLimit) {
-      return { ok: false, code: "rate_limited" };
-    }
-    await incrementDailyDropCount(actorId);
+  // Counted BEFORE the update, in one atomic step, so two requests at the same
+  // moment cannot both take the last allowance.
+  const isLargeDrop = isLargeChange && newPriceCents < oldPriceCents;
+  if (isLargeDrop && !(await checkPriceDropLimit(actorId)).ok) {
+    return { ok: false, code: "rate_limited" };
   }
 
   // ── Update price ──────────────────────────────────────────────────────────
@@ -580,8 +541,6 @@ export async function changeDocumentPrice(input: {
     .single() as any;
 
   if (updateErr || !updated) {
-    // Roll back the counter if the DB update failed.
-    if (isDrop && isLargeChange) await decrementDailyDropCount(actorId);
     if (!updated || (updateErr as { code?: string } | null)?.code === "PGRST116") {
       return { ok: false, code: "version_conflict" };
     }
@@ -599,6 +558,24 @@ export async function changeDocumentPrice(input: {
     before: { price_cents: oldPriceCents },
     after: { price_cents: newPriceCents },
   });
+
+  // ── Owner alert (admin panel design 6.5) ──────────────────────────────────
+  if (isLargeDrop) {
+    // The id must be new for every drop: the email log skips an id it has seen.
+    await sendOwnerAlert("price.drop_over_50pct", {
+      auditRowId: `price-${doc.id}-${u.updated_at}`,
+      actorName: `${auth.user.claimedRole}:${actorId}`,
+      actorId,
+      actorIsSuperAdmin: auth.user.claimedRole === "super_admin",
+      changedAt: u.updated_at,
+      field: `Price of ${doc.title}`,
+      oldValue: `LKR ${formatPrice(oldPriceCents)}`,
+      newValue: `LKR ${formatPrice(newPriceCents)}`,
+    }).catch((e: unknown) => {
+      // The price is already saved: a failed alert must not report a failed change.
+      console.error("[price] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
+    });
+  }
 
   return { ok: true, documentId: doc.id, newPriceCents: u.price_cents, updatedAt: u.updated_at };
 }

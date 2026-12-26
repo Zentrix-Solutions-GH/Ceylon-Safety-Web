@@ -1143,6 +1143,9 @@ const en = {
   "admin.documents.publish.button": "Publish",
   "admin.documents.hide.button": "Hide",
   "admin.documents.publish.publishing": "Publishing…",
+  "admin.documents.publish.missing_price": "Price",
+  "admin.documents.publish.missing_category": "Category",
+  "admin.documents.publish.missing_file": "{language}: {file}",
   "admin.documents.hide.hiding": "Hiding…",
   "admin.documents.hide.articles_warning": "Used in {n} articles. Those articles will show it as unavailable.",
   "admin.documents.hide.confirm": "Hide document",
@@ -1213,6 +1216,7 @@ const en = {
   "admin.documents.price.mfa_placeholder": "6-digit code",
 
   // --- DocumentModal (S-076) ---
+  "documents.detail.back_link_text": "Back to documents",
   "document_modal.close": "Close",
   "document_modal.loading": "Loading document…",
   "document_modal.aria_label": "{title}",

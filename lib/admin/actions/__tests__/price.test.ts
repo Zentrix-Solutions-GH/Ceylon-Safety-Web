@@ -35,6 +35,11 @@ vi.mock("@/lib/audit/index", () => ({
 
 vi.mock("@/lib/ratelimit/index", () => ({
   checkAdminWriteLimit: vi.fn().mockResolvedValue({ ok: true }),
+  checkPriceDropLimit: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
+vi.mock("@/lib/alerts/owner-alert", () => ({
+  sendOwnerAlert: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/lib/auth/step-up", () => ({
@@ -42,7 +47,7 @@ vi.mock("@/lib/auth/step-up", () => ({
   _resetCacheForTest: vi.fn(),
 }));
 
-import { changeDocumentPrice, _resetDailyDropCountForTest } from "@/lib/admin/actions/documents";
+import { changeDocumentPrice } from "@/lib/admin/actions/documents";
 import { requireStaff } from "@/lib/auth/server";
 import { requireStepUp } from "@/lib/auth/step-up";
 
@@ -154,7 +159,6 @@ describe("changeDocumentPrice — AC8: 50% large-change guard (EC7)", () => {
     vi.clearAllMocks();
     vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: MOCK_USER });
     vi.mocked(requireStepUp).mockResolvedValue(undefined);
-    _resetDailyDropCountForTest("actor-uuid-0001");
   });
 
   it("allows exactly 50% increase without confirmation", async () => {
@@ -257,39 +261,93 @@ describe("changeDocumentPrice — EC9: daily drop limit", () => {
     vi.clearAllMocks();
     vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: MOCK_USER });
     vi.mocked(requireStepUp).mockResolvedValue(undefined);
-    _resetDailyDropCountForTest("actor-uuid-0001");
   });
 
-  it("refuses a third large drop in one day with rate_limited", async () => {
-    // First two large drops succeed
-    for (let i = 0; i < 2; i++) {
-      mockFrom.mockReset();
-      setupDocMock(makeDocRow({ price_cents: 100000 }), {
-        data: { id: DOC_ID, price_cents: 40000, updated_at: `2026-01-0${i + 1}T00:00:00.000Z` },
-        error: null,
-      });
-      const r = await changeDocumentPrice({
-        documentId: DOC_ID,
-        newPriceLkr: 400, // >50% drop
-        confirmedLargeChange: true,
-        authenticatorCode: "123456",
-      });
-      // Both should succeed (or at worst fail for a non-rate-limit reason)
-      if (!r.ok) expect(r.code).not.toBe("rate_limited");
-    }
+  const DROP = { documentId: DOC_ID, newPriceLkr: 400, confirmedLargeChange: true, authenticatorCode: "123456" };
 
-    // Third attempt — must be refused
-    mockFrom.mockReset();
+  it("refuses a drop over 50% with rate_limited when the daily limit is used up, and changes nothing", async () => {
+    vi.mocked(checkPriceDropLimit).mockResolvedValueOnce({ ok: false, reason: "rate_limited" });
     setupDocMock(makeDocRow({ price_cents: 100000 }));
-    const result = await changeDocumentPrice({
-      documentId: DOC_ID,
-      newPriceLkr: 400,
-      confirmedLargeChange: true,
-      authenticatorCode: "123456",
-    });
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("rate_limited");
+    await expect(changeDocumentPrice(DROP)).resolves.toEqual({ ok: false, code: "rate_limited" });
+    expect(checkPriceDropLimit).toHaveBeenCalledWith("actor-uuid-0001");
+    expect(mockFrom).toHaveBeenCalledTimes(1); // the read only, no update
+  });
+
+  it.each([
+    ["a large increase", 1510],
+    ["a drop of exactly 50%", 500],
+  ])("does not use the daily limit for %s", async (_name, newPriceLkr) => {
+    setupDocMock(makeDocRow({ price_cents: 100000 }));
+    const result = await changeDocumentPrice({ ...DROP, newPriceLkr });
+    expect(result.ok).toBe(true);
+    expect(checkPriceDropLimit).not.toHaveBeenCalled();
+  });
+});
+
+describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
+  const DROP = { documentId: DOC_ID, newPriceLkr: 400, confirmedLargeChange: true, authenticatorCode: "123456" };
+
+  beforeEach(setupB2BeforeEach);
+
+  it("sends price.drop_over_50pct with the document, old and new price", async () => {
+    setupDocMock(makeDocRow({ price_cents: 100000, title: "Fire Checklist" }), {
+      data: { id: DOC_ID, price_cents: 40000, updated_at: "2026-01-02T00:00:00.000Z" }, error: null,
+    });
+    const result = await changeDocumentPrice(DROP);
+    expect(result.ok).toBe(true);
+    expect(sendOwnerAlert).toHaveBeenCalledTimes(1);
+    expect(sendOwnerAlert).toHaveBeenCalledWith("price.drop_over_50pct", expect.objectContaining({
+      actorId: "actor-uuid-0001",
+      field: "Price of Fire Checklist",
+      oldValue: "LKR 1,000.00",
+      newValue: "LKR 400.00",
+    }));
+  });
+
+  it("gives every drop its own id: the email log silently drops a repeated one", async () => {
+    for (const updated_at of ["2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]) {
+      setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at }, error: null });
+      await changeDocumentPrice(DROP);
+    }
+    const ids = vi.mocked(sendOwnerAlert).mock.calls.map(([, d]) => d.auditRowId);
+    expect(new Set(ids).size).toBe(2);
+    // sendOwnerAlert stores parseInt(id) as an audit row link, so it must not start with a digit
+    for (const id of ids) expect(parseInt(id, 10)).toBeNaN();
+  });
+
+  it.each([
+    ["a drop of exactly 50%", 500],
+    ["a large increase", 1510],
+  ])("sends nothing for %s", async (_name, newPriceLkr) => {
+    setupDocMock(makeDocRow());
+    expect((await changeDocumentPrice({ ...DROP, newPriceLkr })).ok).toBe(true);
+    expect(sendOwnerAlert).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the price was not saved", async () => {
+    setupDocMock(makeDocRow(), { data: null, error: { code: "PGRST116" } });
+    expect((await changeDocumentPrice(DROP)).ok).toBe(false);
+    expect(sendOwnerAlert).not.toHaveBeenCalled();
+  });
+
+  it("still reports success when the alert itself fails", async () => {
+    vi.mocked(sendOwnerAlert).mockRejectedValueOnce(new Error("mail down"));
+    setupDocMock(makeDocRow());
+    expect((await changeDocumentPrice(DROP)).ok).toBe(true);
+  });
+});
+
+describe("changeDocumentPrice — permission", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("asks for documents.price, and a denied caller changes nothing", async () => {
+    vi.mocked(requireStaff).mockResolvedValueOnce({ ok: false, code: "not_allowed" });
+    await expect(
+      changeDocumentPrice({ documentId: DOC_ID, newPriceLkr: 1200 }),
+    ).resolves.toEqual({ ok: false, code: "not_allowed" });
+    expect(requireStaff).toHaveBeenCalledWith("documents.price");
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 });
 
@@ -407,7 +465,8 @@ describe("changeDocumentPrice — AC11: rate limit", () => {
 // checkAdminWriteLimit → { ok: false }; that implementation survived into these
 // blocks. Fix: explicitly reset it to { ok: true } in every B2 beforeEach.
 
-import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
+import { checkAdminWriteLimit, checkPriceDropLimit } from "@/lib/ratelimit/index";
+import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
 import { writeAuditRow } from "@/lib/audit/index";
 
 function setupB2BeforeEach() {
@@ -416,7 +475,6 @@ function setupB2BeforeEach() {
   vi.mocked(requireStepUp).mockResolvedValue(undefined);
   // Explicitly restore the limiter — clearAllMocks does not reset implementations.
   vi.mocked(checkAdminWriteLimit).mockResolvedValue({ ok: true } as never);
-  _resetDailyDropCountForTest("actor-uuid-0001");
 }
 
 describe("changeDocumentPrice — B2: matching updatedAt proceeds", () => {
@@ -568,6 +626,8 @@ describe("changeDocumentPrice — B2: mismatched updatedAt returns version_confl
       expect((conflict as { code: string }).code).toBe("version_conflict");
     }
 
+    expect(checkPriceDropLimit).not.toHaveBeenCalled();
+
     // Now two large drops with the correct updatedAt must still succeed
     let successCount = 0;
     for (let i = 0; i < 2; i++) {
@@ -587,7 +647,6 @@ describe("changeDocumentPrice — B2: mismatched updatedAt returns version_confl
       if (r.ok) successCount++;
       else expect((r as { code: string }).code).not.toBe("rate_limited");
     }
-    // Both should succeed — drop counter is at 0, not 3
     expect(successCount).toBe(2);
   });
 });

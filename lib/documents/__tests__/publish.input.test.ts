@@ -16,6 +16,7 @@ vi.mock("@/lib/cache/purge", () => ({ purgeDocument: vi.fn().mockResolvedValue({
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: () => ({ from: m.from }) }));
 
 import { setDocumentStatus } from "@/lib/documents/publish";
+import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
 
 const DOC_ID = "aaaa0001-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const UPDATED_AT = "2026-11-01T10:00:00.123456+00:00";
@@ -72,5 +73,16 @@ describe("setDocumentStatus input checks", () => {
     single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
     await expect(call(DOC_ID, "hide", UPDATED_AT)).resolves.toEqual({ ok: false, code: "not_found" });
     expect(m.from).toHaveBeenCalledWith("documents");
+  });
+
+  it("asks for documents.*", async () => {
+    await call(DOC_ID, "hide", "garbage");
+    expect(m.requireStaff).toHaveBeenCalledWith("documents.*");
+  });
+
+  it("says rate_limited when the write limit is reached, without reading", async () => {
+    vi.mocked(checkAdminWriteLimit).mockResolvedValueOnce({ ok: false, reason: "rate_limited" });
+    await expect(call(DOC_ID, "publish", UPDATED_AT)).resolves.toEqual({ ok: false, code: "rate_limited" });
+    expect(m.from).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "crypto";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow, writeDenied } from "@/lib/audit/index";
+import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
 import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
 import { r2Config, PPTX_MAX_BYTES, PREVIEW_MAX_BYTES } from "@/lib/config";
 import {
@@ -287,6 +288,30 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
     entityId: fileId,
     after: { documentId: row.document_id, kind: row.kind, language: row.language, sortOrder: row.sort_order, status: "ready" },
   });
+
+  // A published document always has its PowerPoint files, so a new one is a replacement:
+  // tell the owner (admin panel design 6.5). An unreadable status also alerts.
+  if (row.kind === "full") {
+    const { data: doc } = await supabase
+      .from("documents")
+      .select("title, status")
+      .eq("id", row.document_id)
+      .single();
+    if (!doc || doc.status === "published") {
+      await sendOwnerAlert("document.language_file_replace", {
+        auditRowId: `file-${fileId}`,
+        actorName: `${auth.user.claimedRole}:${auth.user.id}`,
+        actorId: auth.user.id,
+        actorIsSuperAdmin: auth.user.claimedRole === "super_admin",
+        changedAt: new Date().toISOString(),
+        field: `File of ${doc?.title ?? row.document_id} (${row.language})`,
+        newValue: `version ${row.version}`,
+      }).catch((e: unknown) => {
+        // The file is already live: a failed alert must not report a failed upload.
+        console.error("[upload] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
+      });
+    }
+  }
 
   return { ok: true, fileId, status: "ready" };
 }

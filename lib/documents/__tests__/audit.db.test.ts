@@ -23,6 +23,7 @@ vi.mock("@/lib/r2/storage", () => ({
   deleteObject: vi.fn(),
 }));
 
+vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
   writeDenied:   vi.fn().mockResolvedValue(undefined),
@@ -78,7 +79,7 @@ function setupMocks() {
     if (table === "documents") {
       // startDocumentFileUpload: .eq("id", ...).is("deleted_at", null).single()
       const inner = { single: vi.fn().mockResolvedValue({ data: { id: DOC_ID }, error: null }) };
-      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue(inner) }) }) };
+      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ ...inner, is: vi.fn().mockReturnValue(inner) }) }) };
     }
     return {
       select: vi.fn().mockReturnValue({
