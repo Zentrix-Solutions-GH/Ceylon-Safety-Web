@@ -256,7 +256,7 @@ export interface ArticlePreviewData extends PublicArticle {
 
 export type GetArticlePreviewResponse =
   | { ok: true; data: ArticlePreviewData }
-  | { ok: false; code: "not_allowed" | "not_found" | "reauth_required" | "mfa_required" };
+  | { ok: false; code: "not_allowed" | "not_found" | "reauth_required" | "mfa_required" | "unknown" };
 
 /** Data returned to the article editor. */
 export interface ArticleEditData {
@@ -281,7 +281,7 @@ export interface ArticleEditData {
 
 export type GetArticleForEditResponse =
   | { ok: true; data: ArticleEditData }
-  | { ok: false; code: "not_allowed" | "not_found" | "reauth_required" | "mfa_required" };
+  | { ok: false; code: "not_allowed" | "not_found" | "reauth_required" | "mfa_required" | "unknown" };
 
 /** One row in the admin articles list. */
 export interface AdminArticleRow {

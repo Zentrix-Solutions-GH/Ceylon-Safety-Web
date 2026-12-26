@@ -38,6 +38,7 @@ vi.mock("@/app/admin/download-requests/DownloadRequestsClient", () => ({ default
 vi.mock("@/components/admin/UsersListClient", () => ({
   default: ({ error }: { error?: string }) => (error ? <p role="alert">{error}</p> : null),
 }));
+vi.mock("@/components/admin/AuthorForm", () => ({ default: () => null }));
 vi.mock("@/components/admin/DocumentForm", () => ({ DocumentForm: () => null }));
 vi.mock("@/app/admin/documents/DocumentsPageClient", () => ({ default: () => null }));
 vi.mock("@/app/admin/authors/AuthorsPageClient", () => ({ default: () => null }));
@@ -56,8 +57,10 @@ const PAGES: [string, () => Promise<{ default: unknown }>][] = [
   [`/admin/bank-transfers/${ID}`, () => import("@/app/admin/bank-transfers/[id]/page")],
   ["/admin/download-requests", () => import("@/app/admin/download-requests/page")],
   ["/admin/documents", () => import("@/app/admin/documents/page")],
+  ["/admin/documents/new", () => import("@/app/admin/documents/new/page")],
   [`/admin/documents/${ID}/edit`, () => import("@/app/admin/documents/[id]/edit/page")],
   ["/admin/authors", () => import("@/app/admin/authors/page")],
+  ["/admin/authors/new", () => import("@/app/admin/authors/new/page")],
   [`/admin/authors/${ID}/edit`, () => import("@/app/admin/authors/[id]/edit/page")],
   ["/admin/reports", () => import("@/app/admin/reports/page")],
   ["/admin/users", () => import("@/app/admin/users/page")],

@@ -35,10 +35,10 @@ function isRateLimitExempt(pathname: string): boolean {
 }
 
 
-// Copy Set-Cookie headers from a NextResponse.next() onto a redirect response
-// so that auth cookie clearing (written by supabase.auth.signOut via the setAll
-// callback) reaches the browser even though signOut runs before we decide to
-// return a different NextResponse object.
+// Copy Set-Cookie headers from a NextResponse.next() onto another response, so
+// that auth cookies written through the setAll callback (a refreshed session, or
+// the clearing done by signOut) reach the browser when we return a different
+// NextResponse object.
 function forwardCookies(from: NextResponse, to: NextResponse): NextResponse {
   for (const cookie of from.cookies.getAll()) {
     to.cookies.set(cookie.name, cookie.value, cookie);
@@ -92,9 +92,14 @@ function hasStaffAccess(role: UserRole | undefined): boolean {
 
 // ── next cookie (AC4) ─────────────────────────────────────────────────────────
 
+const MAX_NEXT_LENGTH = 2048;
+
 // Read back by getSavedPage (lib/auth/cookies.ts) and the authenticator pages.
 function setNextCookie(res: NextResponse, req: NextRequest): void {
-  const nextUrl = req.nextUrl.pathname;
+  const { pathname, search } = req.nextUrl;
+  // Browsers drop a cookie over 4 KB; then the page alone is better than nothing.
+  const fits = encodeURIComponent(pathname + search).length <= MAX_NEXT_LENGTH;
+  const nextUrl = fits ? pathname + search : pathname;
   res.cookies.set("next", nextUrl, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -175,7 +180,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
       hasStaffAccess(claimedRole) &&
       !isWithinStaffWindow(getLastFullSignIn(user, claims));
     if (isSignedIn && !mustSignInAgain) {
-      return NextResponse.redirect(new URL("/", req.url));
+      return forwardCookies(response, NextResponse.redirect(new URL("/", req.url)));
     }
     return applyPrivateHeaders(response);
   }
@@ -223,12 +228,12 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
 
     // No staff claim → not found (do not reveal the admin area exists, REQ-150)
     if (!hasStaffAccess(claimedRole)) {
-      return new NextResponse(null, { status: 404 });
+      return forwardCookies(response, new NextResponse(null, { status: 404 }));
     }
 
     // /admin/system/** — super_admin only (AC5)
     if (isSystemPath(pathname) && claimedRole !== "super_admin") {
-      return new NextResponse(null, { status: 404 });
+      return forwardCookies(response, new NextResponse(null, { status: 404 }));
     }
 
     // /admin/security and /admin/mfa — staff claim only, no TOTP check (EC4)
@@ -247,7 +252,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!hasTotpEnrolled) {
       const res = NextResponse.redirect(new URL("/admin/security", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     // getAuthenticatorAssuranceLevel() is the correct API — user.amr is not
@@ -258,7 +263,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!hasAuthenticatorLevel) {
       const res = NextResponse.redirect(new URL("/admin/mfa", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     return applyPrivateHeaders(response);

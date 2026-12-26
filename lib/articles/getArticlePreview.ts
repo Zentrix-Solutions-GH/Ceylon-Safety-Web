@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_noStore } from "next/cache";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { resolveArticleRefs } from "@/lib/articles/resolveRefs";
 import type {
@@ -13,15 +14,7 @@ export async function getArticlePreview(id: string): Promise<GetArticlePreviewRe
   unstable_noStore();
 
   const auth = await requireStaff("articles.*");
-  if (!auth.ok) {
-    switch (auth.code) {
-      case "reauth_required":
-      case "mfa_required":
-        return { ok: false, code: auth.code };
-      default:
-        return { ok: false, code: "not_allowed" };
-    }
-  }
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const supabase = createSupabaseServiceRoleClient();
 

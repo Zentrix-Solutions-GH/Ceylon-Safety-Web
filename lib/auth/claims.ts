@@ -11,10 +11,11 @@ const FULL_AUTH_METHODS = new Set(["password", "magiclink", "otp", "oauth"]);
  * When this session last had a full sign-in (auth design §11). Read from the
  * session's own token: last_sign_in_at belongs to the user, so a sign-in on
  * another device would renew an old session. It is used only when the token
- * has no record of its methods (EC4).
+ * has no record of its methods (EC4). An empty record means the token could not
+ * be read, so the time is unknown and staff must sign in again.
  */
 export function getLastFullSignIn(user: User, claims: TokenClaims): string | undefined {
-  if (!claims.amr?.length) return user.last_sign_in_at ?? undefined;
+  if (!claims.amr) return user.last_sign_in_at ?? undefined;
 
   const times = claims.amr.filter((a) => FULL_AUTH_METHODS.has(a.method)).map((a) => a.timestamp);
   return times.length > 0 ? new Date(Math.max(...times) * 1000).toISOString() : undefined;

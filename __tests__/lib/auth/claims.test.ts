@@ -27,11 +27,11 @@ describe("buildSessionUser — EC4: AMR fallback to last_sign_in_at", () => {
     expect(user.hasAuthenticatorLevel).toBe(false);
   });
 
-  it("uses last_sign_in_at when amr array is empty", () => {
-    const signInTime = new Date(Date.now() - 7200 * 1000).toISOString();
-    const user = buildSessionUser(baseUser({ last_sign_in_at: signInTime }) as never, { amr: [] });
+  // Empty means unreadable or malformed, so the sign-in time is not known.
+  it("does not use last_sign_in_at when amr is empty", () => {
+    const user = buildSessionUser(baseUser({ last_sign_in_at: NOW_ISO }) as never, { amr: [] });
 
-    expect(user.lastFullSignIn).toBe(signInTime);
+    expect(user.lastFullSignIn).toBeUndefined();
     expect(user.hasAuthenticatorLevel).toBe(false);
   });
 

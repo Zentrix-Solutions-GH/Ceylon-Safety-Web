@@ -41,15 +41,15 @@ describe("readTokenClaims", () => {
 
   it("ignores a token that belongs to a different user", async () => {
     const token = fakeAccessToken({ sub: "someone-else", user_role: "super_admin" });
-    expect(await readTokenClaims(clientWith(token), "u1")).toEqual({});
+    expect(await readTokenClaims(clientWith(token), "u1")).toEqual({ amr: [] });
   });
 
-  it.each([null, "not-a-token", "a.%%%.c", "a..c"])("returns nothing for the session token %s", async (token) => {
-    expect(await readTokenClaims(clientWith(token), "u1")).toEqual({});
+  it.each([null, "not-a-token", "a.%%%.c", "a..c"])("returns no role and no known sign-in for the session token %s", async (token) => {
+    expect(await readTokenClaims(clientWith(token), "u1")).toEqual({ amr: [] });
   });
 
-  it("returns nothing when the session cannot be read", async () => {
+  it("returns no role and no known sign-in when the session cannot be read", async () => {
     const client = { auth: { getSession: vi.fn().mockRejectedValue(new Error("network")) } } as never;
-    expect(await readTokenClaims(client, "u1")).toEqual({});
+    expect(await readTokenClaims(client, "u1")).toEqual({ amr: [] });
   });
 });

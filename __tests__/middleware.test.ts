@@ -37,6 +37,7 @@ vi.mock("@/lib/ratelimit/client-ip", () => ({
 
 // Import after mocks
 import middleware, { config } from "../middleware";
+import { safeNext } from "@/lib/auth/redirect";
 import { checkRateLimit as _checkRateLimit } from "@/lib/ratelimit";
 
 const mockCheckRateLimit = vi.mocked(_checkRateLimit);
@@ -280,14 +281,26 @@ describe("AC4 — customer route protection", () => {
 // ── EC2: Hostile next cookie ──────────────────────────────────────────────────
 
 describe("EC2 — hostile next cookie value", () => {
-  it("stores only the request pathname in the next cookie (no query string)", async () => {
+  it("keeps the query, so an order page comes back with its order", async () => {
     noUser();
-    const res = await middleware(makeRequest("/cart?foo=bar"));
-    const cookie = res.cookies.get("next");
-    expect(cookie?.value).toBe("/cart");
-    // Must be a relative path without query string
-    expect(cookie?.value).not.toMatch(/^https?:\/\//);
-    expect(cookie?.value).not.toContain("?");
+    const res = await middleware(makeRequest("/checkout/success?order=o-1"));
+    const saved = res.cookies.get("next")?.value;
+    expect(saved).toBe("/checkout/success?order=o-1");
+    expect(safeNext(saved)).toBe(saved);
+  });
+
+  it("stays on this site whatever the query holds", async () => {
+    noUser();
+    const res = await middleware(makeRequest("/cart?next=https://evil.example"));
+    const saved = res.cookies.get("next")?.value;
+    expect(saved).toBe("/cart?next=https://evil.example");
+    expect(new URL(safeNext(saved), "https://ceylonsafety.com").origin).toBe("https://ceylonsafety.com");
+  });
+
+  it("drops a query too long for a cookie and keeps the page", async () => {
+    noUser();
+    const res = await middleware(makeRequest(`/cart?q=${"a".repeat(3000)}`));
+    expect(res.cookies.get("next")?.value).toBe("/cart");
   });
 });
 

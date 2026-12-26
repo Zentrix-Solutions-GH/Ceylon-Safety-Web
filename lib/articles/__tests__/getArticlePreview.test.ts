@@ -157,7 +157,7 @@ describe("getArticlePreview — L-022 AC4: auth codes", () => {
     ["mfa_required", "mfa_required"],
     ["not_allowed", "not_allowed"],
     ["account_suspended", "not_allowed"],
-    ["unknown", "not_allowed"],
+    ["unknown", "unknown"],
   ])("requireStaff %s → %s", async (authCode, expected) => {
     (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: authCode });
     const result = await getArticlePreview("art-1");

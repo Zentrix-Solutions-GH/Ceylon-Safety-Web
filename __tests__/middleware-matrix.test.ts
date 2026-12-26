@@ -37,6 +37,7 @@ vi.mock("@/lib/ratelimit/client-ip", () => ({
 }));
 
 import middleware from "../middleware";
+import { createServerClient } from "@supabase/ssr";
 
 // ── User factories ────────────────────────────────────────────────────────────
 
@@ -428,14 +429,13 @@ describe("L-022 — signing in again", () => {
 // ── AC4/AC5: next cookie set on admin redirect ────────────────────────────────
 
 describe("AC5 — next cookie on admin redirect", () => {
-  it("sets the next cookie (pathname only) when redirecting an unauthenticated request to /admin/dashboard", async () => {
+  it("sets the next cookie when redirecting an unauthenticated request to /admin/dashboard", async () => {
     noUser();
     const res = await middleware(req("/admin/dashboard?ref=email"));
     expect(res.status).toBe(307);
     const cookie = res.cookies.get("next");
     expect(cookie).toBeDefined();
-    expect(cookie?.value).toBe("/admin/dashboard");
-    expect(cookie?.value).not.toContain("?");
+    expect(cookie?.value).toBe("/admin/dashboard?ref=email");
   });
 
   // The authenticator pages read this cookie to return staff to their page.
@@ -461,6 +461,29 @@ describe("AC5 — next cookie on admin redirect", () => {
     const res = await middleware(req("/admin/dashboard"));
     const setCookieHeader = res.headers.get("set-cookie") ?? "";
     expect(setCookieHeader.toLowerCase()).toContain("samesite=lax");
+  });
+});
+
+// A refreshed session replaces the old refresh token. If the browser never gets
+// the new cookies, the next request can sign the person out.
+describe("cookies refreshed in this request reach the browser", () => {
+  it.each([
+    ["a customer sent home from /sign-in", customer, "/sign-in", 307],
+    ["a customer refused at /admin", customer, "/admin", 404],
+    ["an Admin refused at /admin/system", () => staffUser("admin"), "/admin/system", 404],
+    ["staff sent to set up the authenticator", () => staffUser("editor", { totpEnrolled: false }), "/admin", 307],
+    ["staff sent to enter the code", () => staffUser("editor", { totpInSession: false }), "/admin", 307],
+  ] as const)("%s", async (_name, signIn, path, status) => {
+    signIn();
+    const makeClient = vi.mocked(createServerClient).getMockImplementation()!;
+    vi.mocked(createServerClient).mockImplementationOnce(((...args: Parameters<typeof makeClient>) => {
+      args[2].cookies.setAll!([{ name: "sb-session", value: "fresh", options: { path: "/", httpOnly: true } }], {});
+      return makeClient(...args);
+    }) as never);
+
+    const res = await middleware(req(path));
+    expect(res.status).toBe(status);
+    expect(res.cookies.get("sb-session")).toMatchObject({ value: "fresh", path: "/", httpOnly: true });
   });
 });
 

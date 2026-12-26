@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { AdminArticleListResponse } from "@/types/article";
 import { t } from "@/messages/en";
+import { fakeSession } from "../../../helpers/access-token";
 
 const mockRedirect = vi.fn((url: string): never => {
   throw new Error(`NEXT_REDIRECT:${url}`);
@@ -59,13 +60,18 @@ vi.mock("@/lib/supabase/server", () => {
                   user: {
                     id: "user-1",
                     email: "user@example.test",
-                    last_sign_in_at: new Date(Date.now() - caller.hoursSinceSignIn * 3600 * 1000).toISOString(),
+                    // Signed in on another device just now: must not renew this session.
+                    last_sign_in_at: new Date().toISOString(),
                     factors: caller.totp ? [{ factor_type: "totp", status: "verified" }] : [],
                   },
                 },
                 error: null,
               }
             : { data: { user: null }, error: null },
+        getSession: async () => {
+          const timestamp = Math.floor(Date.now() / 1000) - caller.hoursSinceSignIn * 3600;
+          return fakeSession(caller.signedIn ? { id: "user-1", amr: [{ method: "password", timestamp }] } : null);
+        },
         mfa: {
           getAuthenticatorAssuranceLevel: async () => ({
             data: { currentLevel: caller.totp ? "aal2" : "aal1" },

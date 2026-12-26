@@ -49,3 +49,17 @@ describe("AdminSidebar — Audit log link visibility by role", () => {
     expect(screen.queryByRole("link", { name: /audit log/i })).not.toBeInTheDocument();
   });
 });
+
+describe("AdminSidebar — Users and Settings links by role", () => {
+  it.each([
+    ["super_admin", true],
+    ["admin", true],
+    ["editor", false],
+  ] as const)("%s: visible is %s", (role, visible) => {
+    renderSidebar(role);
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.includes("/admin/users")).toBe(visible);
+    expect(hrefs.includes("/admin/settings")).toBe(visible);
+    expect(hrefs).toContain("/admin/articles");
+  });
+});
