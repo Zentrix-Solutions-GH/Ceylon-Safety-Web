@@ -341,3 +341,48 @@ describe("12-hour window is per session, not per user", () => {
     });
   });
 });
+
+// A failed lookup says nothing about access, so it must never read as a denial.
+describe("a database error in the check is not a denial", () => {
+  const DB_ERROR = { data: null, error: { code: "57014" } };
+
+  function failRoleLookup() {
+    const working = makeFromMock("active", "admin");
+    mockFrom.mockImplementation((table: string) =>
+      table === "user_roles"
+        ? { select: () => ({ eq: () => ({ single: async () => DB_ERROR }) }) }
+        : working(table)
+    );
+  }
+
+  beforeEach(() => {
+    mockGetUser.mockResolvedValue({ data: { user: makeUser() }, error: null });
+  });
+
+  it.each([
+    ["requireStaff", () => requireStaff("articles.publish")],
+    ["requireSuperAdmin", () => requireSuperAdmin()],
+    ["requireStaffNoMfa", () => requireStaffNoMfa()],
+    ["assertNotSuperAdminTarget", () => assertNotSuperAdminTarget("target-1")],
+  ] as const)("%s returns unknown when the role lookup fails", async (_name, gate) => {
+    failRoleLookup();
+    mockRpc.mockResolvedValue({ data: false, error: null });
+
+    expect(await gate()).toEqual({ ok: false, code: "unknown" });
+    expect(vi.mocked(writeDenied)).not.toHaveBeenCalled();
+  });
+
+  it("requireStaff returns unknown when the permission lookup fails", async () => {
+    mockFrom.mockImplementation(makeFromMock("active", "editor"));
+    mockRpc.mockResolvedValue(DB_ERROR);
+
+    expect(await requireStaff("articles.*")).toEqual({ ok: false, code: "unknown" });
+  });
+
+  it("assertNotSuperAdminTarget refuses when the target's role cannot be read", async () => {
+    mockFrom.mockImplementation(makeFromMock("active", "admin"));
+    mockRpc.mockResolvedValue(DB_ERROR);
+
+    expect(await assertNotSuperAdminTarget("target-1")).toEqual({ ok: false, code: "unknown" });
+  });
+});

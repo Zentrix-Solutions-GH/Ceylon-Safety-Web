@@ -32,7 +32,9 @@ export async function getArticlePreview(id: string): Promise<GetArticlePreviewRe
     .eq("id", id)
     .maybeSingle();
 
-  if (error || !data) return { ok: false, code: "not_found" };
+  // 22P02: the id in the URL is not a UUID, so no such article exists.
+  if (error && error.code !== "22P02") return { ok: false, code: "unknown" };
+  if (!data) return { ok: false, code: "not_found" };
 
   // Look up cover image status from media_assets
   let coverImageStatus: string | null = null;

@@ -122,15 +122,23 @@ async function checkAAL2(): Promise<boolean> {
 
 // ─── Internal: load caller's staff role from DB ───────────────────────────────
 
+/** PostgREST's code for "no row", which here means "not staff". */
+const NO_ROW = "PGRST116";
+
+/** The role, null when the user is not staff, or "unknown" when the lookup failed. */
 async function getStaffRole(
   userId: string
-): Promise<UserRole | null> {
+): Promise<UserRole | null | "unknown"> {
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", userId)
     .single();
+  if (error && error.code !== NO_ROW) {
+    console.error("[auth] role lookup failed — code:", error.code);
+    return "unknown";
+  }
   return (data?.role as UserRole | undefined) ?? null;
 }
 
@@ -168,6 +176,7 @@ export async function requireStaff(
 
   // DB role (EC1: database is truth, not token)
   const role = await getStaffRole(user.id);
+  if (role === "unknown") return { ok: false, code: "unknown" };
   if (!role) {
     return { ok: false, code: "not_allowed" };
   }
@@ -175,9 +184,13 @@ export async function requireStaff(
   // Super Admin passes everything; others check via DB has_permission (AC4)
   if (role !== "super_admin") {
     const supabase = await createSupabaseServerClient();
-    const { data: allowed } = await supabase.rpc("has_permission", {
+    const { data: allowed, error } = await supabase.rpc("has_permission", {
       p_action: permission,
     });
+    if (error) {
+      console.error("[auth] permission lookup failed — code:", error.code);
+      return { ok: false, code: "unknown" };
+    }
     if (!allowed) {
       return { ok: false, code: "not_allowed" };
     }
@@ -209,6 +222,7 @@ export async function requireSuperAdmin(): Promise<AuthResult> {
   }
 
   const role = await getStaffRole(user.id);
+  if (role === "unknown") return { ok: false, code: "unknown" };
   if (role !== "super_admin") {
     await writeDenied(user.id, "staff_action", "super_admin_required").catch((e: unknown) => {
       console.error("[audit] writeDenied failed:", (e as Error).message);
@@ -237,6 +251,7 @@ export async function requireStaffNoMfa(): Promise<AuthResult> {
   }
 
   const role = await getStaffRole(user.id);
+  if (role === "unknown") return { ok: false, code: "unknown" };
   if (!role) {
     return { ok: false, code: "not_allowed" };
   }
@@ -271,25 +286,23 @@ export async function assertNotSuperAdminTarget(
     return { ok: false, code: "mfa_required" };
   }
 
-  const supabase = await createSupabaseServerClient();
-
   // Caller's role from DB
-  const { data: callerRow } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", user.id)
-    .single();
-
-  const callerRole = callerRow?.role as UserRole | undefined;
-
+  const callerRole = await getStaffRole(user.id);
+  if (callerRole === "unknown") return { ok: false, code: "unknown" };
   if (!callerRole) {
     return { ok: false, code: "not_allowed" };
   }
 
   // Target's role — use profile_is_super_admin DB function (S-012)
-  const { data: targetIsSA } = await supabase.rpc("profile_is_super_admin", {
+  const supabase = await createSupabaseServerClient();
+  const { data: targetIsSA, error } = await supabase.rpc("profile_is_super_admin", {
     p_profile_id: targetUserId,
   });
+  // Not knowing whether the target is a Super Admin must refuse, not allow.
+  if (error) {
+    console.error("[auth] target role lookup failed — code:", error.code);
+    return { ok: false, code: "unknown" };
+  }
 
   if (targetIsSA && callerRole !== "super_admin") {
     return { ok: false, code: "not_allowed" };

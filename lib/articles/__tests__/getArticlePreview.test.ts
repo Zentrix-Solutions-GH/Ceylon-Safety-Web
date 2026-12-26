@@ -165,3 +165,18 @@ describe("getArticlePreview — L-022 AC4: auth codes", () => {
     expect(createSupabaseServiceRoleClient).not.toHaveBeenCalled();
   });
 });
+
+describe("getArticlePreview — a database error is not a missing article", () => {
+  it.each([
+    ["the query fails", "57014", "unknown"],
+    ["the id in the URL is not a UUID", "22P02", "not_found"],
+  ])("when %s (%s) → %s", async (_case, dbCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) chain[m] = vi.fn().mockReturnThis();
+    chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: { code: dbCode } });
+    (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue({ from: () => chain });
+
+    expect(await getArticlePreview("art-1")).toEqual({ ok: false, code: expected });
+  });
+});

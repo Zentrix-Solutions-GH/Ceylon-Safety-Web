@@ -47,9 +47,10 @@ export async function loadSettingsGroups(): Promise<LoadSettingsResult> {
 
   const allowedEntries = permissionResults.filter((e) => e.result.ok);
   if (allowedEntries.length === 0) {
-    // "Sign in again" and "enter your code" are the same for every group.
-    const { result } = permissionResults[0];
-    return { ok: false, code: result.ok ? "not_allowed" : staffRefusal(result.code) };
+    // "Sign in again" and "enter your code" are the same for every group. A check
+    // that failed outranks a denial: the person may still have that group.
+    const codes = permissionResults.map(({ result }) => (result.ok ? "not_allowed" : staffRefusal(result.code)));
+    return { ok: false, code: codes.find((code) => code !== "not_allowed") ?? "not_allowed" };
   }
 
   const allowedGroups = allowedEntries.map((e) => e.group);

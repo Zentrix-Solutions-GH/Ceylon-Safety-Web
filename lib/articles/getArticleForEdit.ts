@@ -40,7 +40,8 @@ export async function getArticleForEdit(id: string): Promise<GetArticleForEditRe
     .eq("id", id)
     .maybeSingle();
 
-  if (error || !data) return { ok: false, code: "not_found" };
+  if (error) return { ok: false, code: "unknown" };
+  if (!data) return { ok: false, code: "not_found" };
 
   // Look up cover image status from media_assets
   let coverImageStatus: "ready" | "pending" | "error" | null = null;
