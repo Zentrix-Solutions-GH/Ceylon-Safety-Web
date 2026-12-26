@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { t, type MessageKey } from "@/messages/en";
 
 const BY_CODE: Record<string, { message: MessageKey; href?: string; linkLabel?: MessageKey }> = {
@@ -26,12 +29,15 @@ const BY_CODE: Record<string, { message: MessageKey; href?: string; linkLabel?: 
 
 /** The message for a failed video action. `not_allowed` is handled by the caller (redirect). */
 export default function VideoError({ code }: { code: string }) {
+  const pathname = usePathname();
   const entry = BY_CODE[code] ?? { message: "admin.videos.error_unknown" as const };
+  // Signing in again should return to the page that asked for it.
+  const query = code === "reauth_required" ? `?next=${encodeURIComponent(pathname)}` : "";
   return (
     <div role="alert" className="text-sm text-destructive">
       <p>{t(entry.message)}</p>
       {entry.href && entry.linkLabel && (
-        <Link href={entry.href} className="underline underline-offset-4">
+        <Link href={`${entry.href}${query}`} className="underline underline-offset-4">
           {t(entry.linkLabel)}
         </Link>
       )}

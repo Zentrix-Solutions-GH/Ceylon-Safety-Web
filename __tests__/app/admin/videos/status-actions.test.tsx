@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
   notFound: vi.fn(),
   useRouter: () => ({ push: m.push, replace: m.replace, refresh: m.refresh }),
-  usePathname: () => "/admin/videos",
+  usePathname: () => "/admin/videos/vid-1/edit",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn(async () => staffOk()) }));
@@ -132,7 +132,7 @@ describe("status changes", () => {
 
   it.each([
     ["mfa_required", "/admin/mfa"],
-    ["reauth_required", "/sign-in"],
+    ["reauth_required", "/sign-in?next=%2Fadmin%2Fvideos%2Fvid-1%2Fedit"],
     ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();

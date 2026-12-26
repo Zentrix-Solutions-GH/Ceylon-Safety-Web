@@ -230,7 +230,7 @@ describe("add form — save", () => {
 
   it.each([
     ["mfa_required", "/admin/mfa"],
-    ["reauth_required", "/sign-in"],
+    ["reauth_required", "/sign-in?next=%2Fadmin%2Fvideos%2Fnew"],
     ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();
@@ -539,7 +539,7 @@ describe("edit form", () => {
 
   it.each([
     ["mfa_required", "/admin/mfa"],
-    ["reauth_required", "/sign-in"],
+    ["reauth_required", "/sign-in?next=%2Fadmin%2Fvideos%2Fnew"],
     ["account_suspended", "/"],
   ])("%s: offers the way forward", async (code, href) => {
     const user = userEvent.setup();
