@@ -1035,7 +1035,7 @@ The "Staff" column means a person with a row in `user_roles` who ALSO passes `ha
 | media_assets | none | none | full (public images are served from the bucket, not from this table) |
 | slug_redirects | read | read | full |
 | page_revisions | read revisions of public pages | same | read (insert only; never edited) |
-| email_logs | none | none | read |
+| email_logs | none | none | read with `email_logs.read` (Admin, not Editor; L-018); rows about a Super Admin and owner alert or digest rows are visible only to Super Admins; written by the service role only |
 | admin_audit_log | none | none | read with `audit.read`; rows that name a Super Admin are visible only to Super Admins; no update or delete (only `purge_old_audit_rows`, service role) |
 
 (`enquiries` and `refunds` are parked and have no rules. `discount_tiers` was removed.)
