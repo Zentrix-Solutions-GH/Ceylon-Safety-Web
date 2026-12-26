@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/actions/sign-up", () => ({
 
 // Mock Next.js router
 const mockReplace = vi.fn();
-const mockNext = vi.fn((_key: string) => null as string | null);
+const mockNext = vi.fn<(key: string) => string | null>(() => null);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
   useSearchParams: () => ({ get: (k: string) => mockNext(k) }),
