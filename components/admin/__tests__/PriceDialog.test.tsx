@@ -222,4 +222,15 @@ describe("PriceDialog", () => {
     expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
     expect(BASE_PROPS.onPriceChange).not.toHaveBeenCalled();
   });
+
+  it("EC9: the daily drop limit says when to try again", async () => {
+    const user = await openDialog();
+    mockChange.mockResolvedValue({ ok: false, code: "rate_limited", reason: "daily_drop_limit" } satisfies ChangeDocumentPriceResult);
+    await user.type(screen.getByPlaceholderText("Enter new price in LKR"), "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+    expect(await screen.findByText(
+      "You have already lowered prices by more than 50% twice today. Try again after 5:30 AM Sri Lanka time.",
+    )).toBeInTheDocument();
+  });
 });

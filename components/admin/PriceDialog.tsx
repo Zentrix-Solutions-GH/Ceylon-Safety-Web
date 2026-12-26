@@ -108,7 +108,7 @@ export function PriceDialog({ documentId, currentPriceCents, updatedAt, onPriceC
         setError(errorMessage("validation_failed", reason));
         return;
       }
-      setError(errorMessage(result.code));
+      setError(errorMessage(result.code, "reason" in result ? result.reason : undefined));
       return;
     }
 

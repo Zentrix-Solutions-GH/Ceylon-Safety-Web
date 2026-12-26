@@ -17,6 +17,8 @@ const en = {
   "errors.not_allowed": "You do not have permission to do this.",
   "errors.not_found": "The item you are looking for does not exist.",
   "errors.rate_limited": "Too many requests. Please wait and try again.",
+  "errors.rate_limited.daily_drop_limit":
+    "You have already lowered prices by more than 50% twice today. Try again after 5:30 AM Sri Lanka time.",
   "errors.rate_limited.hourly": "You have reached the hourly limit. Please try again later.",
   "errors.rate_limited.pending_cap":
     "You have too many pending items. Please wait for them to be processed.",

@@ -42,9 +42,11 @@ vi.mock("@/lib/audit/index", () => ({
 
 const mockAlert = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: mockAlert }));
+beforeEach(() => mockAlert.mockResolvedValue(undefined));
 
 import { completeDocumentFileUpload } from "@/lib/documents/upload";
 import { requireStaff } from "@/lib/auth/server";
+import { writeAuditRow } from "@/lib/audit/index";
 import { headObject, getObjectBytes, deleteObject } from "@/lib/r2/storage";
 
 const mockHeadObject = vi.mocked(headObject);
@@ -275,8 +277,6 @@ describe("completeDocumentFileUpload — owner alert on a replaced file", () => 
   }
   const published = { data: { title: "Fire Checklist", status: "published" } };
 
-  beforeEach(() => mockAlert.mockResolvedValue(undefined));
-
   it("alerts when a PowerPoint of a published document is replaced", async () => {
     setup("full", published);
     expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
@@ -285,8 +285,22 @@ describe("completeDocumentFileUpload — owner alert on a replaced file", () => 
       auditRowId: `file-${FILE_ID}`,
       actorId: "actor-uuid-0001",
       field: "File of Fire Checklist (en)",
+      oldValue: "previous file",
       newValue: "version 1",
     }));
+  });
+
+  it("alerts for a hidden document too: hiding first must not avoid the alert", async () => {
+    setup("full", { data: { title: "T", status: "hidden" } });
+    await completeDocumentFileUpload(FILE_ID);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("still alerts when the audit row cannot be written, because the file is already live", async () => {
+    setup("full", published);
+    vi.mocked(writeAuditRow).mockRejectedValueOnce(new Error("audit down"));
+    await expect(completeDocumentFileUpload(FILE_ID)).rejects.toThrow("audit down");
+    expect(mockAlert).toHaveBeenCalledTimes(1);
   });
 
   it("never puts the file key in the alert", async () => {

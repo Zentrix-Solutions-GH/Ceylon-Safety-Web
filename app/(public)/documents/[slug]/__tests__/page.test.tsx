@@ -21,7 +21,7 @@ vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => React.createElement("img", { src, alt }),
 }));
 
-import DocumentPage, { generateMetadata } from "../page";
+import DocumentPage, { generateMetadata, generateStaticParams } from "../page";
 
 const DOC: PublicDocument = {
   id: "doc-1", slug: "fire-checklist", title: "Fire Checklist", coverImageKey: null, priceCents: 150000,
@@ -98,6 +98,28 @@ describe("/documents/[slug]", () => {
       description: "Check every exit.",
       alternates: { canonical: "https://ceylonsafety.com/documents/fire-checklist" },
     });
+  });
+
+  it("shares its cover image, or the site image when it has none", async () => {
+    expect((await generateMetadata(props())).openGraph).toBeUndefined(); // inherited from the root layout
+    m.get.mockResolvedValue({ ok: true, document: { ...DOC, coverImageKey: "covers/a.png" } });
+    expect((await generateMetadata(props())).openGraph).toMatchObject({
+      title: "Fire Checklist | CeylonSafety",
+      images: [{ url: "https://cdn.test/covers/a.png" }],
+    });
+  });
+
+  it("is built on first visit and cached, so missing pages answer 404 and not 200", () => {
+    expect(generateStaticParams()).toEqual([]);
+  });
+
+  it("writes the download count the same way on the server and in every browser", async () => {
+    const local = vi.spyOn(Number.prototype, "toLocaleString");
+    m.get.mockResolvedValue({ ok: true, document: { ...DOC, downloadCount: 1234 } });
+    await show();
+    expect(screen.getByText(/1,234/)).toBeInTheDocument();
+    for (const [locale] of local.mock.calls) expect(locale).toBe("en-LK");
+    local.mockRestore();
   });
 
   it("uses the general title when there is no document", async () => {

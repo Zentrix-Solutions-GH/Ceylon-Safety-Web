@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { formatPrice } from "@/lib/utils/price";
+import { formatCount, formatPrice } from "@/lib/utils/price";
 import { useRouter } from "next/navigation";
 import { t } from "@/messages/en";
 import { addToCart } from "@/app/actions/cart";
@@ -130,7 +130,7 @@ export default function DocumentDetail({ doc, returnTo, heading: Heading }: Prop
               <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
-              {t("document_modal.stat.downloads", { count: doc.downloadCount.toLocaleString() })}
+              {t("document_modal.stat.downloads", { count: formatCount(doc.downloadCount) })}
             </span>
           )}
         </div>

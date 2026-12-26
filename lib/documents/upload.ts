@@ -280,6 +280,33 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
 
   if (rpcErr) return { ok: false, code: "unknown", reason: rpcErr.message };
 
+  // Only a draft can be missing PowerPoint files, so elsewhere a new one is a replacement:
+  // tell the owner (admin panel design 6.5). Hidden documents count too, otherwise
+  // hide, replace, publish would avoid the alert. An unreadable status also alerts.
+  // Before the audit row: if that write throws, the file is still live.
+  if (row.kind === "full") {
+    const { data: doc } = await supabase
+      .from("documents")
+      .select("title, status")
+      .eq("id", row.document_id)
+      .single();
+    if (doc?.status !== "draft") {
+      await sendOwnerAlert("document.language_file_replace", {
+        auditRowId: `file-${fileId}`,
+        actorName: `${auth.user.claimedRole}:${auth.user.id}`,
+        actorId: auth.user.id,
+        actorIsSuperAdmin: auth.user.claimedRole === "super_admin",
+        changedAt: new Date().toISOString(),
+        field: `File of ${doc?.title ?? row.document_id} (${row.language})`,
+        oldValue: "previous file",
+        newValue: `version ${row.version}`,
+      }).catch((e: unknown) => {
+        // The file is already live: a failed alert must not report a failed upload.
+        console.error("[upload] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
+      });
+    }
+  }
+
   // Audit (AC8)
   await writeAuditRow({
     action: "document.file_upload",
@@ -288,30 +315,6 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
     entityId: fileId,
     after: { documentId: row.document_id, kind: row.kind, language: row.language, sortOrder: row.sort_order, status: "ready" },
   });
-
-  // A published document always has its PowerPoint files, so a new one is a replacement:
-  // tell the owner (admin panel design 6.5). An unreadable status also alerts.
-  if (row.kind === "full") {
-    const { data: doc } = await supabase
-      .from("documents")
-      .select("title, status")
-      .eq("id", row.document_id)
-      .single();
-    if (!doc || doc.status === "published") {
-      await sendOwnerAlert("document.language_file_replace", {
-        auditRowId: `file-${fileId}`,
-        actorName: `${auth.user.claimedRole}:${auth.user.id}`,
-        actorId: auth.user.id,
-        actorIsSuperAdmin: auth.user.claimedRole === "super_admin",
-        changedAt: new Date().toISOString(),
-        field: `File of ${doc?.title ?? row.document_id} (${row.language})`,
-        newValue: `version ${row.version}`,
-      }).catch((e: unknown) => {
-        // The file is already live: a failed alert must not report a failed upload.
-        console.error("[upload] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
-      });
-    }
-  }
 
   return { ok: true, fileId, status: "ready" };
 }

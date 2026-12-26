@@ -269,9 +269,17 @@ describe("changeDocumentPrice — EC9: daily drop limit", () => {
     vi.mocked(checkPriceDropLimit).mockResolvedValueOnce({ ok: false, reason: "rate_limited" });
     setupDocMock(makeDocRow({ price_cents: 100000 }));
 
-    await expect(changeDocumentPrice(DROP)).resolves.toEqual({ ok: false, code: "rate_limited" });
+    await expect(changeDocumentPrice(DROP)).resolves.toEqual({ ok: false, code: "rate_limited", reason: "daily_drop_limit" });
     expect(checkPriceDropLimit).toHaveBeenCalledWith("actor-uuid-0001");
     expect(mockFrom).toHaveBeenCalledTimes(1); // the read only, no update
+  });
+
+  it("does not blame the daily limit when the limiter itself is down", async () => {
+    vi.mocked(checkPriceDropLimit).mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+    setupDocMock(makeDocRow({ price_cents: 100000 }));
+
+    await expect(changeDocumentPrice(DROP)).resolves.toMatchObject({ ok: false, code: "unknown" });
+    expect(mockFrom).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -323,6 +331,13 @@ describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
     setupDocMock(makeDocRow());
     expect((await changeDocumentPrice({ ...DROP, newPriceLkr })).ok).toBe(true);
     expect(sendOwnerAlert).not.toHaveBeenCalled();
+  });
+
+  it("still alerts when the audit row cannot be written, because the price is already lower", async () => {
+    vi.mocked(writeAuditRow).mockRejectedValueOnce(new Error("audit down"));
+    setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at: "2026-01-02T00:00:00.000Z" }, error: null });
+    await expect(changeDocumentPrice(DROP)).rejects.toThrow("audit down");
+    expect(sendOwnerAlert).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing when the price was not saved", async () => {

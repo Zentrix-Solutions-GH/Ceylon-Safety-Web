@@ -526,8 +526,13 @@ export async function changeDocumentPrice(input: {
   // Counted BEFORE the update, in one atomic step, so two requests at the same
   // moment cannot both take the last allowance.
   const isLargeDrop = isLargeChange && newPriceCents < oldPriceCents;
-  if (isLargeDrop && !(await checkPriceDropLimit(actorId)).ok) {
-    return { ok: false, code: "rate_limited" };
+  if (isLargeDrop) {
+    const limit = await checkPriceDropLimit(actorId);
+    if (!limit.ok) {
+      return limit.reason === "rate_limited"
+        ? { ok: false, code: "rate_limited", reason: "daily_drop_limit" }
+        : { ok: false, code: "unknown", reason: "limiter_unavailable" };
+    }
   }
 
   // ── Update price ──────────────────────────────────────────────────────────
@@ -549,17 +554,9 @@ export async function changeDocumentPrice(input: {
 
   const u = updated as { id: string; price_cents: number; updated_at: string };
 
-  // ── Audit row (AC10) ──────────────────────────────────────────────────────
-  await writeAuditRow({
-    action: "price.change" as AuditEventName,
-    actorId,
-    entityType: "document",
-    entityId: doc.id,
-    before: { price_cents: oldPriceCents },
-    after: { price_cents: newPriceCents },
-  });
-
   // ── Owner alert (admin panel design 6.5) ──────────────────────────────────
+  // Before the audit row: if that write throws, the price is still lower and a
+  // retry is no longer a drop, so the owner would never hear of it.
   if (isLargeDrop) {
     // The id must be new for every drop: the email log skips an id it has seen.
     await sendOwnerAlert("price.drop_over_50pct", {
@@ -576,6 +573,16 @@ export async function changeDocumentPrice(input: {
       console.error("[price] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
     });
   }
+
+  // ── Audit row (AC10) ──────────────────────────────────────────────────────
+  await writeAuditRow({
+    action: "price.change" as AuditEventName,
+    actorId,
+    entityType: "document",
+    entityId: doc.id,
+    before: { price_cents: oldPriceCents },
+    after: { price_cents: newPriceCents },
+  });
 
   return { ok: true, documentId: doc.id, newPriceCents: u.price_cents, updatedAt: u.updated_at };
 }

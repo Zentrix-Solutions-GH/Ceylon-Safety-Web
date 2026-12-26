@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getPublicDocument } from "@/lib/documents/public";
 import { buildPageTitle, buildDescription, buildCanonical } from "@/lib/seo/metadata";
+import { publicUrl } from "@/lib/media/publicUrl";
 import DocumentDetail from "@/components/documents/DocumentDetail";
 import { t } from "@/messages/en";
 
@@ -11,6 +12,12 @@ interface PageProps {
 }
 
 export const revalidate = 60;
+
+// Lets Next cache each page after its first visit. Without it the page streams on every
+// request, and a missing document would answer 200 instead of 404.
+export function generateStaticParams() {
+  return [];
+}
 
 // getPublicDocument is cached, so the page and its metadata share one database read.
 async function loadDocument(slug: string) {
@@ -23,10 +30,16 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const result = await loadDocument(slug);
   if (!result.ok) return { title: buildPageTitle(t("documents.page.title")) };
   const { document } = result;
+  const title = buildPageTitle(document.title);
+  const description = buildDescription(document.description ?? t("documents.page.description"));
   return {
-    title: buildPageTitle(document.title),
-    description: buildDescription(document.description ?? t("documents.page.description")),
+    title,
+    description,
     alternates: { canonical: buildCanonical(`/documents/${document.slug}`) },
+    // Without a cover the site image from the root layout is used.
+    ...(document.coverImageKey
+      ? { openGraph: { title, description, images: [{ url: publicUrl(document.coverImageKey) }] } }
+      : {}),
   };
 }
 
