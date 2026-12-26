@@ -22,6 +22,9 @@ function getClient(): S3Client {
   if (!_client) {
     _client = new S3Client({
       region: "auto",
+      // The default signs a CRC32 of an empty body into presigned PUT URLs,
+      // which R2 then rejects when the browser sends the real file.
+      requestChecksumCalculation: "WHEN_REQUIRED",
       endpoint: `https://${cfg.accountId}.r2.cloudflarestorage.com`,
       credentials: {
         accessKeyId: cfg.accessKeyId,
@@ -67,7 +70,9 @@ export async function presignedPut(
   key: string,
   mimeType: string,
   ttlSeconds = PRESIGN_TTL_SECONDS,
-  maxBytes?: number
+  maxBytes?: number,
+  // Opt-in: the uploader must then send exactly this Content-Type, or R2 refuses.
+  options?: { signContentType?: boolean }
 ): Promise<string> {
   const client = getClient();
   const cmd = new PutObjectCommand({
@@ -76,7 +81,10 @@ export async function presignedPut(
     ContentType: mimeType,
     ...(maxBytes !== undefined ? { ContentLength: maxBytes } : {}),
   });
-  return getSignedUrl(client, cmd, { expiresIn: ttlSeconds });
+  return getSignedUrl(client, cmd, {
+    expiresIn: ttlSeconds,
+    ...(options?.signContentType ? { signableHeaders: new Set(["content-type"]) } : {}),
+  });
 }
 
 /** Read the first `maxBytes` bytes of an R2 object. Returns null on any error. */

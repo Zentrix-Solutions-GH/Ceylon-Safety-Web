@@ -56,7 +56,7 @@ function makeInChain(rows: unknown[]) {
 function makeSupabase(options: {
   articleRow: unknown;
   assetStatus?: string;
-  videoRows?: { id: string; status: string }[];
+  videoRows?: { id: string; status: string; deleted_at?: string | null }[];
   docRows?: { id: string; status: string }[];
 }) {
   const articleChain = makeArticleChain(options.articleRow);
@@ -218,6 +218,21 @@ describe("getArticleForEdit — AC7", () => {
     );
     expect(fromCalls).not.toContain("videos");
     expect(fromCalls).not.toContain("documents");
+  });
+});
+
+describe("getArticleForEdit — L-011 B8", () => {
+  it("shows a soft-deleted video as deleted", async () => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    makeSupabase({
+      articleRow: {
+        ...BASE_ROW,
+        article_refs: [{ ref_type: "video", ref_id: "vid-1", node_id: "n1", phrase: null }],
+      },
+      videoRows: [{ id: "vid-1", status: "published", deleted_at: "2026-12-25T13:13:43.567446+00:00" }],
+    });
+    const result = await getArticleForEdit(VALID_ID);
+    expect(result.ok && result.data.resolvedVideos[0].status).toBe("deleted");
   });
 });
 

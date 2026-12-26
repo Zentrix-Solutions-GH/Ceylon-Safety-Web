@@ -4,14 +4,21 @@ import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { purgeVideo } from "@/lib/cache/purge";
 import { setVideoStatusSchema } from "@/lib/validation/video";
+import { denyVideoWrite } from "@/lib/videos/denyVideoWrite";
 import { mapRow, type VideoRow } from "@/lib/videos/mapRow";
-import { ANON_ACTOR } from "@/lib/engagement/actions/constants";
 import type { AuditEventName } from "@/types/audit";
 import type {
   SetVideoStatusInput,
   SetVideoStatusResult,
   VideoStatusAction,
 } from "@/types/video";
+
+// The status each action must start from. Delete is allowed from any status.
+const REQUIRED_STATUS: Partial<Record<VideoStatusAction, string>> = {
+  publish: "draft",
+  hide: "published",
+  unhide: "hidden",
+};
 
 const ACTION_TO_AUDIT: Record<VideoStatusAction, AuditEventName> = {
   publish: "video.publish",
@@ -22,18 +29,7 @@ const ACTION_TO_AUDIT: Record<VideoStatusAction, AuditEventName> = {
 
 export async function setVideoStatus(input: SetVideoStatusInput): Promise<SetVideoStatusResult> {
   const auth = await requireStaff("videos.*");
-  if (!auth.ok) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId: ANON_ACTOR,
-        entityType: "video",
-        entityId: input.id ?? "",
-        after: { permission: "videos.*" },
-      });
-    } catch {}
-    return { ok: false, code: "not_allowed" };
-  }
+  if (!auth.ok) return { ok: false, code: await denyVideoWrite(auth.code, input?.id) };
 
   const actorId = auth.user.id;
 
@@ -70,19 +66,18 @@ export async function setVideoStatus(input: SetVideoStatusInput): Promise<SetVid
     updates = { status: "published", published_at: new Date().toISOString() };
   }
 
-  const query = supabase
+  let query = supabase
     .from("videos")
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .update(updates as any)
     .eq("id", id)
     .eq("updated_at", updatedAt);
 
-  // For non-delete actions, guard against operating on a soft-deleted row
-  const finalQuery = action === "delete"
-    ? query
-    : query.is("deleted_at", null);
+  const requiredStatus = REQUIRED_STATUS[action];
+  if (requiredStatus) query = query.eq("status", requiredStatus);
 
-  const { data, error } = await finalQuery
+  const { data, error } = await query
+    .is("deleted_at", null)
     .select("id, youtube_id, title, description, category_id, thumbnail_key, thumbnail_source, locale, status, published_at, updated_at, created_at")
     .single();
 
@@ -90,16 +85,29 @@ export async function setVideoStatus(input: SetVideoStatusInput): Promise<SetVid
     if ((error as { code?: string }).code === "PGRST116") {
       const { data: exists } = await supabase
         .from("videos")
-        .select("id")
+        .select("id, deleted_at")
         .eq("id", id)
         .maybeSingle();
-      if (!exists) return { ok: false, code: "not_found" };
+      if (!exists || exists.deleted_at) return { ok: false, code: "not_found" };
       return { ok: false, code: "version_conflict" };
     }
     return { ok: false, code: "unknown" };
   }
 
   const video = mapRow(data as VideoRow);
+
+  // Before the purge, so a purge failure still leaves the audit row.
+  try {
+    await writeAuditRow({
+      action: ACTION_TO_AUDIT[action],
+      actorId,
+      entityType: "video",
+      entityId: id,
+      after: updates,
+    });
+  } catch {
+    console.error(`[video] audit write failed: ${ACTION_TO_AUDIT[action]} ${id}`);
+  }
 
   // Purge on hide or delete (design section 15); publish uses 60s cache window
   if (action === "hide" || action === "delete") {
@@ -109,16 +117,6 @@ export async function setVideoStatus(input: SetVideoStatusInput): Promise<SetVid
       return { ok: false, code: "purge_failed" };
     }
   }
-
-  try {
-    await writeAuditRow({
-      action: ACTION_TO_AUDIT[action],
-      actorId,
-      entityType: "video",
-      entityId: id,
-      after: updates,
-    });
-  } catch {}
 
   return { ok: true, video };
 }

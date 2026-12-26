@@ -199,7 +199,8 @@ export const SITE_URL = publicConfig.appUrl;
 
 // Fail fast when R2 is not configured (CLAUDE.md: missing config → startup error).
 // Skip during `next build` — Next.js sets NODE_ENV=production at build time but
-// R2 vars are only available at runtime, so NEXT_PHASE guards the build phase.
+// the build may run without R2 vars, so NEXT_PHASE guards the build phase.
+// (lib/security/headers.ts checks the three it needs at build when CSP_MODE=enforce.)
 if (
   process.env.NODE_ENV === "production" &&
   process.env.NEXT_PHASE !== "phase-production-build" &&

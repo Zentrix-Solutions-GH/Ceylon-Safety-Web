@@ -45,6 +45,28 @@ const PRIVATE_PREFIXES = [
   "/api",
 ];
 
+// Admin pages upload straight to R2. next.config headers are fixed at build time,
+// so in enforce mode a missing value would block every upload with no error: fail
+// the build instead. Report-only blocks nothing, so the values are optional there.
+// The strict pattern stops a bad value adding sources or directives to the CSP.
+function r2UploadHosts(): string {
+  const label = /^[a-z0-9][a-z0-9-]*$/i;
+  const required = process.env["CSP_MODE"]?.trim() === "enforce";
+  const read = (name: string): string | null => {
+    const value = required ? requireEnv(name) : process.env[name]?.trim();
+    if (value && label.test(value)) return value;
+    if (required) throw new Error(`[headers] Malformed env var: ${name}`);
+    return null;
+  };
+  const account = read("R2_ACCOUNT_ID");
+  const buckets = [read("R2_BUCKET_PUBLIC"), read("R2_BUCKET_PRIVATE")];
+  if (!account) return "";
+  return buckets
+    .filter((b): b is string => !!b)
+    .map((b) => ` https://${b}.${account}.r2.cloudflarestorage.com`)
+    .join("");
+}
+
 function payhereHost(): string {
   return process.env["NEXT_PUBLIC_PAYHERE_SANDBOX"] === "true"
     ? "sandbox.payhere.lk"
@@ -92,10 +114,12 @@ export function buildPrivateCsp(path: string): string {
   const googleAvatarHost = optionalEnv("NEXT_PUBLIC_CSP_GOOGLE_AVATAR_HOST", "lh3.googleusercontent.com");
   const turnstileHost = optionalEnv("NEXT_PUBLIC_CSP_TURNSTILE_HOST", "challenges.cloudflare.com");
 
-  const imgSrcExtras = path === "/admin/security" ? " data:" : "";
+  const isAdmin = path === "/admin" || path.startsWith("/admin/");
+  // blob: is the admin thumbnail preview (URL.createObjectURL)
+  const imgSrcExtras = `${path === "/admin/security" ? " data:" : ""}${isAdmin ? " blob:" : ""}`;
 
   const scriptExtras = hasTurnstile(path) ? ` ${turnstileHost}` : "";
-  const connectExtras = hasTurnstile(path) ? ` ${turnstileHost}` : "";
+  const connectExtras = hasTurnstile(path) ? ` ${turnstileHost}` : isAdmin ? r2UploadHosts() : "";
   // Turnstile renders its challenge in a sandboxed iframe on widget pages
   const frameSrc = hasTurnstile(path) ? `frame-src ${turnstileHost}` : `frame-src 'none'`;
   const formAction =

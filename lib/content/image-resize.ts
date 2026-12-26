@@ -2,13 +2,16 @@
 // No imports from server modules — this file is intentionally pure (no secrets, no DB).
 // Called by the editor upload hook before getImageUploadLink (S-055).
 
+import { maxBytesForWidth } from "@/lib/media/variantCaps";
+
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 type AllowedType = (typeof ALLOWED_TYPES)[number];
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB (AC11, EC6)
 const MAX_PIXELS = 6000;                // 6000 px in either dimension (AC11, EC6)
 const TARGET_WIDTHS = [480, 1200];      // Design widths (content design 14.1, N6c)
-const WEBP_QUALITY = 0.85;
+// First step is the normal quality; the lower ones are only for images over the size cap.
+const QUALITY_STEPS = [0.85, 0.75, 0.65, 0.55, 0.45];
 
 export type ResizedVariant = {
   blob: Blob;
@@ -20,8 +23,9 @@ export type ResizedVariant = {
 /**
  * Resizes a File to WebP copies at the target widths and returns them.
  * Never returns the full-size original (AC11).
- * Falls back to JPEG when the browser cannot produce WebP (EC5).
- * Throws on type, size, or dimension violations.
+ * Encodes JPEG instead when the browser cannot produce WebP (EC5).
+ * Lowers the quality until each copy is within its size cap.
+ * Throws on type, size, or dimension violations, or when a copy cannot fit its cap.
  */
 export async function resizeImage(file: File): Promise<ResizedVariant[]> {
   // Type check (AC11)
@@ -68,16 +72,30 @@ export async function resizeImage(file: File): Promise<ResizedVariant[]> {
       if (!ctx) throw new Error("Canvas 2D context unavailable");
       ctx.drawImage(bitmap, 0, 0, targetW, targetH);
 
-      const blob = await _toBlob(canvas, "image/webp", WEBP_QUALITY);
-      if (!blob) throw new Error("Canvas toBlob returned null");
+      let mimeType: AllowedType = "image/webp";
+      let blob = await _toBlob(canvas, mimeType, QUALITY_STEPS[0]!);
+      // A browser without WebP support silently returns PNG, which is usually over the cap
+      if (blob.type !== mimeType) {
+        mimeType = "image/jpeg";
+        // JPEG has no transparency: paint white, then the image again on top
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+        blob = await _toBlob(canvas, mimeType, QUALITY_STEPS[0]!);
+      }
 
-      // Determine actual MIME — older browsers may return JPEG silently (EC5)
-      const actualType =
-        blob.type === "image/webp" || blob.type === "image/jpeg" || blob.type === "image/png"
-          ? (blob.type as AllowedType)
-          : "image/jpeg"; // safe fallback
+      const maxBytes = maxBytesForWidth(targetW);
+      for (const quality of QUALITY_STEPS.slice(1)) {
+        if (blob.size <= maxBytes) break;
+        blob = await _toBlob(canvas, mimeType, quality);
+      }
+      if (blob.size > maxBytes) {
+        throw new Error(
+          `Image is too detailed to fit the ${maxBytes / 1024} KB limit at ${targetW} px wide`
+        );
+      }
 
-      results.push({ blob, width: targetW, height: targetH, mimeType: actualType });
+      results.push({ blob, width: targetW, height: targetH, mimeType });
     }
   } finally {
     bitmap.close();
@@ -90,8 +108,12 @@ function _toBlob(
   canvas: HTMLCanvasElement,
   type: string,
   quality: number
-): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob((b) => resolve(b), type, quality);
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("Canvas toBlob returned null"))),
+      type,
+      quality
+    );
   });
 }

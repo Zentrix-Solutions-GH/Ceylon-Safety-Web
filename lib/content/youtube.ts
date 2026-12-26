@@ -56,3 +56,9 @@ export function extractYouTubeId(link: string): string | null {
   if (!id || !YOUTUBE_ID_RE.test(id)) return null;
   return id;
 }
+
+/** What the admin may type: a bare 11-char id or a known link shape. Browser-safe. */
+export function parseYouTubeInput(input: string): string | null {
+  const value = input.trim();
+  return isValidYouTubeId(value) ? value : extractYouTubeId(value);
+}
