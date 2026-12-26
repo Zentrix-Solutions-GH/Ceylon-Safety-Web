@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Mail, Lock, Shield, ArrowLeft } from "lucide-react";
 import { signIn } from "@/lib/auth/actions/sign-in";
 import { startGoogleSignIn } from "@/lib/auth/actions/start-google-sign-in";
+import { goAfterSignIn } from "@/components/auth/goAfterSignIn";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { t, errorMessage } from "@/messages/en";
 import { GoogleLogo } from "@/components/icons/GoogleLogo";
@@ -40,6 +41,7 @@ export function SignInForm() {
     if (!captchaToken) return;
     setPending(true);
     setTopError(null);
+    let leaving = false;
 
     const form = e.currentTarget;
     const data = new FormData(form);
@@ -52,7 +54,8 @@ export function SignInForm() {
       });
 
       if (result.ok) {
-        router.replace(result.redirectTo);
+        leaving = true;
+        goAfterSignIn(router, result.redirectTo);
         return;
       }
 
@@ -67,7 +70,7 @@ export function SignInForm() {
     } finally {
       resetTurnstileRef.current?.();
       setCaptchaToken(null);
-      setPending(false);
+      if (!leaving) setPending(false); // stay disabled while the next page loads
     }
   }
 
@@ -328,7 +331,7 @@ export function SignInForm() {
 
               <p className="mt-5 text-center text-sm text-gray-500">
                 {t("auth.sign_in.no_account")}{" "}
-                <Link href="/sign-up" className="font-semibold text-primary hover:underline">
+                <Link href={next ? `/sign-up?next=${encodeURIComponent(next)}` : "/sign-up"} className="font-semibold text-primary hover:underline">
                   {t("auth.sign_in.sign_up_link")}
                 </Link>
               </p>

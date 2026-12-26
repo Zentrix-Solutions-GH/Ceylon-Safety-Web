@@ -115,7 +115,7 @@ describe("AC3: edit mode shows price read-only with note", () => {
     // Price input should not be present, but price value should be visible
     expect(screen.queryByLabelText(/price/i)).toBeNull();
     expect(screen.getByText(/1,500\.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Change the price from the document page/i)).toBeInTheDocument();
+    expect(screen.getByText(/Use the Change price control below to update the price/i)).toBeInTheDocument();
   });
 });
 
@@ -436,5 +436,59 @@ describe("EC5: rejected prices show inline error", () => {
     await waitFor(() => {
       expect(screen.getByText(/above 0/i)).toBeInTheDocument();
     });
+  });
+});
+
+// ─── L-008 F3: onSaved callback ───────────────────────────────────────────────
+
+describe("L-008 F3: onSaved called before router.push on successful edit", () => {
+  it("calls onSaved with updatedAt before router.push", async () => {
+    const onSaved = vi.fn();
+    const callOrder: string[] = [];
+
+    onSaved.mockImplementation(() => { callOrder.push("onSaved"); });
+    mockPush.mockImplementation(() => { callOrder.push("push"); });
+
+    mockSaveDocument.mockResolvedValue({
+      ok: true,
+      documentId: EXISTING_DOC.id,
+      updatedAt: "2026-11-02T00:00:00Z",
+    });
+
+    const user = userEvent.setup();
+    render(
+      <DocumentForm mode="edit" document={EXISTING_DOC} categories={CATEGORIES} onSaved={onSaved} />
+    );
+
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+
+    expect(onSaved).toHaveBeenCalledWith("2026-11-02T00:00:00Z");
+    expect(callOrder).toEqual(["onSaved", "push"]);
+  });
+});
+
+describe("L-008 F3: onSaved not called on save failure", () => {
+  it("does not call onSaved when saveDocument returns an error", async () => {
+    const onSaved = vi.fn();
+    mockSaveDocument.mockResolvedValue({ ok: false, code: "version_conflict" });
+
+    const user = userEvent.setup();
+    render(
+      <DocumentForm mode="edit" document={EXISTING_DOC} categories={CATEGORIES} onSaved={onSaved} />
+    );
+
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Someone else changed this while you were editing. Reload to see their changes. Your text is kept."
+        )
+      ).toBeInTheDocument()
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

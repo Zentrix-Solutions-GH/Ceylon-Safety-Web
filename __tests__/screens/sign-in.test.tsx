@@ -58,6 +58,14 @@ describe("SignInForm — AC1: renders required fields and controls", () => {
     expect(screen.getByRole("link", { name: /create one/i })).toHaveAttribute("href", "/sign-up");
   });
 
+  it("keeps the return address when the visitor goes on to sign up", () => {
+    const next = "/documents/fire-checklist?add=doc-1&lang=si";
+    mockSearchParamsGet.mockImplementation(((k: string) => (k === "next" ? next : null)) as never);
+    render(<SignInForm />);
+    expect(screen.getByRole("link", { name: /create one/i })).toHaveAttribute("href", `/sign-up?next=${encodeURIComponent(next)}`);
+    mockSearchParamsGet.mockImplementation(() => null);
+  });
+
   it("renders Google sign-in button", () => {
     render(<SignInForm />);
     expect(screen.getByRole("button", { name: /continue with google/i })).toBeInTheDocument();
@@ -74,6 +82,22 @@ describe("SignInForm — AC1/happy path: submits and redirects", () => {
 
   afterEach(() => {
     mockSearchParamsGet.mockReset();
+  });
+
+  // An admin page is loaded as a new page. Until it arrives the form must not be usable again.
+  it("leaves for an admin page without the router, and stays disabled meanwhile", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom cannot navigate
+    mockSignIn.mockResolvedValue({ ok: true, redirectTo: "/admin/documents" });
+    const { container } = render(<SignInForm />);
+    await userEvent.type(screen.getByLabelText(/email/i), "user@example.com");
+    await userEvent.type(screen.getByLabelText(/password/i, { selector: "input" }), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: /^sign in/i }));
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(container.querySelector('button[type="submit"]')).toBeDisabled();
+    quiet.mockRestore();
   });
 
   it("calls signIn with email, password and captcha token then redirects", async () => {

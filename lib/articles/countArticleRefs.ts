@@ -1,7 +1,13 @@
 import "server-only";
+import { z } from "zod";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type { RefKind } from "@/lib/content/schema";
+
+const inputSchema = z.object({
+  kind: z.enum(["document", "course", "video", "media"]),
+  id: z.guid(),
+});
 
 type CountResult =
   | { ok: true; count: number }
@@ -12,10 +18,12 @@ type CountResult =
  * Used for "Used in N articles" warnings in admin screens.
  */
 export async function countArticleRefs(kind: RefKind, id: string): Promise<CountResult> {
-  const auth = await requireStaff("articles.*");
+  // Whoever may hide a document must be able to see where it is used.
+  const auth = await requireStaff(kind === "document" ? "documents.*" : "articles.*");
   if (!auth.ok) {
     return { ok: false, code: "not_allowed" };
   }
+  if (!inputSchema.safeParse({ kind, id }).success) return { ok: false, code: "unknown" };
 
   const supabase = createSupabaseServiceRoleClient();
 

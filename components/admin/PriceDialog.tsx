@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { t, errorMessage } from "@/messages/en";
-import { changeDocumentPrice } from "@/lib/admin/actions";
+import { changeDocumentPrice } from "@/lib/admin/actions/document-edit";
 
 // ---------------------------------------------------------------------------
 // Props
@@ -10,6 +10,8 @@ import { changeDocumentPrice } from "@/lib/admin/actions";
 interface Props {
   documentId: string;
   currentPriceCents: number;
+  /** Optimistic concurrency token; when provided, sent to changeDocumentPrice. */
+  updatedAt?: string;
   onPriceChange?: (newPriceCents: number, updatedAt: string) => void;
 }
 
@@ -30,7 +32,7 @@ function changePercent(oldCents: number, newCents: number): number {
 // PriceDialog
 // ---------------------------------------------------------------------------
 
-export function PriceDialog({ documentId, currentPriceCents, onPriceChange }: Props) {
+export function PriceDialog({ documentId, currentPriceCents, updatedAt, onPriceChange }: Props) {
   const [open, setOpen] = React.useState(false);
   const [newPriceLkr, setNewPriceLkr] = React.useState("");
   const [mfaCode, setMfaCode] = React.useState("");
@@ -69,12 +71,20 @@ export function PriceDialog({ documentId, currentPriceCents, onPriceChange }: Pr
     const pct = changePercent(currentPriceCents, newPriceCentsNum);
     const isLarge = pct > 50;
 
-    const result = await changeDocumentPrice({
-      documentId,
-      newPriceLkr: parsedLkr,
-      confirmedLargeChange: confirmedLarge || !isLarge,
-      authenticatorCode: mfaCode,
-    });
+    let result;
+    try {
+      result = await changeDocumentPrice({
+        documentId,
+        newPriceLkr: parsedLkr,
+        confirmedLargeChange: confirmedLarge || !isLarge,
+        authenticatorCode: mfaCode,
+        updatedAt,
+      });
+    } catch {
+      setPending(false);
+      setError(errorMessage("unknown"));
+      return;
+    }
 
     setPending(false);
 
@@ -98,7 +108,7 @@ export function PriceDialog({ documentId, currentPriceCents, onPriceChange }: Pr
         setError(errorMessage("validation_failed", reason));
         return;
       }
-      setError(errorMessage(result.code));
+      setError(errorMessage(result.code, "reason" in result ? result.reason : undefined));
       return;
     }
 

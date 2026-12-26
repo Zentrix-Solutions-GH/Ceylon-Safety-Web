@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/shared/FormField";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { goAfterSignIn } from "@/components/auth/goAfterSignIn";
 import { verifyEmail } from "@/lib/auth/actions/verify-email";
 import { resendCode } from "@/lib/auth/actions/resend-code";
 import { errorMessage, t } from "@/messages/en";
@@ -92,17 +93,19 @@ export function VerifyEmailForm({ pendingEmail }: VerifyEmailFormProps) {
     const code = (data.get("code") as string) ?? "";
     setCodeError(null);
     setVerifyPending(true);
+    let leaving = false;
     try {
       const result = await verifyEmail({ email: resolvedEmail, code });
       if (!result.ok) {
         setCodeError(errorMessage(result.code));
         return;
       }
-      router.replace(result.redirect);
+      leaving = true;
+      goAfterSignIn(router, result.redirect);
     } catch {
       setCodeError(errorMessage("unknown"));
     } finally {
-      setVerifyPending(false);
+      if (!leaving) setVerifyPending(false); // the code is used: stay disabled while the next page loads
     }
   }
 

@@ -17,6 +17,8 @@ const en = {
   "errors.not_allowed": "You do not have permission to do this.",
   "errors.not_found": "The item you are looking for does not exist.",
   "errors.rate_limited": "Too many requests. Please wait and try again.",
+  "errors.rate_limited.daily_drop_limit":
+    "You have already lowered prices by more than 50% twice today. Try again after 5:30 AM Sri Lanka time.",
   "errors.rate_limited.hourly": "You have reached the hourly limit. Please try again later.",
   "errors.rate_limited.pending_cap":
     "You have too many pending items. Please wait for them to be processed.",
@@ -1159,7 +1161,10 @@ const en = {
   "admin.documents.form_cover_uploading": "Uploading…",
   "admin.documents.form_price_label": "Price (LKR)",
   "admin.documents.form_price_placeholder": "Whole number, e.g. 1500",
-  "admin.documents.form_price_readonly_note": "Change the price from the document page",
+  "admin.documents.form_price_readonly_note": "Use the Change price control below to update the price",
+  "admin.documents.section.files": "Files",
+  "admin.documents.section.publish": "Publish",
+  "admin.documents.section.price": "Price",
   "admin.documents.form_save_button": "Save document",
   "admin.documents.form_saving": "Saving…",
   "admin.documents.form_cancel": "Cancel",
@@ -1194,6 +1199,9 @@ const en = {
   "admin.documents.publish.button": "Publish",
   "admin.documents.hide.button": "Hide",
   "admin.documents.publish.publishing": "Publishing…",
+  "admin.documents.publish.missing_price": "Price",
+  "admin.documents.publish.missing_category": "Category",
+  "admin.documents.publish.missing_file": "{language}: {file}",
   "admin.documents.hide.hiding": "Hiding…",
   "admin.documents.hide.articles_warning": "Used in {n} articles. Those articles will show it as unavailable.",
   "admin.documents.hide.confirm": "Hide document",
@@ -1264,6 +1272,7 @@ const en = {
   "admin.documents.price.mfa_placeholder": "6-digit code",
 
   // --- DocumentModal (S-076) ---
+  "documents.detail.back_link_text": "Back to documents",
   "document_modal.close": "Close",
   "document_modal.loading": "Loading document…",
   "document_modal.aria_label": "{title}",

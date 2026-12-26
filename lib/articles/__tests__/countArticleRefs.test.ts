@@ -81,4 +81,12 @@ describe("countArticleRefs", () => {
     expect(result.ok).toBe(true);
     expect((result as { ok: true; count: number }).count).toBe(0);
   });
+
+  // Whoever may hide a document must be able to see where it is used.
+  it.each([["document", "documents.*"], ["course", "articles.*"], ["video", "articles.*"], ["media", "articles.*"]] as const)(
+    "a %s count asks for %s", async (kind, permission) => {
+      mockStaff(false);
+      await countArticleRefs(kind, DOC_ID);
+      expect(requireStaff).toHaveBeenCalledWith(permission);
+    });
 });

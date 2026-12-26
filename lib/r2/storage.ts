@@ -136,6 +136,9 @@ export async function putObject(
       Body: body,
       ContentType: mimeType,
       ContentLength: body.byteLength,
+      // Opt in to CRC32 integrity check on the real body (the client-level
+      // WHEN_REQUIRED suppresses it on presigned URLs; this restores it here).
+      ChecksumAlgorithm: "CRC32",
     }),
   );
 }

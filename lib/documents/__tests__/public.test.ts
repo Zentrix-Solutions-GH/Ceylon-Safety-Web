@@ -133,3 +133,32 @@ describe("getPublicDocument — not_found and redirect (AC3, EC5)", () => {
     }
   });
 });
+
+// L-008: the cache stub above keeps whatever the wrapped function returns, as Next does.
+describe("getPublicDocument — database errors are not cached", () => {
+  const down = { data: null, error: { message: "db down" } };
+  const none = { data: null, error: null };
+  const row = {
+    id: "d1", slug: "s", title: "T", document_files: [], document_languages: [], categories: null,
+  };
+  const useTables = (answers: Record<string, unknown[]>) =>
+    mockAnonClient.mockReturnValue({
+      from: vi.fn((table: string) => makeChain(answers[table]!.shift())),
+    } as never);
+
+  it("answers unknown, then finds the document on the next visit", async () => {
+    useTables({ documents: [down, { data: row, error: null }] });
+    expect(await getPublicDocument("flaky")).toMatchObject({ ok: false, code: "unknown" });
+    expect(await getPublicDocument("flaky")).toMatchObject({ ok: true });
+  });
+
+  it("a failed old-address lookup is unknown, not a false not_found", async () => {
+    useTables({ documents: [none], slug_redirects: [down] });
+    expect(await getPublicDocument("old-a")).toMatchObject({ ok: false, code: "unknown" });
+  });
+
+  it("a failed read of the new address is unknown, not a false not_found", async () => {
+    useTables({ documents: [none, down], slug_redirects: [{ data: { entity_id: "d1" }, error: null }] });
+    expect(await getPublicDocument("old-b")).toMatchObject({ ok: false, code: "unknown" });
+  });
+});

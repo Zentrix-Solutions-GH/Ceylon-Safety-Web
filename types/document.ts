@@ -55,6 +55,7 @@ export type SetDocumentStatusResult =
   | { ok: true; documentId: string; updatedAt: string; purgeWarning?: string }
   | { ok: false; code: "not_allowed" }
   | { ok: false; code: "not_found" }
+  | { ok: false; code: "rate_limited" }
   | { ok: false; code: "validation_failed"; reason: "files_missing"; missing: string[] }
   | { ok: false; code: "version_conflict" }
   | { ok: false; code: "unknown"; reason?: string };
@@ -122,7 +123,7 @@ export type ChangeDocumentPriceResult =
   | { ok: false; code: "mfa_required" }
   | { ok: false; code: "validation_failed"; reason: string }
   | { ok: false; code: "version_conflict" }
-  | { ok: false; code: "rate_limited" }
+  | { ok: false; code: "rate_limited"; reason?: "daily_drop_limit" }
   | { ok: false; code: "unknown"; reason?: string };
 
 export type ListDocumentsFilter = {

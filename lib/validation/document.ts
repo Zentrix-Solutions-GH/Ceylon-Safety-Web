@@ -37,6 +37,30 @@ export const changeDocumentPriceSchema = z.object({
     .positive("price must be above 0"),
   confirmedLargeChange: z.boolean().optional().default(false),
   authenticatorCode: z.string().optional(),
+  // Optional optimistic-concurrency token. When present, the action checks that
+  // it represents the same instant as the row's updated_at before proceeding.
+  // Accepts both ISO-8601 "Z" form and the Postgres "+00:00" / microsecond form.
+  updatedAt: z
+    .string()
+    .refine((v) => !isNaN(new Date(v).getTime()), { message: "updatedAt must be a valid date-time string" })
+    .optional(),
+});
+
+// z.guid(), not uuid(): some seeded rows have IDs that Postgres accepts but strict RFC 4122 does not.
+export const setDocumentStatusSchema = z.object({
+  documentId: z.guid(),
+  action: z.enum(["publish", "hide"]),
+  updatedAt: z.string().refine((v) => !isNaN(new Date(v).getTime())),
+});
+
+// Shape only: startDocumentFileUpload checks the allowed kinds, languages and formats itself.
+export const startUploadSchema = z.object({
+  documentId: z.guid(),
+  kind: z.string(),
+  language: z.string(),
+  sortOrder: z.number().int(),
+  format: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
 });
 
 export type SaveDocumentSchemaInput = z.input<typeof saveDocumentSchema>;

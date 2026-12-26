@@ -271,6 +271,7 @@ export async function listDocumentCategories(): Promise<import("@/types/document
 // getPublicDocument — by slug, used server-side by the page (AC3, EC1, EC5)
 // ---------------------------------------------------------------------------
 
+// Throws on a database error: Next caches whatever this returns, but never an error.
 async function queryPublicDocument(slug: string): Promise<GetPublicDocumentResult> {
   const supabase = createSupabaseServiceRoleClient();
   const now = new Date().toISOString();
@@ -285,20 +286,21 @@ async function queryPublicDocument(slug: string): Promise<GetPublicDocumentResul
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .maybeSingle() as any;
 
-  if (error) return { ok: false, code: "unknown", reason: (error as Error).message };
+  if (error) throw new Error((error as Error).message);
 
   if (!data) {
     // Check slug_redirects (EC5)
-    const { data: redirect } = await supabase
+    const { data: redirect, error: redirectError } = await supabase
       .from("slug_redirects")
       .select("entity_id")
       .eq("entity_type", "document")
       .eq("old_slug", slug)
       .maybeSingle();
+    if (redirectError) throw new Error(redirectError.message);
 
     if (redirect?.entity_id) {
       // Fetch the current slug for that document id
-      const { data: current } = await supabase
+      const { data: current, error: currentError } = await supabase
         .from("documents")
         .select("slug")
         .eq("id", redirect.entity_id)
@@ -306,6 +308,7 @@ async function queryPublicDocument(slug: string): Promise<GetPublicDocumentResul
         .is("deleted_at", null)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .maybeSingle() as any;
+      if (currentError) throw new Error((currentError as Error).message);
 
       if (current?.slug) {
         return { ok: false, code: "redirect", newSlug: current.slug };
@@ -340,7 +343,11 @@ export async function getPublicDocument(slug: string): Promise<GetPublicDocument
     [`doc-slug:${slug}`],
     { revalidate: NOT_FOUND_CACHE_SECONDS, tags: [DOCUMENTS_LIST_TAG, DOCUMENTS_NOT_FOUND_TAG] }
   );
-  return cached(slug);
+  try {
+    return await cached(slug);
+  } catch (e: unknown) {
+    return { ok: false, code: "unknown", reason: e instanceof Error ? e.message : "unknown" };
+  }
 }
 
 // ---------------------------------------------------------------------------

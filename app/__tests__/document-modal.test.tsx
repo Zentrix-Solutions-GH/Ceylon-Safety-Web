@@ -307,7 +307,7 @@ describe("AC5: unauthenticated redirect", () => {
     await user.click(screen.getByRole("button", { name: /add to cart/i }));
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith(
-        "/sign-in?next=%2Fdocuments%3Fdocument%3Dsafety-checklist",
+        `/sign-in?next=${encodeURIComponent("/documents?document=safety-checklist&add=doc-1&lang=en")}`,
       ),
     );
   });
@@ -320,9 +320,25 @@ describe("AC5: unauthenticated redirect", () => {
     await user.click(screen.getByRole("button", { name: /buy now/i }));
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith(
-        "/sign-in?next=%2Fdocuments%3Fdocument%3Dsafety-checklist",
+        `/sign-in?next=${encodeURIComponent("/documents?document=safety-checklist&add=doc-1&lang=en")}`,
       ),
     );
+  });
+});
+
+describe("L-008: popup reopened after sign-in with ?add=", () => {
+  it("adds once and keeps the popup open", async () => {
+    window.history.replaceState(null, "", "/documents?document=safety-checklist&add=doc-1&lang=si");
+    sessionStorage.setItem("cs_add_after_sign_in", "doc-1:si");
+    withSlug("safety-checklist");
+    mockGetPublicDocument.mockResolvedValue({ ok: true, document: DOC });
+    mockAddToCart.mockResolvedValue({ ok: true });
+    render(<DocumentModal />);
+    expect(await screen.findByText("Added to cart")).toBeInTheDocument();
+    expect(mockAddToCart).toHaveBeenCalledTimes(1);
+    expect(mockAddToCart).toHaveBeenCalledWith("doc-1", "si");
+    expect(mockReplace).toHaveBeenCalledWith("/documents?document=safety-checklist", { scroll: false });
+    window.history.replaceState(null, "", "/");
   });
 });
 

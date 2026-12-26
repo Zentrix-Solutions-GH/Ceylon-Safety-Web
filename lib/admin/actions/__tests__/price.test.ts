@@ -35,6 +35,11 @@ vi.mock("@/lib/audit/index", () => ({
 
 vi.mock("@/lib/ratelimit/index", () => ({
   checkAdminWriteLimit: vi.fn().mockResolvedValue({ ok: true }),
+  checkPriceDropLimit: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
+vi.mock("@/lib/alerts/owner-alert", () => ({
+  alertOwnerOfStaffChange: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/step-up", () => ({
@@ -42,7 +47,7 @@ vi.mock("@/lib/auth/step-up", () => ({
   _resetCacheForTest: vi.fn(),
 }));
 
-import { changeDocumentPrice, _resetDailyDropCountForTest } from "@/lib/admin/actions/documents";
+import { changeDocumentPrice } from "@/lib/admin/actions/documents";
 import { requireStaff } from "@/lib/auth/server";
 import { requireStepUp } from "@/lib/auth/step-up";
 
@@ -154,7 +159,6 @@ describe("changeDocumentPrice — AC8: 50% large-change guard (EC7)", () => {
     vi.clearAllMocks();
     vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: MOCK_USER });
     vi.mocked(requireStepUp).mockResolvedValue(undefined);
-    _resetDailyDropCountForTest("actor-uuid-0001");
   });
 
   it("allows exactly 50% increase without confirmation", async () => {
@@ -257,39 +261,102 @@ describe("changeDocumentPrice — EC9: daily drop limit", () => {
     vi.clearAllMocks();
     vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: MOCK_USER });
     vi.mocked(requireStepUp).mockResolvedValue(undefined);
-    _resetDailyDropCountForTest("actor-uuid-0001");
   });
 
-  it("refuses a third large drop in one day with rate_limited", async () => {
-    // First two large drops succeed
-    for (let i = 0; i < 2; i++) {
-      mockFrom.mockReset();
-      setupDocMock(makeDocRow({ price_cents: 100000 }), {
-        data: { id: DOC_ID, price_cents: 40000, updated_at: `2026-01-0${i + 1}T00:00:00.000Z` },
-        error: null,
-      });
-      const r = await changeDocumentPrice({
-        documentId: DOC_ID,
-        newPriceLkr: 400, // >50% drop
-        confirmedLargeChange: true,
-        authenticatorCode: "123456",
-      });
-      // Both should succeed (or at worst fail for a non-rate-limit reason)
-      if (!r.ok) expect(r.code).not.toBe("rate_limited");
-    }
+  const DROP = { documentId: DOC_ID, newPriceLkr: 400, confirmedLargeChange: true, authenticatorCode: "123456" };
 
-    // Third attempt — must be refused
-    mockFrom.mockReset();
+  it("refuses a drop over 50% with rate_limited when the daily limit is used up, and changes nothing", async () => {
+    vi.mocked(checkPriceDropLimit).mockResolvedValueOnce({ ok: false, reason: "rate_limited" });
     setupDocMock(makeDocRow({ price_cents: 100000 }));
-    const result = await changeDocumentPrice({
-      documentId: DOC_ID,
-      newPriceLkr: 400,
-      confirmedLargeChange: true,
-      authenticatorCode: "123456",
-    });
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("rate_limited");
+    await expect(changeDocumentPrice(DROP)).resolves.toEqual({ ok: false, code: "rate_limited", reason: "daily_drop_limit" });
+    expect(checkPriceDropLimit).toHaveBeenCalledWith("actor-uuid-0001");
+    expect(mockFrom).toHaveBeenCalledTimes(1); // the read only, no update
+  });
+
+  it("does not blame the daily limit when the limiter itself is down", async () => {
+    vi.mocked(checkPriceDropLimit).mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+    setupDocMock(makeDocRow({ price_cents: 100000 }));
+
+    await expect(changeDocumentPrice(DROP)).resolves.toMatchObject({ ok: false, code: "unknown" });
+    expect(mockFrom).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a large increase", 1510],
+    ["a drop of exactly 50%", 500],
+  ])("does not use the daily limit for %s", async (_name, newPriceLkr) => {
+    setupDocMock(makeDocRow({ price_cents: 100000 }));
+    const result = await changeDocumentPrice({ ...DROP, newPriceLkr });
+    expect(result.ok).toBe(true);
+    expect(checkPriceDropLimit).not.toHaveBeenCalled();
+  });
+});
+
+describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
+  const DROP = { documentId: DOC_ID, newPriceLkr: 400, confirmedLargeChange: true, authenticatorCode: "123456" };
+
+  beforeEach(setupB2BeforeEach);
+
+  it("sends price.drop_over_50pct with the document, old and new price", async () => {
+    setupDocMock(makeDocRow({ price_cents: 100000, title: "Fire Checklist" }), {
+      data: { id: DOC_ID, price_cents: 40000, updated_at: "2026-01-02T00:00:00.000Z" }, error: null,
+    });
+    const result = await changeDocumentPrice(DROP);
+    expect(result.ok).toBe(true);
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledTimes(1);
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledWith("price.drop_over_50pct", expect.objectContaining({ id: "actor-uuid-0001" }), expect.objectContaining({
+      field: "Price of Fire Checklist",
+      oldValue: "LKR 1,000.00",
+      newValue: "LKR 400.00",
+    }));
+  });
+
+  it("gives every drop its own id: the email log silently drops a repeated one", async () => {
+    for (const updated_at of ["2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]) {
+      setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at }, error: null });
+      await changeDocumentPrice(DROP);
+    }
+    const ids = vi.mocked(alertOwnerOfStaffChange).mock.calls.map(([, , d]) => d.auditRowId);
+    expect(new Set(ids).size).toBe(2);
+    // the alert stores parseInt(id) as an audit row link, so it must not start with a digit
+    for (const id of ids) expect(parseInt(id, 10)).toBeNaN();
+  });
+
+  it.each([
+    ["a drop of exactly 50%", 500],
+    ["a large increase", 1510],
+  ])("sends nothing for %s", async (_name, newPriceLkr) => {
+    setupDocMock(makeDocRow());
+    expect((await changeDocumentPrice({ ...DROP, newPriceLkr })).ok).toBe(true);
+    expect(alertOwnerOfStaffChange).not.toHaveBeenCalled();
+  });
+
+  it("still alerts when the audit row cannot be written, because the price is already lower", async () => {
+    vi.mocked(writeAuditRow).mockRejectedValueOnce(new Error("audit down"));
+    setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at: "2026-01-02T00:00:00.000Z" }, error: null });
+    await expect(changeDocumentPrice(DROP)).rejects.toThrow("audit down");
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the price was not saved", async () => {
+    setupDocMock(makeDocRow(), { data: null, error: { code: "PGRST116" } });
+    expect((await changeDocumentPrice(DROP)).ok).toBe(false);
+    expect(alertOwnerOfStaffChange).not.toHaveBeenCalled();
+  });
+
+});
+
+describe("changeDocumentPrice — permission", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("asks for documents.price, and a denied caller changes nothing", async () => {
+    vi.mocked(requireStaff).mockResolvedValueOnce({ ok: false, code: "not_allowed" });
+    await expect(
+      changeDocumentPrice({ documentId: DOC_ID, newPriceLkr: 1200 }),
+    ).resolves.toEqual({ ok: false, code: "not_allowed" });
+    expect(requireStaff).toHaveBeenCalledWith("documents.price");
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 });
 
@@ -398,5 +465,274 @@ describe("changeDocumentPrice — AC11: rate limit", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe("rate_limited");
+  });
+});
+
+// ── B2: optional updatedAt — version conflict guard ───────────────────────────
+// Root cause of previous "rate_limited" failures: vi.clearAllMocks() clears call
+// history but NOT mockResolvedValue implementations. The AC11 test sets
+// checkAdminWriteLimit → { ok: false }; that implementation survived into these
+// blocks. Fix: explicitly reset it to { ok: true } in every B2 beforeEach.
+
+import { checkAdminWriteLimit, checkPriceDropLimit } from "@/lib/ratelimit/index";
+import { alertOwnerOfStaffChange } from "@/lib/alerts/owner-alert";
+import { writeAuditRow } from "@/lib/audit/index";
+
+function setupB2BeforeEach() {
+  vi.clearAllMocks();
+  vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: MOCK_USER });
+  vi.mocked(requireStepUp).mockResolvedValue(undefined);
+  // Explicitly restore the limiter — clearAllMocks does not reset implementations.
+  vi.mocked(checkAdminWriteLimit).mockResolvedValue({ ok: true } as never);
+}
+
+describe("changeDocumentPrice — B2: matching updatedAt proceeds", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("proceeds and returns new price when updatedAt matches the row exactly", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const newUpdatedAt = "2026-01-02T00:00:00.000Z";
+    setupDocMock(makeDocRow({ updated_at: rowUpdatedAt }), {
+      data: { id: DOC_ID, price_cents: 120000, updated_at: newUpdatedAt },
+      error: null,
+    });
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: rowUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.newPriceCents).toBe(120000);
+      expect(result.updatedAt).toBe(newUpdatedAt);
+    }
+  });
+
+  it("proceeds when updatedAt is the same instant in Postgres '+00:00' format with microseconds", async () => {
+    // Postgres: "2026-01-01T00:00:00.000000+00:00"; caller sends "2026-01-01T00:00:00.000Z".
+    // Both parse to the same instant via new Date().toISOString().
+    const rowUpdatedAt = "2026-01-01T00:00:00.000000+00:00";
+    const callerUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const newUpdatedAt = "2026-01-02T00:00:00.000Z";
+
+    setupDocMock(makeDocRow({ updated_at: rowUpdatedAt }), {
+      data: { id: DOC_ID, price_cents: 120000, updated_at: newUpdatedAt },
+      error: null,
+    });
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: callerUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.newPriceCents).toBe(120000);
+      expect(result.updatedAt).toBe(newUpdatedAt);
+    }
+  });
+});
+
+describe("changeDocumentPrice — B2: mismatched updatedAt returns version_conflict", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("returns version_conflict when updatedAt differs from the row", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const staleUpdatedAt = "2025-12-31T00:00:00.000Z";
+    setupDocMock(makeDocRow({ updated_at: rowUpdatedAt }));
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: staleUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    expect(result.ok).toBe(false);
+    expect((result as { code: string }).code).toBe("version_conflict");
+  });
+
+  it("makes no DB update on version_conflict", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const staleUpdatedAt = "2025-12-31T00:00:00.000Z";
+
+    const updateSpy = vi.fn().mockReturnThis();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "documents") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          is: vi.fn().mockReturnThis(),
+          update: updateSpy,
+          single: vi.fn().mockResolvedValue({
+            data: makeDocRow({ updated_at: rowUpdatedAt }),
+            error: null,
+          }),
+        };
+      }
+      return {};
+    });
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: staleUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    // Verify it's actually a conflict (not some earlier refusal)
+    expect(result.ok).toBe(false);
+    expect((result as { code: string }).code).toBe("version_conflict");
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("writes no audit row on version_conflict", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const staleUpdatedAt = "2025-12-31T00:00:00.000Z";
+    setupDocMock(makeDocRow({ updated_at: rowUpdatedAt }));
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: staleUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    expect(result.ok).toBe(false);
+    expect((result as { code: string }).code).toBe("version_conflict");
+    expect(vi.mocked(writeAuditRow)).not.toHaveBeenCalled();
+  });
+
+  it("does not use a daily large-drop allowance on version_conflict (two allowed drops still succeed after conflicts)", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const staleUpdatedAt = "2025-12-31T00:00:00.000Z";
+
+    // Three conflict attempts (large drops — >50% — with stale updatedAt)
+    for (let i = 0; i < 3; i++) {
+      mockFrom.mockReset();
+      // After mockReset the ratelimiter mock is gone — restore it
+      vi.mocked(checkAdminWriteLimit).mockResolvedValue({ ok: true } as never);
+      setupDocMock(makeDocRow({ updated_at: rowUpdatedAt, price_cents: 100000 }));
+      const conflict = await changeDocumentPrice({
+        documentId: DOC_ID,
+        newPriceLkr: 400, // >50% drop
+        confirmedLargeChange: true,
+        authenticatorCode: "123456",
+        updatedAt: staleUpdatedAt,
+      } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+      // Each must be a conflict (verify the counter was not consumed)
+      expect(conflict.ok).toBe(false);
+      expect((conflict as { code: string }).code).toBe("version_conflict");
+    }
+
+    expect(checkPriceDropLimit).not.toHaveBeenCalled();
+
+    // Now two large drops with the correct updatedAt must still succeed
+    let successCount = 0;
+    for (let i = 0; i < 2; i++) {
+      mockFrom.mockReset();
+      vi.mocked(checkAdminWriteLimit).mockResolvedValue({ ok: true } as never);
+      setupDocMock(makeDocRow({ updated_at: rowUpdatedAt, price_cents: 100000 }), {
+        data: { id: DOC_ID, price_cents: 40000, updated_at: `2026-01-0${i + 2}T00:00:00.000Z` },
+        error: null,
+      });
+      const r = await changeDocumentPrice({
+        documentId: DOC_ID,
+        newPriceLkr: 400,
+        confirmedLargeChange: true,
+        authenticatorCode: "123456",
+        updatedAt: rowUpdatedAt,
+      } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+      if (r.ok) successCount++;
+      else expect((r as { code: string }).code).not.toBe("rate_limited");
+    }
+    expect(successCount).toBe(2);
+  });
+});
+
+describe("changeDocumentPrice — B2: omitted updatedAt behaves as before", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("proceeds without updatedAt and returns updated price", async () => {
+    setupDocMock(makeDocRow({ price_cents: 100000 }), {
+      data: { id: DOC_ID, price_cents: 120000, updated_at: "2026-01-02T00:00:00.000Z" },
+      error: null,
+    });
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1200,
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      // updatedAt intentionally omitted
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.newPriceCents).toBe(120000);
+    }
+  });
+});
+
+describe("changeDocumentPrice — B2: invalid updatedAt string", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("returns validation_failed for a non-ISO updatedAt string and does not throw", async () => {
+    let threw = false;
+    let result: Awaited<ReturnType<typeof changeDocumentPrice>> | undefined;
+
+    try {
+      result = await changeDocumentPrice({
+        documentId: DOC_ID,
+        newPriceLkr: 1200,
+        confirmedLargeChange: false,
+        authenticatorCode: "123456",
+        updatedAt: "not-a-date",
+      } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+    } catch {
+      threw = true;
+    }
+
+    expect(threw).toBe(false);
+    expect(result).toBeDefined();
+    // Unconditional: must be validation_failed, not any other code
+    expect(result!.ok).toBe(false);
+    expect((result as { code: string }).code).toBe("validation_failed");
+  });
+});
+
+describe("changeDocumentPrice — B2: mismatch with large unconfirmed change returns version_conflict not confirm_large_change", () => {
+  beforeEach(setupB2BeforeEach);
+
+  it("returns version_conflict (not confirm_large_change) when updatedAt is stale and change is large", async () => {
+    const rowUpdatedAt = "2026-01-01T00:00:00.000Z";
+    const staleUpdatedAt = "2025-12-31T00:00:00.000Z";
+    // version_conflict must be checked before large-change guard
+    setupDocMock(makeDocRow({ updated_at: rowUpdatedAt, price_cents: 100000 }));
+
+    const result = await changeDocumentPrice({
+      documentId: DOC_ID,
+      newPriceLkr: 1510, // >50% increase — would trigger confirm_large_change without the check
+      confirmedLargeChange: false,
+      authenticatorCode: "123456",
+      updatedAt: staleUpdatedAt,
+    } as Parameters<typeof changeDocumentPrice>[0] & { updatedAt?: string });
+
+    expect(result.ok).toBe(false);
+    expect((result as { code: string }).code).toBe("version_conflict");
+    // confirm_large_change must NOT appear
+    if ("reason" in result) {
+      expect((result as { reason?: string }).reason).not.toBe("confirm_large_change");
+    }
   });
 });

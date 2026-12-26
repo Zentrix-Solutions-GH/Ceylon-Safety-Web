@@ -6,12 +6,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PublishPanel } from "../PublishPanel";
 import type { SetDocumentStatusResult } from "@/types/document";
 
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   setDocumentStatus: vi.fn(),
   countArticleRefs: vi.fn(),
 }));
 
-import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions";
+import { setDocumentStatus, countArticleRefs } from "@/lib/admin/actions/document-edit";
 
 const mockSet = setDocumentStatus as ReturnType<typeof vi.fn>;
 const mockCount = countArticleRefs as ReturnType<typeof vi.fn>;
@@ -221,5 +221,117 @@ describe("PublishPanel", () => {
       )
     ).toBeInTheDocument();
     expect(onStatusChange).not.toHaveBeenCalled();
+  });
+
+  // L-008 F6: rejected server action (promise rejection) clears busy state and shows errors.unknown
+  it("L-008 F6: publish — promise rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockSet.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} />);
+    const publishBtn = screen.getByRole("button", { name: "Publish" });
+    await user.click(publishBtn);
+
+    // Busy state must clear — button re-enabled
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Publish" })).not.toBeDisabled()
+    );
+    // errors.unknown shown
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("L-008 F6: hide — promise rejection on countArticleRefs clears busy and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockCount.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} status="published" />);
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Hide" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("L-008 F6: setDocumentStatus rejection on hide clears busy and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockCount.mockResolvedValue({ ok: true, count: 0 });
+    mockSet.mockRejectedValue(new Error("Network error"));
+
+    render(<PublishPanel {...BASE_PROPS} status="published" onStatusChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Hide" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("missing list names the file as well as the language, once each", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSet.mockResolvedValue({
+      ok: false, code: "validation_failed", reason: "files_missing",
+      missing: ["price", "category", "full:en", "preview:en"],
+    } satisfies SetDocumentStatusResult);
+    render(<PublishPanel {...BASE_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+
+    const items = (await screen.findAllByRole("listitem")).map((li) => li.textContent);
+    expect(items).toEqual(["Price", "Category", "English: PowerPoint file", "English: Preview 1"]);
+    expect(consoleError).not.toHaveBeenCalled(); // no duplicate React keys
+    consoleError.mockRestore();
+  });
+
+  it("a reached write limit says so", async () => {
+    const user = userEvent.setup();
+    mockSet.mockResolvedValue({ ok: false, code: "rate_limited" } satisfies SetDocumentStatusResult);
+    render(<PublishPanel {...BASE_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByText("Too many requests. Please wait and try again.")).toBeInTheDocument();
+  });
+
+  describe("hide warning for a document used in articles", () => {
+    async function openWarning(onStatusChange = vi.fn()) {
+      const user = userEvent.setup();
+      mockCount.mockResolvedValue({ ok: true, count: 3 });
+      render(<PublishPanel {...BASE_PROPS} status="published" onStatusChange={onStatusChange} />);
+      await user.click(screen.getByRole("button", { name: "Hide" }));
+      await screen.findByRole("dialog");
+      return { user, onStatusChange };
+    }
+
+    it("'Hide document' hides it and closes the warning", async () => {
+      const { user, onStatusChange } = await openWarning();
+      mockSet.mockResolvedValue({ ok: true, documentId: "doc-1", updatedAt: "2026-11-02T00:00:00Z" });
+      await user.click(screen.getByRole("button", { name: "Hide document" }));
+      await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith("hidden", "2026-11-02T00:00:00Z"));
+      expect(mockSet).toHaveBeenCalledTimes(1);
+      expect(mockSet).toHaveBeenCalledWith("doc-1", "hide", "2026-11-01T00:00:00Z");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("Cancel closes the warning and hides nothing", async () => {
+      const { user, onStatusChange } = await openWarning();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockSet).not.toHaveBeenCalled();
+      expect(onStatusChange).not.toHaveBeenCalled();
+    });
+
+    it("a lost permission shows the denial and changes nothing", async () => {
+      const { user, onStatusChange } = await openWarning();
+      mockSet.mockResolvedValue({ ok: false, code: "not_allowed" });
+      await user.click(screen.getByRole("button", { name: "Hide document" }));
+      expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
+      expect(onStatusChange).not.toHaveBeenCalled();
+    });
+
+    it("shows the cache warning after a hide", async () => {
+      const { user } = await openWarning();
+      mockSet.mockResolvedValue({ ok: true, documentId: "doc-1", updatedAt: "2026-11-02T00:00:00Z", purgeWarning: "x" });
+      await user.click(screen.getByRole("button", { name: "Hide document" }));
+      expect(await screen.findByText("Saved, but the cache could not be cleared. It will expire on its own.")).toBeInTheDocument();
+    });
   });
 });

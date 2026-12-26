@@ -120,7 +120,7 @@ describe("SideAdColumn — sticky wrapper (AC4)", () => {
 describe("Articles page aside classes (AC4)", () => {
   it("articles list page aside has hidden and xl:block classes", async () => {
     const { default: ArticlesPage } = await import(
-      "@/app/(public)/articles/page"
+      "@/app/(public)/articles/(list)/page"
     );
     const ui = await ArticlesPage({ searchParams: Promise.resolve({}) });
     const { container } = render(ui as React.ReactElement);

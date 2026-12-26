@@ -6,11 +6,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PriceDialog } from "../PriceDialog";
 import type { ChangeDocumentPriceResult } from "@/types/document";
 
-vi.mock("@/lib/admin/actions", () => ({
+vi.mock("@/lib/admin/actions/document-edit", () => ({
   changeDocumentPrice: vi.fn(),
 }));
 
-import { changeDocumentPrice } from "@/lib/admin/actions";
+import { changeDocumentPrice } from "@/lib/admin/actions/document-edit";
 const mockChange = changeDocumentPrice as ReturnType<typeof vi.fn>;
 
 const BASE_PROPS = {
@@ -164,5 +164,73 @@ describe("PriceDialog", () => {
 
     await waitFor(() => expect(onPriceChange).toHaveBeenCalledWith(120000, "2026-11-02T00:00:00Z"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  // L-008 F4: PriceDialog sends updatedAt to changeDocumentPrice
+  it("L-008 F4: sends updatedAt prop to changeDocumentPrice", async () => {
+    const user = userEvent.setup();
+    render(<PriceDialog {...BASE_PROPS} updatedAt="2026-11-01T00:00:00Z" />);
+
+    mockChange.mockResolvedValue({
+      ok: true,
+      documentId: "doc-1",
+      newPriceCents: 120000,
+      updatedAt: "2026-11-02T00:00:00Z",
+    } satisfies ChangeDocumentPriceResult);
+
+    await user.click(screen.getByRole("button", { name: "Change price" }));
+    const input = screen.getByPlaceholderText("Enter new price in LKR");
+    await user.tripleClick(input);
+    await user.type(input, "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+
+    await waitFor(() =>
+      expect(mockChange).toHaveBeenCalledWith(
+        expect.objectContaining({ updatedAt: "2026-11-01T00:00:00Z" })
+      )
+    );
+  });
+
+  // L-008 F6: promise rejection clears busy state and shows errors.unknown
+  it("L-008 F6: promise rejection clears busy state and shows errors.unknown", async () => {
+    const user = userEvent.setup();
+    mockChange.mockRejectedValue(new Error("Network error"));
+
+    render(<PriceDialog {...BASE_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Change price" }));
+
+    const input = screen.getByPlaceholderText("Enter new price in LKR");
+    await user.tripleClick(input);
+    await user.type(input, "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+
+    // Button re-enabled (not stuck in saving state)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm change" })).not.toBeDisabled()
+    );
+    expect(await screen.findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+  });
+
+  it("EC7: a lost permission shows the denial and keeps the old price", async () => {
+    const user = await openDialog();
+    mockChange.mockResolvedValue({ ok: false, code: "not_allowed" } satisfies ChangeDocumentPriceResult);
+    await user.type(screen.getByPlaceholderText("Enter new price in LKR"), "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
+    expect(BASE_PROPS.onPriceChange).not.toHaveBeenCalled();
+  });
+
+  it("EC9: the daily drop limit says when to try again", async () => {
+    const user = await openDialog();
+    mockChange.mockResolvedValue({ ok: false, code: "rate_limited", reason: "daily_drop_limit" } satisfies ChangeDocumentPriceResult);
+    await user.type(screen.getByPlaceholderText("Enter new price in LKR"), "1200");
+    await user.type(screen.getByPlaceholderText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm change" }));
+    expect(await screen.findByText(
+      "You have already lowered prices by more than 50% twice today. Try again after 5:30 AM Sri Lanka time.",
+    )).toBeInTheDocument();
   });
 });

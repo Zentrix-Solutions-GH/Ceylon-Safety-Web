@@ -35,6 +35,7 @@ vi.mock("@/lib/auth/server", () => ({
   }),
 }));
 
+vi.mock("@/lib/alerts/owner-alert", () => ({ alertOwnerOfStaffChange: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
   writeDenied: vi.fn().mockResolvedValue(undefined),
@@ -75,7 +76,7 @@ beforeEach(() => {
   mockFrom.mockImplementation((table: string) => {
     if (table === "documents") {
       const inner = { single: vi.fn().mockResolvedValue({ data: { id: DOC_ID }, error: null }) };
-      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue(inner) }) }) };
+      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ ...inner, is: vi.fn().mockReturnValue(inner) }) }) };
     }
     // document_files: handles select (version lookup + complete fetch) and insert
     return {

@@ -3,7 +3,7 @@ import { getDocument } from "@/lib/admin/actions/documents";
 import { listCategories } from "@/lib/articles/listCategories";
 import AdminLoadError from "@/components/admin/AdminLoadError";
 import { t } from "@/messages/en";
-import { DocumentForm } from "@/components/admin/DocumentForm";
+import { DocumentEditPanels } from "@/components/admin/DocumentEditPanels";
 
 export const metadata = { robots: "noindex,nostore" };
 
@@ -37,8 +37,7 @@ export default async function EditDocumentPage({ params }: PageProps) {
   }
 
   return (
-    <DocumentForm
-      mode="edit"
+    <DocumentEditPanels
       document={docResult.document}
       categories={categories}
     />

@@ -25,6 +25,7 @@ vi.mock("@/lib/r2/storage", () => ({
   deleteObject: vi.fn(),
 }));
 
+vi.mock("@/lib/alerts/owner-alert", () => ({ alertOwnerOfStaffChange: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
   writeDenied:   vi.fn().mockResolvedValue(undefined),
@@ -75,7 +76,7 @@ function setupAllowedMocks() {
     if (table === "documents") {
       // startDocumentFileUpload: .eq("id", ...).is("deleted_at", null).single()
       const docSingle = { single: vi.fn().mockResolvedValue({ data: { id: DOC_ID }, error: null }) };
-      const docIs = { is: vi.fn().mockReturnValue(docSingle) };
+      const docIs = { ...docSingle, is: vi.fn().mockReturnValue(docSingle) };
       const docEq = { eq: vi.fn().mockReturnValue(docIs) };
       return { select: vi.fn().mockReturnValue(docEq) };
     }

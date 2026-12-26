@@ -40,8 +40,12 @@ vi.mock("@/lib/audit/index", () => ({
   writeDenied: vi.fn().mockResolvedValue(undefined),
 }));
 
+const mockAlert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/alerts/owner-alert", () => ({ alertOwnerOfStaffChange: mockAlert }));
+
 import { completeDocumentFileUpload } from "@/lib/documents/upload";
 import { requireStaff } from "@/lib/auth/server";
+import { writeAuditRow } from "@/lib/audit/index";
 import { headObject, getObjectBytes, deleteObject } from "@/lib/r2/storage";
 
 const mockHeadObject = vi.mocked(headObject);
@@ -255,5 +259,79 @@ describe("completeDocumentFileUpload — EC9, EC10, EC11", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe("upload_failed");
+  });
+});
+
+// Admin panel design: replacing a language file of a published document alerts the owner.
+describe("completeDocumentFileUpload — owner alert on a replaced file", () => {
+  function setup(kind: "full" | "preview", doc: { data: unknown; error?: unknown }) {
+    setupPendingRow(kind, kind === "full" ? "pptx" : "png");
+    const files = mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation((table: string) =>
+      table === "documents"
+        ? { select: () => ({ eq: () => ({ single: async () => ({ error: null, ...doc }) }) }) }
+        : files(table));
+    mockHeadObject.mockResolvedValue({ contentLength: 1000 });
+    mockGetObjectBytes.mockResolvedValue(kind === "full" ? PPTX_MAGIC : PNG_MAGIC);
+  }
+  const published = { data: { title: "Fire Checklist", status: "published" } };
+
+  it("alerts when a PowerPoint of a published document is replaced", async () => {
+    setup("full", published);
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+    expect(mockAlert).toHaveBeenCalledWith("document.language_file_replace", expect.objectContaining({ id: "actor-uuid-0001" }), expect.objectContaining({
+      auditRowId: `file-${FILE_ID}`,
+      field: "File of Fire Checklist (en)",
+      oldValue: "previous file",
+      newValue: "version 1",
+    }));
+  });
+
+  it("alerts for a hidden document too: hiding first must not avoid the alert", async () => {
+    setup("full", { data: { title: "T", status: "hidden" } });
+    await completeDocumentFileUpload(FILE_ID);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("still alerts when the audit row cannot be written, because the file is already live", async () => {
+    setup("full", published);
+    vi.mocked(writeAuditRow).mockRejectedValueOnce(new Error("audit down"));
+    await expect(completeDocumentFileUpload(FILE_ID)).rejects.toThrow("audit down");
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("never puts the file key in the alert", async () => {
+    setup("full", published);
+    await completeDocumentFileUpload(FILE_ID);
+    expect(JSON.stringify(mockAlert.mock.calls)).not.toContain(KEY);
+  });
+
+  it.each([
+    ["a draft document", "full" as const, { data: { title: "T", status: "draft" } }],
+    ["a preview image", "preview" as const, published],
+  ])("sends nothing for %s", async (_name, kind, doc) => {
+    setup(kind, doc);
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the new file was not activated", async () => {
+    setup("full", published);
+    mockRpc.mockResolvedValue({ error: { message: "db" } });
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(false);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it("alerts anyway when the document status cannot be read", async () => {
+    setup("full", { data: null, error: { message: "db" } });
+    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for documents.*", async () => {
+    vi.mocked(requireStaff).mockResolvedValueOnce({ ok: false, code: "not_allowed" });
+    await completeDocumentFileUpload(FILE_ID);
+    expect(requireStaff).toHaveBeenCalledWith("documents.*");
   });
 });

@@ -41,7 +41,7 @@ function makeCard(n: number): ArticleCard {
   };
 }
 
-import ArticlesPageDefault, { generateMetadata } from "@/app/(public)/articles/page";
+import ArticlesPageDefault, { generateMetadata } from "@/app/(public)/articles/(list)/page";
 
 async function ArticlesPage(props: { searchParams: Record<string, string> }) {
   // Next 15 searchParams may be a Promise; pass plain object directly

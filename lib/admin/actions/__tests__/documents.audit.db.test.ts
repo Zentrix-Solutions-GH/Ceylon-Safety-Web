@@ -128,12 +128,11 @@ describe.skipIf(!ENABLED)("document actions — audit rows (requires local Supab
   });
 
   it("AC10: changeDocumentPrice writes a price.change audit row", async () => {
-    const { saveDocument, changeDocumentPrice, _resetDailyDropCountForTest } = await import(
+    const { saveDocument, changeDocumentPrice } = await import(
       "@/lib/admin/actions/documents"
     );
     const { createSupabaseServiceRoleClient } = await import("@/lib/supabase/server");
     const supabase = createSupabaseServiceRoleClient();
-    _resetDailyDropCountForTest(ACTOR_ID);
 
     const created = await saveDocument({
       title: "Audit Test Price AC10",

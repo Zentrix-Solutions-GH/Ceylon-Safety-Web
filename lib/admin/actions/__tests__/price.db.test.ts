@@ -78,10 +78,9 @@ describe.skipIf(!ENABLED)("changeDocumentPrice — orders untouched (requires lo
 
   it("AC9: changeDocumentPrice updates documents.price_cents and leaves order_items untouched", async () => {
     if (!docId) return;
-    const { changeDocumentPrice, _resetDailyDropCountForTest } = await import("@/lib/admin/actions/documents");
+    const { changeDocumentPrice } = await import("@/lib/admin/actions/documents");
     const { createSupabaseServiceRoleClient } = await import("@/lib/supabase/server");
     const supabase = createSupabaseServiceRoleClient();
-    _resetDailyDropCountForTest("02000010-0000-0000-0000-000000000003");
 
     // Count order_items for this document before the price change
     const { count: beforeCount } = await supabase
@@ -116,10 +115,9 @@ describe.skipIf(!ENABLED)("changeDocumentPrice — orders untouched (requires lo
 
   it("AC9: the returned newPriceCents matches what was stored (no silent rounding)", async () => {
     if (!docId) return;
-    const { changeDocumentPrice, _resetDailyDropCountForTest } = await import("@/lib/admin/actions/documents");
+    const { changeDocumentPrice } = await import("@/lib/admin/actions/documents");
     const { createSupabaseServiceRoleClient } = await import("@/lib/supabase/server");
     const supabase = createSupabaseServiceRoleClient();
-    _resetDailyDropCountForTest("02000010-0000-0000-0000-000000000003");
 
     const result = await changeDocumentPrice({
       documentId: docId,

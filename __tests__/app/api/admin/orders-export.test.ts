@@ -69,7 +69,7 @@ vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: mockWriteAuditRow,
 }));
 vi.mock("@/lib/alerts/owner-alert", () => ({
-  sendOwnerAlert: mockSendOwnerAlert,
+  sendStaffAlert: mockSendOwnerAlert,
 }));
 vi.mock("@/lib/admin/export/csv-rate-limit", () => ({
   checkExportRateLimit: mockCheckExportRateLimit,
@@ -329,9 +329,18 @@ describe("AC5: owner alert triggered", () => {
     const res = await GET("/api/admin/orders-export?from=2026-11-01&to=2026-11-30");
     await res.text(); // drain stream so async callbacks fire
     expect(mockSendOwnerAlert).toHaveBeenCalledWith(
-      "order.csv_export",
-      expect.any(Object),
-    );
+      "order.csv_export", SUPER_ADMIN_USER, expect.any(Object));
+  });
+
+  // The email log skips an id it has already seen, so a shared id would hide every later export.
+  it("gives every export its own alert id, and says who did it", async () => {
+    okAuth(ADMIN_USER);
+    mockDb([makeRow()]);
+    for (let i = 0; i < 2; i++) await (await GET("/api/admin/orders-export?from=2026-11-01&to=2026-11-30")).text();
+    const [first, second] = mockSendOwnerAlert.mock.calls;
+    expect(first![1]).toEqual(ADMIN_USER);
+    expect(first![2].auditRowId).toMatch(/^export-/);
+    expect(second![2].auditRowId).not.toBe(first![2].auditRowId);
   });
 
   it("owner alert failure does not fail the response", async () => {

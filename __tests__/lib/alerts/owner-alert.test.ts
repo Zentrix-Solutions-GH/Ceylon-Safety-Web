@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const { mockAfter } = vi.hoisted(() => ({ mockAfter: vi.fn() }));
+vi.mock("next/server", () => ({ after: mockAfter }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServiceRoleClient: vi.fn(),
 }));
@@ -16,7 +18,7 @@ vi.mock("@/lib/alerts/email-budget", () => ({
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/resend/client";
 import { isBudgetExceeded, isSecurityAlert } from "@/lib/alerts/email-budget";
-import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
+import { sendOwnerAlert, alertOwnerOfStaffChange, sendStaffAlert } from "@/lib/alerts/owner-alert";
 
 const mockSendEmail = sendEmail as ReturnType<typeof vi.fn>;
 const mockIsBudgetExceeded = isBudgetExceeded as ReturnType<typeof vi.fn>;
@@ -448,5 +450,76 @@ describe("EC3 double-fault: both sendEmail and holdAlert throw", () => {
         changedAt: "2026-11-24T15:00:00Z",
       })
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("alertOwnerOfStaffChange (L-008)", () => {
+  const user = { id: "user-1", claimedRole: "admin" as const };
+  const detail = { auditRowId: "price-1", changedAt: "2026-12-26T00:00:00Z", field: "Price", oldValue: "2", newValue: "1" };
+  const mockClient = createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>;
+
+  function useProfile(profile: { data: unknown; error?: unknown }) {
+    const settings = makeDb("owner@example.com", null);
+    const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ error: null, ...profile }) };
+    const from = vi.fn((table: string) => (table === "profiles" ? chain : settings.from(table)));
+    mockClient.mockReturnValue({ from });
+    return from;
+  }
+  const runAfter = () => mockAfter.mock.calls[0]![0]() as Promise<void>;
+
+  it("does nothing until the reply has been sent, so mail never delays the admin", async () => {
+    const from = useProfile({ data: { display_name: "Nimal Perera" } });
+    expect(alertOwnerOfStaffChange("price.drop_over_50pct", user, detail)).toBeUndefined();
+    expect(mockAfter).toHaveBeenCalledOnce();
+    expect(from).not.toHaveBeenCalled();
+    await runAfter();
+    expect(mockSendEmail).toHaveBeenCalledOnce();
+  });
+
+  // Staff can edit their own display name, so the name alone could point at someone else.
+  it("names the person who made the change, with role and id", async () => {
+    useProfile({ data: { display_name: "Nimal Perera" } });
+    alertOwnerOfStaffChange("price.drop_over_50pct", user, detail);
+    await runAfter();
+    expect(mockSendEmail.mock.calls[0]![0].html).toContain("Changed by: Nimal Perera (admin:user-1)");
+  });
+
+  it.each([
+    ["the name is empty", { data: { display_name: " " } }],
+    ["there is no profile", { data: null }],
+    ["the name cannot be read", { data: null, error: { message: "db" } }],
+  ])("shows role and id when %s", async (_n, profile) => {
+    useProfile(profile);
+    alertOwnerOfStaffChange("price.drop_over_50pct", user, detail);
+    await runAfter();
+    expect(mockSendEmail.mock.calls[0]![0].html).toContain("Changed by: admin:user-1");
+  });
+
+  it("logs each alert under its own id, so the second is not taken for a repeat", async () => {
+    useProfile({ data: { display_name: "Nimal Perera" } });
+    for (const auditRowId of ["export-a", "export-b"]) await sendStaffAlert("order.csv_export", user, { ...detail, auditRowId });
+    expect(mockSendEmail.mock.calls.map(([mail]) => mail.relatedId)).toEqual(["export-a", "export-b"]);
+  });
+
+  it("shows a Super Admin as Support, never by name", async () => {
+    useProfile({ data: { display_name: "Nimal Perera" } });
+    alertOwnerOfStaffChange("price.drop_over_50pct", { id: "user-1", claimedRole: "super_admin" }, detail);
+    await runAfter();
+    const mail = mockSendEmail.mock.calls[0]![0];
+    expect(mail.html).toContain("Changed by: Support");
+    expect(mail.html + mail.text).not.toContain("Nimal");
+  });
+
+  it("never fails the change, and logs no personal data", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockClient.mockImplementation(() => { throw new Error("Nimal Perera nimal@example.com"); });
+    alertOwnerOfStaffChange("price.drop_over_50pct", user, detail);
+    await expect(runAfter()).resolves.toBeUndefined();
+    mockAfter.mockImplementationOnce(() => { throw new Error("no request"); });
+    expect(() => alertOwnerOfStaffChange("price.drop_over_50pct", user, detail)).not.toThrow();
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain("imal");
+    log.mockRestore();
+    mockClient.mockReset();
   });
 });

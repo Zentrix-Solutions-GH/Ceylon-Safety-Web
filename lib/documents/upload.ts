@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "crypto";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow, writeDenied } from "@/lib/audit/index";
+import { alertOwnerOfStaffChange } from "@/lib/alerts/owner-alert";
 import { checkAdminWriteLimit } from "@/lib/ratelimit/index";
 import { r2Config, PPTX_MAX_BYTES, PREVIEW_MAX_BYTES } from "@/lib/config";
 import {
@@ -11,6 +12,8 @@ import {
   getObjectBytes,
   deleteObject,
 } from "@/lib/r2/storage";
+import { z } from "zod";
+import { startUploadSchema } from "@/lib/validation/document";
 import type {
   DocumentLanguage,
   DocumentFileKind,
@@ -86,6 +89,11 @@ export async function startDocumentFileUpload(
   // Rate limit (AC10)
   const rl = await checkAdminWriteLimit(auth.user.id);
   if (!rl.ok) return { ok: false, code: "rate_limited" };
+
+  // Callable from the browser, so the TypeScript types are not enough.
+  if (!startUploadSchema.safeParse(input).success) {
+    return { ok: false, code: "unknown", reason: "invalid_input" };
+  }
 
   // Input validation (AC2)
   if (!VALID_LANGUAGES.includes(input.language)) {
@@ -206,6 +214,7 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
     await writeDenied("unknown", "document_files", "complete").catch(() => {});
     return { ok: false, code: "not_allowed" };
   }
+  if (!z.guid().safeParse(fileId).success) return { ok: false, code: "not_found" };
 
   const cfg = r2Config();
   if (!cfg) return { ok: false, code: "unknown", reason: "r2_not_configured" };
@@ -270,6 +279,27 @@ export async function completeDocumentFileUpload(fileId: string): Promise<Upload
   });
 
   if (rpcErr) return { ok: false, code: "unknown", reason: rpcErr.message };
+
+  // Only a draft can be missing PowerPoint files, so elsewhere a new one is a replacement:
+  // tell the owner (admin panel design 6.5). Hidden documents count too, otherwise
+  // hide, replace, publish would avoid the alert. An unreadable status also alerts.
+  // Before the audit row: if that write throws, the file is still live.
+  if (row.kind === "full") {
+    const { data: doc } = await supabase
+      .from("documents")
+      .select("title, status")
+      .eq("id", row.document_id)
+      .single();
+    if (doc?.status !== "draft") {
+      alertOwnerOfStaffChange("document.language_file_replace", auth.user, {
+        auditRowId: `file-${fileId}`,
+        changedAt: new Date().toISOString(),
+        field: `File of ${doc?.title ?? row.document_id} (${row.language})`,
+        oldValue: "previous file",
+        newValue: `version ${row.version}`,
+      });
+    }
+  }
 
   // Audit (AC8)
   await writeAuditRow({

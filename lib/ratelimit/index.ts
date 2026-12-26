@@ -235,3 +235,16 @@ export function checkAdminDestructiveLimit(actorId: string): Promise<RateLimitRe
     mode: "open",
   });
 }
+
+// Price drops over 50%: at most 2 per staff member per UTC day (admin panel design section 9).
+// Mode: closed — the limit protects revenue, so an Upstash outage refuses the drop.
+// A drop that then fails to save still counts; a refused drop is safer than one too many.
+export function checkPriceDropLimit(actorId: string): Promise<RateLimitResult> {
+  return checkRateLimit({
+    limitName: "price-drop",
+    key: `${actorId}:${new Date().toISOString().slice(0, 10)}`,
+    maxCount: 2,
+    windowSeconds: 86_400,
+    mode: "closed",
+  });
+}
