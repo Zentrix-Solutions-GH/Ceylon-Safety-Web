@@ -13,8 +13,7 @@ interface PageProps {
 
 export const revalidate = 60;
 
-// Lets Next cache each page after its first visit. Without it the page streams on every
-// request, and a missing document would answer 200 instead of 404.
+// Lets Next cache each page after its first visit; without it `revalidate` has no effect.
 export function generateStaticParams() {
   return [];
 }

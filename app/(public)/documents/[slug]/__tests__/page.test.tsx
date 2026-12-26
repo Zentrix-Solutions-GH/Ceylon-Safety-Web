@@ -109,7 +109,7 @@ describe("/documents/[slug]", () => {
     });
   });
 
-  it("is built on first visit and cached, so missing pages answer 404 and not 200", () => {
+  it("is built on first visit and then cached", () => {
     expect(generateStaticParams()).toEqual([]);
   });
 
