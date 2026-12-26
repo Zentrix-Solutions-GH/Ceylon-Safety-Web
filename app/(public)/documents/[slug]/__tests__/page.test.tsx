@@ -1,21 +1,21 @@
 // L-008: standalone document page — direct visits, shared links, sitemap, home and article cards.
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import React from "react";
+import React, { StrictMode } from "react";
 import type { PublicDocument } from "@/types/document";
 
 vi.mock("@/lib/config.public", () => ({
   publicConfig: { mediaCdnUrl: "https://cdn.test", appUrl: "https://ceylonsafety.com" },
 }));
 
-const m = vi.hoisted(() => ({ get: vi.fn(), addToCart: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ get: vi.fn(), addToCart: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/documents/public", () => ({ getPublicDocument: m.get }));
 vi.mock("@/app/actions/cart", () => ({ addToCart: m.addToCart }));
 vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
   permanentRedirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
-  useRouter: () => ({ push: m.push, refresh: m.refresh }),
+  useRouter: () => ({ push: m.push, replace: m.replace, refresh: m.refresh }),
 }));
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => React.createElement("img", { src, alt }),
@@ -62,7 +62,55 @@ describe("/documents/[slug]", () => {
     m.addToCart.mockResolvedValue({ ok: false, code: "not_signed_in" });
     await show();
     await user.click(screen.getByRole("button", { name: /buy now/i }));
-    await waitFor(() => expect(m.push).toHaveBeenCalledWith("/sign-in?next=%2Fdocuments%2Ffire-checklist"));
+    await waitFor(() => expect(m.push).toHaveBeenCalledWith(`/sign-in?next=${encodeURIComponent("/documents/fire-checklist?add=doc-1&lang=en")}`));
+  });
+
+  describe("back from sign-in with ?add=", () => {
+    afterEach(() => window.history.replaceState(null, "", "/"));
+    const arrive = async (query: string) => {
+      window.history.replaceState(null, "", `/documents/fire-checklist?${query}`);
+      return render(<StrictMode>{await DocumentPage(props())}</StrictMode>);
+    };
+
+    it("adds the chosen language once, cleans the address and says so", async () => {
+      m.addToCart.mockResolvedValue({ ok: true });
+      await arrive("add=doc-1&lang=si&ref=mail");
+      expect(await screen.findByText("Added to cart")).toBeInTheDocument();
+      expect(m.addToCart).toHaveBeenCalledTimes(1);
+      expect(m.addToCart).toHaveBeenCalledWith("doc-1", "si");
+      expect(m.replace).toHaveBeenCalledTimes(1);
+      expect(m.replace).toHaveBeenCalledWith("/documents/fire-checklist?ref=mail", { scroll: false });
+    });
+
+    it("says when it is already in the cart", async () => {
+      m.addToCart.mockResolvedValue({ ok: false, code: "already_in_cart" });
+      await arrive("add=doc-1&lang=en");
+      expect(await screen.findByRole("status")).toHaveTextContent(/already/i);
+    });
+
+    it("does not send someone who is still signed out round in a circle", async () => {
+      m.addToCart.mockResolvedValue({ ok: false, code: "not_signed_in" });
+      await arrive("add=doc-1&lang=en");
+      await waitFor(() => expect(screen.getByRole("button", { name: /add to cart/i })).toBeEnabled());
+      expect(m.addToCart).toHaveBeenCalledTimes(1);
+      expect(m.push).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another document", "add=doc-2&lang=en"],
+      ["a language it is not sold in", "add=doc-1&lang=ta"],
+      ["no language", "add=doc-1"],
+    ])("adds nothing for %s, but still cleans the address", async (_n, query) => {
+      await arrive(query);
+      await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/documents/fire-checklist", { scroll: false }));
+      expect(m.addToCart).not.toHaveBeenCalled();
+    });
+
+    it("does nothing on a normal visit", async () => {
+      await arrive("ref=mail");
+      expect(m.addToCart).not.toHaveBeenCalled();
+      expect(m.replace).not.toHaveBeenCalled();
+    });
   });
 
   it("cannot be bought when it is unavailable", async () => {

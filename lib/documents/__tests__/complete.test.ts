@@ -41,8 +41,7 @@ vi.mock("@/lib/audit/index", () => ({
 }));
 
 const mockAlert = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: mockAlert }));
-beforeEach(() => mockAlert.mockResolvedValue(undefined));
+vi.mock("@/lib/alerts/owner-alert", () => ({ alertOwnerOfStaffChange: mockAlert }));
 
 import { completeDocumentFileUpload } from "@/lib/documents/upload";
 import { requireStaff } from "@/lib/auth/server";
@@ -281,9 +280,8 @@ describe("completeDocumentFileUpload — owner alert on a replaced file", () => 
     setup("full", published);
     expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
     expect(mockAlert).toHaveBeenCalledTimes(1);
-    expect(mockAlert).toHaveBeenCalledWith("document.language_file_replace", expect.objectContaining({
+    expect(mockAlert).toHaveBeenCalledWith("document.language_file_replace", expect.objectContaining({ id: "actor-uuid-0001" }), expect.objectContaining({
       auditRowId: `file-${FILE_ID}`,
-      actorId: "actor-uuid-0001",
       field: "File of Fire Checklist (en)",
       oldValue: "previous file",
       newValue: "version 1",
@@ -329,12 +327,6 @@ describe("completeDocumentFileUpload — owner alert on a replaced file", () => 
     setup("full", { data: null, error: { message: "db" } });
     expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
     expect(mockAlert).toHaveBeenCalledTimes(1);
-  });
-
-  it("still reports success when the alert itself fails", async () => {
-    setup("full", published);
-    mockAlert.mockRejectedValueOnce(new Error("mail down"));
-    expect((await completeDocumentFileUpload(FILE_ID)).ok).toBe(true);
   });
 
   it("asks for documents.*", async () => {

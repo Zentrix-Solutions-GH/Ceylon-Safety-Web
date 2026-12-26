@@ -23,7 +23,7 @@ vi.mock("@/lib/r2/storage", () => ({
   deleteObject: vi.fn(),
 }));
 
-vi.mock("@/lib/alerts/owner-alert", () => ({ sendOwnerAlert: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/lib/alerts/owner-alert", () => ({ alertOwnerOfStaffChange: vi.fn() }));
 vi.mock("@/lib/audit/index", () => ({
   writeAuditRow: vi.fn().mockResolvedValue(undefined),
   writeDenied:   vi.fn().mockResolvedValue(undefined),

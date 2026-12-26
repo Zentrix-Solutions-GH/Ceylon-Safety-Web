@@ -5,7 +5,7 @@ import { requireStepUp } from "@/lib/auth/step-up";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { checkAdminWriteLimit, checkPriceDropLimit } from "@/lib/ratelimit/index";
-import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
+import { alertOwnerOfStaffChange } from "@/lib/alerts/owner-alert";
 import { formatPrice } from "@/lib/utils/price";
 import { generateSlug, RESERVED_SLUGS } from "@/lib/content/slug";
 import { z } from "zod";
@@ -559,18 +559,12 @@ export async function changeDocumentPrice(input: {
   // retry is no longer a drop, so the owner would never hear of it.
   if (isLargeDrop) {
     // The id must be new for every drop: the email log skips an id it has seen.
-    await sendOwnerAlert("price.drop_over_50pct", {
+    alertOwnerOfStaffChange("price.drop_over_50pct", auth.user, {
       auditRowId: `price-${doc.id}-${u.updated_at}`,
-      actorName: `${auth.user.claimedRole}:${actorId}`,
-      actorId,
-      actorIsSuperAdmin: auth.user.claimedRole === "super_admin",
       changedAt: u.updated_at,
       field: `Price of ${doc.title}`,
       oldValue: `LKR ${formatPrice(oldPriceCents)}`,
       newValue: `LKR ${formatPrice(newPriceCents)}`,
-    }).catch((e: unknown) => {
-      // The price is already saved: a failed alert must not report a failed change.
-      console.error("[price] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
     });
   }
 

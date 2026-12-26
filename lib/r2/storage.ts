@@ -22,17 +22,14 @@ function getClient(): S3Client {
   if (!_client) {
     _client = new S3Client({
       region: "auto",
+      // The default signs a CRC32 of an empty body into presigned PUT URLs,
+      // which R2 then rejects when the browser sends the real file.
+      requestChecksumCalculation: "WHEN_REQUIRED",
       endpoint: `https://${cfg.accountId}.r2.cloudflarestorage.com`,
       credentials: {
         accessKeyId: cfg.accessKeyId,
         secretAccessKey: cfg.secretAccessKey,
       },
-      // Suppress the automatic checksum that the SDK otherwise adds to every
-      // presigned PUT URL (it uses an empty-body CRC32, which makes the URL
-      // misleading for browser uploads). Server-side PutObjectCommand calls
-      // opt in explicitly with ChecksumAlgorithm: "CRC32" so the real body
-      // is verified end-to-end.
-      requestChecksumCalculation: "WHEN_REQUIRED",
     });
   }
   return _client;

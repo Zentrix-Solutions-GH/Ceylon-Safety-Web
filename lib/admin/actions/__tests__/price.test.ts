@@ -39,7 +39,7 @@ vi.mock("@/lib/ratelimit/index", () => ({
 }));
 
 vi.mock("@/lib/alerts/owner-alert", () => ({
-  sendOwnerAlert: vi.fn().mockResolvedValue(undefined),
+  alertOwnerOfStaffChange: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/step-up", () => ({
@@ -304,9 +304,8 @@ describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
     });
     const result = await changeDocumentPrice(DROP);
     expect(result.ok).toBe(true);
-    expect(sendOwnerAlert).toHaveBeenCalledTimes(1);
-    expect(sendOwnerAlert).toHaveBeenCalledWith("price.drop_over_50pct", expect.objectContaining({
-      actorId: "actor-uuid-0001",
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledTimes(1);
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledWith("price.drop_over_50pct", expect.objectContaining({ id: "actor-uuid-0001" }), expect.objectContaining({
       field: "Price of Fire Checklist",
       oldValue: "LKR 1,000.00",
       newValue: "LKR 400.00",
@@ -318,9 +317,9 @@ describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
       setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at }, error: null });
       await changeDocumentPrice(DROP);
     }
-    const ids = vi.mocked(sendOwnerAlert).mock.calls.map(([, d]) => d.auditRowId);
+    const ids = vi.mocked(alertOwnerOfStaffChange).mock.calls.map(([, , d]) => d.auditRowId);
     expect(new Set(ids).size).toBe(2);
-    // sendOwnerAlert stores parseInt(id) as an audit row link, so it must not start with a digit
+    // the alert stores parseInt(id) as an audit row link, so it must not start with a digit
     for (const id of ids) expect(parseInt(id, 10)).toBeNaN();
   });
 
@@ -330,27 +329,22 @@ describe("changeDocumentPrice — owner alert on a drop over 50%", () => {
   ])("sends nothing for %s", async (_name, newPriceLkr) => {
     setupDocMock(makeDocRow());
     expect((await changeDocumentPrice({ ...DROP, newPriceLkr })).ok).toBe(true);
-    expect(sendOwnerAlert).not.toHaveBeenCalled();
+    expect(alertOwnerOfStaffChange).not.toHaveBeenCalled();
   });
 
   it("still alerts when the audit row cannot be written, because the price is already lower", async () => {
     vi.mocked(writeAuditRow).mockRejectedValueOnce(new Error("audit down"));
     setupDocMock(makeDocRow(), { data: { id: DOC_ID, price_cents: 40000, updated_at: "2026-01-02T00:00:00.000Z" }, error: null });
     await expect(changeDocumentPrice(DROP)).rejects.toThrow("audit down");
-    expect(sendOwnerAlert).toHaveBeenCalledTimes(1);
+    expect(alertOwnerOfStaffChange).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing when the price was not saved", async () => {
     setupDocMock(makeDocRow(), { data: null, error: { code: "PGRST116" } });
     expect((await changeDocumentPrice(DROP)).ok).toBe(false);
-    expect(sendOwnerAlert).not.toHaveBeenCalled();
+    expect(alertOwnerOfStaffChange).not.toHaveBeenCalled();
   });
 
-  it("still reports success when the alert itself fails", async () => {
-    vi.mocked(sendOwnerAlert).mockRejectedValueOnce(new Error("mail down"));
-    setupDocMock(makeDocRow());
-    expect((await changeDocumentPrice(DROP)).ok).toBe(true);
-  });
 });
 
 describe("changeDocumentPrice — permission", () => {
@@ -481,7 +475,7 @@ describe("changeDocumentPrice — AC11: rate limit", () => {
 // blocks. Fix: explicitly reset it to { ok: true } in every B2 beforeEach.
 
 import { checkAdminWriteLimit, checkPriceDropLimit } from "@/lib/ratelimit/index";
-import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
+import { alertOwnerOfStaffChange } from "@/lib/alerts/owner-alert";
 import { writeAuditRow } from "@/lib/audit/index";
 
 function setupB2BeforeEach() {

@@ -52,6 +52,11 @@ describe("startDocumentFileUpload input checks", () => {
     expect(m.from).not.toHaveBeenCalled();
   });
 
+  it("asks for documents.*", async () => {
+    await start(valid);
+    expect(m.requireStaff).toHaveBeenCalledWith("documents.*");
+  });
+
   it("denies before validating", async () => {
     m.requireStaff.mockResolvedValue({ ok: false, code: "not_allowed" });
     await expect(start(null)).resolves.toEqual({ ok: false, code: "not_allowed" });

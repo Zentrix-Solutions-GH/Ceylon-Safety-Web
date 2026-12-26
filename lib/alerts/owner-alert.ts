@@ -1,8 +1,10 @@
 import "server-only";
+import { after } from "next/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/resend/client";
 import { isBudgetExceeded, isSecurityAlert } from "@/lib/alerts/email-budget";
 import type { OwnerAlertEvent } from "@/types/audit";
+import type { SessionUser } from "@/types/auth";
 import type { Json } from "@/types/database";
 import { escHtml } from "@/lib/alerts/render-utils";
 
@@ -155,5 +157,39 @@ export async function sendOwnerAlert(event: OwnerAlertEvent, detail: AlertDetail
     // EC3: queue for retry only when no send succeeded (avoids redundant held row
     // when the primary send worked but an optional second address failed).
     if (!sent) await holdAlert(event, detail);
+  }
+}
+
+// The name for "Changed by"; role and id when there is no readable name.
+async function staffName(user: Pick<SessionUser, "id" | "claimedRole">): Promise<string> {
+  const db = createSupabaseServiceRoleClient();
+  const { data } = await db.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+  return data?.display_name?.trim() || `${user.claimedRole}:${user.id}`;
+}
+
+/**
+ * Tell the owner about a change a staff member has just saved. Runs after the reply is sent,
+ * because a failing mail service is retried for seconds. Never throws: the change is saved.
+ */
+export function alertOwnerOfStaffChange(
+  event: OwnerAlertEvent,
+  user: Pick<SessionUser, "id" | "claimedRole">,
+  detail: Omit<AlertDetail, "actorName" | "actorId" | "actorIsSuperAdmin">,
+): void {
+  const logFailure = (e: unknown) =>
+    console.error("[owner-alert] not sent:", e instanceof Error ? e.constructor.name : "UnknownError", "event:", event);
+  try {
+    after(async () => {
+      try {
+        const actorIsSuperAdmin = user.claimedRole === "super_admin";
+        // The email calls a Super Admin "Support", so their name is not needed.
+        const actorName = actorIsSuperAdmin ? "Support" : await staffName(user);
+        await sendOwnerAlert(event, { ...detail, actorName, actorId: user.id, actorIsSuperAdmin });
+      } catch (e: unknown) {
+        logFailure(e);
+      }
+    });
+  } catch (e: unknown) {
+    logFailure(e);
   }
 }

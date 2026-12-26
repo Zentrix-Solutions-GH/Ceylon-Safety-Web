@@ -24,7 +24,7 @@ type CartStatus =
 
 interface Props {
   doc: PublicDocument;
-  /** Where sign-in sends the buyer back to. */
+  /** This page's own address. Sign-in sends the buyer back to it with ?add= and ?lang=. */
   returnTo: string;
   /** h1 on the document page, h2 inside the popup. */
   heading: "h1" | "h2";
@@ -44,9 +44,27 @@ export default function DocumentDetail({ doc, returnTo, heading: Heading }: Prop
     };
   }, []);
 
-  function redirectToSignIn() {
+  // Back from sign-in (frontend design 8.4): add the chosen document once, then clean the address.
+  const returnHandled = useRef(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const add = url.searchParams.get("add");
+    if (!add || returnHandled.current) return;
+    returnHandled.current = true;
+    const lang = doc.languages.find((l) => l === url.searchParams.get("lang"));
+    url.searchParams.delete("add");
+    url.searchParams.delete("lang");
+    router.replace(url.pathname + url.search, { scroll: false });
+    if (add !== doc.id || !lang || doc.unavailable) return;
+    setSelectedLang(lang);
+    void addLanguageToCart(lang, () => setStatus({ type: "idle" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for the address the buyer arrived with
+  }, []);
+
+  function redirectToSignIn(lang: DocumentLanguage) {
     setStatus({ type: "idle" });
-    router.push(`/sign-in?next=${encodeURIComponent(returnTo)}`);
+    const next = `${returnTo}${returnTo.includes("?") ? "&" : "?"}add=${doc.id}&lang=${lang}`;
+    router.push(`/sign-in?next=${encodeURIComponent(next)}`);
   }
 
   // Clear toast after 3s
@@ -56,14 +74,18 @@ export default function DocumentDetail({ doc, returnTo, heading: Heading }: Prop
     toastTimerRef.current = setTimeout(() => setStatus({ type: "idle" }), 3000);
   }
 
-  async function handleAddToCart() {
+  function handleAddToCart() {
     if (!selectedLang || status.type === "loading") return;
+    void addLanguageToCart(selectedLang, () => redirectToSignIn(selectedLang));
+  }
+
+  async function addLanguageToCart(lang: DocumentLanguage, onSignedOut: () => void) {
     setStatus({ type: "loading" });
 
-    const result = await addToCart(doc.id, selectedLang);
+    const result = await addToCart(doc.id, lang);
 
     if (!result.ok) {
-      if (result.code === "not_signed_in") { redirectToSignIn(); return; }
+      if (result.code === "not_signed_in") { onSignedOut(); return; }
       if (result.code === "already_in_cart") {
         showToast(t("document_modal.toast.already_in_cart"));
         return;
@@ -91,7 +113,7 @@ export default function DocumentDetail({ doc, returnTo, heading: Heading }: Prop
     const result = await addToCart(doc.id, selectedLang);
 
     if (!result.ok) {
-      if (result.code === "not_signed_in") { redirectToSignIn(); return; }
+      if (result.code === "not_signed_in") { redirectToSignIn(selectedLang); return; }
       if (result.code === "document_unavailable") {
         setStatus({ type: "inline_error", message: t("document_modal.toast.unavailable") });
         return;
