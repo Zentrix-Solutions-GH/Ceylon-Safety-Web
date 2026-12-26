@@ -40,7 +40,7 @@ export async function POST(
 
   const { entitlementId } = await params;
 
-  if (!z.string().uuid().safeParse(entitlementId).success) {
+  if (!z.guid().safeParse(entitlementId).success) {
     return NextResponse.json({ code: "validation_failed" }, { status: 400 });
   }
 

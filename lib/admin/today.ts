@@ -114,41 +114,41 @@ let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
 /**
  * Returns the IDs of all super_admin accounts so they can be excluded from
  * queue counts visible to Admins/Maintainers (design section 4.5).
- * Exported so the dashboard (L-001) applies the exact same exclusion — the
- * Today list, the sidebar badge and the dashboard card must never disagree.
+ * The dashboard and the comments queue use getSuperAdminIdsStrict, which also
+ * refreshes this cache, so the counts agree.
  * Uses service role to read across RLS. Cached for 5 minutes (super_admin
  * membership changes rarely; avoids a service-role round-trip on every request).
  */
 export async function getSuperAdminIds(): Promise<string[]> {
-  return (await loadSuperAdminIds()) ?? [];
+  if (_saIdCache && _saIdCache.expiresAt > Date.now()) return _saIdCache.ids;
+  // Stale ids on error rather than caching empty.
+  return (await readSuperAdminIds()) ?? _saIdCache?.ids ?? [];
 }
 
 /**
- * Fail-closed variant: throws instead of returning [] when the ids cannot be read
- * and none are cached, so a caller never runs without the exclusion.
+ * For callers that show or change comments: always read, never from the cache, so a
+ * new Super Admin is excluded at once. Throws when the ids cannot be read.
  */
 export async function getSuperAdminIdsStrict(): Promise<string[]> {
-  const ids = await loadSuperAdminIds();
+  const ids = await readSuperAdminIds();
   if (!ids) throw new Error("super_admin ids unavailable");
   return ids;
 }
 
-/** Cached ids; stale ones when the query fails, null when there are none. */
-async function loadSuperAdminIds(): Promise<string[] | null> {
-  const now = Date.now();
-  if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
+/** Reads the ids and refreshes the cache; null when the query fails. */
+async function readSuperAdminIds(): Promise<string[] | null> {
   const { data, error } = await createSupabaseServiceRoleClient()
     .from("user_roles")
     .select("user_id")
     .eq("role", "super_admin");
   if (error) {
     console.error("[getSuperAdminIds] failed:", error);
-    return _saIdCache?.ids ?? null; // return stale cache on error rather than caching empty
+    return null;
   }
   const ids = (data ?? [])
     .map((r: { user_id: string }) => r.user_id)
     .filter((id: string) => UUID_RE.test(id));
-  _saIdCache = { ids, expiresAt: now + 5 * 60 * 1000 };
+  _saIdCache = { ids, expiresAt: Date.now() + 5 * 60 * 1000 };
   return ids;
 }
 

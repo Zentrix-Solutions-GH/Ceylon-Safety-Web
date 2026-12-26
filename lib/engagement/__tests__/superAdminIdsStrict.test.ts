@@ -52,23 +52,30 @@ describe("Super Admin ids when user_roles cannot be read", () => {
   it.each([
     ["warm", 60_000],
     ["stale", 6 * 60_000],
-  ])("%s cache: both return the cached ids", async (_name, elapsed) => {
+  ])("%s cache: strict throws, the lenient one returns the cached ids", async (_name, elapsed) => {
     reply = ok;
     const { getSuperAdminIds, getSuperAdminIdsStrict } = await load();
     expect(await getSuperAdminIdsStrict()).toEqual([SA_ID]);
     reply = down;
     vi.advanceTimersByTime(elapsed);
-    expect(await getSuperAdminIdsStrict()).toEqual([SA_ID]);
+    await expect(getSuperAdminIdsStrict()).rejects.toThrow();
     expect(await getSuperAdminIds()).toEqual([SA_ID]);
   });
+});
 
-  it("both share one query and cache", async () => {
+describe("a Super Admin added while the ids are cached", () => {
+  const NEW_ID = "0710bdf0-2da9-4544-96c4-309b9827cafb";
+
+  it("strict sees them at once, and the cached counts follow", async () => {
     reply = ok;
     const { fake, getSuperAdminIds, getSuperAdminIdsStrict } = await load();
     await getSuperAdminIds();
-    expect(await getSuperAdminIdsStrict()).toEqual([SA_ID]);
-    expect(fake.queries.map((q) => [q.table, q.select, q.calls])).toEqual([
-      ["user_roles", "user_id", [["eq", "role", "super_admin"]]],
-    ]);
+    reply = { data: [{ user_id: SA_ID }, { user_id: NEW_ID }] };
+    expect(await getSuperAdminIds()).toEqual([SA_ID]);
+    expect(await getSuperAdminIdsStrict()).toEqual([SA_ID, NEW_ID]);
+    expect(await getSuperAdminIds()).toEqual([SA_ID, NEW_ID]);
+    expect(fake.queries.map((q) => [q.table, q.select, q.calls])).toEqual(
+      Array(2).fill(["user_roles", "user_id", [["eq", "role", "super_admin"]]])
+    );
   });
 });

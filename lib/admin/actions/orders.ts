@@ -22,7 +22,7 @@ const PAGE_SIZE = 20;
 
 // ── Input schemas (validated before requireStaff to fail fast on bad input) ──
 
-const UUID_SCHEMA = z.string().uuid();
+const UUID_SCHEMA = z.guid();
 const REASON_SCHEMA = z.string().min(1).max(500);
 const NOTE_SCHEMA = z.string().min(0).max(500);
 

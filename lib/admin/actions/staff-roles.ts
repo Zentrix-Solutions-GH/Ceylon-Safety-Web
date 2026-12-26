@@ -15,13 +15,13 @@ import type {
 } from "@/types/auth";
 
 const GrantRoleSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   role: z.enum(["admin", "editor"]),
   totpCode: z.string().min(6).max(8),
 });
 
 const RemoveRoleSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   totpCode: z.string().min(6).max(8),
 });
 

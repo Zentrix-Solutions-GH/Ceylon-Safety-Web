@@ -22,7 +22,7 @@ export async function uploadBankSlip(
   orderId: string,
   formData: FormData,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false, code: "validation_failed" };
   }
 
@@ -102,7 +102,7 @@ export async function uploadBankSlip(
 // ─── getBankOrderView ────────────────────────────────────────────────────────
 
 export async function getBankOrderView(orderId: string): Promise<ActionResult<BankOrderView>> {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false, code: "validation_failed" };
   }
 

@@ -10,7 +10,7 @@ vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ writeDenied: vi.fn() }));
 vi.mock("@/lib/auth/ensure-profile", () => ({ ensureProfile: vi.fn() }));
 vi.mock("@/lib/admin/today", () => ({
-  getSuperAdminIds: vi.fn(async () => []),
+  getSuperAdminIdsStrict: vi.fn(async () => []),
   countComments: vi.fn(async () => ({ count: 0, oldestAt: null, failed: false })),
 }));
 
