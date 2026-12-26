@@ -1,5 +1,9 @@
 # CeylonSafety - Database Schema (Section 2, revised v15)
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v15 - documentation only (not migration code). Aligned with requirements v12, the content system design v3.1 (decisions D1 to D9 accepted by the project owner), the advertising design v2.1, the trainer and public pages design v2.1, the admin panel design v2 and the decisions summary (2026-10-17-ceylonsafety-decisions-schedule-and-fixes.md, Part 3.1). Items marked ASSUMPTION are our recommendation, not a client or owner answer; they are listed in section 11. Items marked PROPOSED wait for an owner decision; the merged decision id (M number) from the decisions summary is given next to them. Error codes follow the common list in the authentication design section 17; this schema defines no other code names.
 Date: 2026-10-17 (first written 2026-10-11)
 Depends on: requirements v12 (2026-10-13 file), commerce design v5, authentication design v7, file-structure v7, content system design v3.1, advertising design v2.1, trainer and public pages design v2.1, admin panel design v2. This version keeps the names CONFIRMED in v13 (the provisional names those documents used: `coupons`, `coupon_uses`, `carts`, `cart_items`, `document_files.language`, `download_requests`, `bank_transfer_slips`, `role_permissions`, `has_permission(action)`, order status `pending_verification`, setting `default_download_limit`, roles `super_admin`, `admin`, `maintainer`).

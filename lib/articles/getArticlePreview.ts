@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_noStore } from "next/cache";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { resolveArticleRefs } from "@/lib/articles/resolveRefs";
 import type {
@@ -13,7 +14,7 @@ export async function getArticlePreview(id: string): Promise<GetArticlePreviewRe
   unstable_noStore();
 
   const auth = await requireStaff("articles.*");
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const supabase = createSupabaseServiceRoleClient();
 
@@ -31,7 +32,9 @@ export async function getArticlePreview(id: string): Promise<GetArticlePreviewRe
     .eq("id", id)
     .maybeSingle();
 
-  if (error || !data) return { ok: false, code: "not_found" };
+  // 22P02: the id in the URL is not a UUID, so no such article exists.
+  if (error && error.code !== "22P02") return { ok: false, code: "unknown" };
+  if (!data) return { ok: false, code: "not_found" };
 
   // Look up cover image status from media_assets
   let coverImageStatus: string | null = null;

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getOrdersList } from "@/lib/admin/actions/orders";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import OrdersListClient from "./OrdersListClient";
 
 export const dynamic = "force-dynamic";
@@ -46,10 +47,12 @@ export default async function AdminOrdersPage({
   if (!result.ok) {
     if (result.code === "not_allowed") notFound();
     return (
-      <div>
-        <h1 className="mb-6 text-2xl font-semibold">{t("admin.orders.heading")}</h1>
-        <p className="text-destructive py-8 text-center">{t("admin.orders.load_error")}</p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.orders.heading")}
+        code={result.code}
+        genericMessage={t("admin.orders.load_error")}
+        retryHref="/admin/orders"
+      />
     );
   }
 

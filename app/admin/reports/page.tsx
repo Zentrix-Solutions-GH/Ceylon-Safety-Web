@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import { requireStaff } from "@/lib/auth/server";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import ReportsExportForm from "@/components/admin/reports/reports-export-form";
 
 export const dynamic = "force-dynamic";
@@ -17,18 +18,13 @@ export default async function AdminReportsPage() {
   if (!result.ok) {
     if (result.code === "not_allowed") notFound();
 
-    const msg =
-      result.code === "mfa_required"
-        ? t("admin.reports.error_mfa_required")
-        : result.code === "reauth_required"
-          ? t("admin.reports.error_reauth_required")
-          : t("admin.reports.error_unknown");
-
     return (
-      <main id="main-content">
-        <h1>{t("admin.reports.heading")}</h1>
-        <p role="alert">{msg}</p>
-      </main>
+      <AdminLoadError
+        heading={t("admin.reports.heading")}
+        code={result.code}
+        genericMessage={t("admin.reports.error_unknown")}
+        retryHref="/admin/reports"
+      />
     );
   }
 

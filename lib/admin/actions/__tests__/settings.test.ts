@@ -94,6 +94,14 @@ beforeEach(() => {
 });
 
 describe("loadSettingsGroups", () => {
+  it("returns unknown when one group is denied and another check fails", async () => {
+    vi.mocked(requireStaff).mockImplementation(async (permission: string) =>
+      ({ ok: false, code: permission === "settings.analytics" ? "unknown" : "not_allowed" }) as never
+    );
+
+    expect(await loadSettingsGroups()).toEqual({ ok: false, code: "unknown" });
+  });
+
   it("returns not_allowed when requireStaff rejects all permission checks", async () => {
     mockRequireStaffPerPermission([]); // no permissions granted
     makeSupabaseMock();

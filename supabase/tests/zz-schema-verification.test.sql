@@ -43,7 +43,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- Give admin orders.*, coupons.*, media.upload so access-matrix tests have real
--- rows to assert on; Maintainer gets zero rows (deny by default, no role_permissions).
+-- rows to assert on. Editor rows are seeded by migration 20261103000001.
 INSERT INTO public.role_permissions (role, action)
 VALUES
   ('admin', 'orders.*'),

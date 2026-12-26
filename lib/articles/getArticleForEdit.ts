@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { unstable_noStore } from "next/cache";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type {
   GetArticleForEditResponse,
@@ -20,7 +21,7 @@ export async function getArticleForEdit(id: string): Promise<GetArticleForEditRe
   }
 
   const auth = await requireStaff("articles.*");
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const supabase = createSupabaseServiceRoleClient();
 
@@ -39,7 +40,8 @@ export async function getArticleForEdit(id: string): Promise<GetArticleForEditRe
     .eq("id", id)
     .maybeSingle();
 
-  if (error || !data) return { ok: false, code: "not_found" };
+  if (error) return { ok: false, code: "unknown" };
+  if (!data) return { ok: false, code: "not_found" };
 
   // Look up cover image status from media_assets
   let coverImageStatus: "ready" | "pending" | "error" | null = null;

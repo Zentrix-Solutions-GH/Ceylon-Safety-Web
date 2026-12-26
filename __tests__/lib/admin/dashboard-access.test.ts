@@ -3,6 +3,7 @@
 // then has_permission against the seeded PERMISSION_MAP.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fakeSession } from "../../helpers/access-token";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
@@ -50,7 +51,7 @@ function signInAs(who: UserRole | "customer" | "signed_out") {
       : {
           id: `user-${who}`,
           email: `${who}@test.invalid`,
-          last_sign_in_at: new Date().toISOString(),
+          amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }],
           factors: [{ factor_type: "totp", status: "verified" }],
         };
   const role = who === "customer" || who === "signed_out" ? null : who;
@@ -75,6 +76,7 @@ function signInAs(who: UserRole | "customer" | "signed_out") {
   vi.mocked(createSupabaseServerClient).mockResolvedValue({
     auth: {
       getUser: async () => ({ data: { user }, error: null }),
+      getSession: async () => fakeSession(user),
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2" } }) },
     },
     from: sessionFrom,

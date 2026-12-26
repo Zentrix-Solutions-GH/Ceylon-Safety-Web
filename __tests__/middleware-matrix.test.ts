@@ -2,6 +2,7 @@
 // AC5: Route-access matrix — every route class × every user kind
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { fakeAccessToken } from "./helpers/access-token";
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -16,6 +17,11 @@ vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(() => ({
     auth: {
       getUser: mockGetUser,
+      // The role and status are claims in the access token, as in production.
+      getSession: async () => {
+        const { user } = (await mockGetUser()).data;
+        return { data: { session: user && { access_token: fakeAccessToken({ sub: user.id, ...user.claims }) } } };
+      },
       signOut: mockSignOut,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAAL },
     },
@@ -31,6 +37,7 @@ vi.mock("@/lib/ratelimit/client-ip", () => ({
 }));
 
 import middleware from "../middleware";
+import { createServerClient } from "@supabase/ssr";
 
 // ── User factories ────────────────────────────────────────────────────────────
 
@@ -44,7 +51,7 @@ function customer() {
       user: {
         id: "c1",
         email: "c@example.com",
-        app_metadata: { account_status: "active" },
+        claims: { account_status: "active" },
         amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }],
         factors: [],
       },
@@ -59,7 +66,7 @@ function suspended() {
       user: {
         id: "s1",
         email: "s@example.com",
-        app_metadata: { account_status: "suspended" },
+        claims: { account_status: "suspended" },
         amr: [],
         factors: [],
       },
@@ -77,7 +84,7 @@ function staffUser(
       user: {
         id: "staff1",
         email: "staff@example.com",
-        app_metadata: { user_role: role, account_status: "active" },
+        claims: { user_role: role, account_status: "active" },
         factors: totpEnrolled ? [{ factor_type: "totp", status: "verified" }] : [],
       },
     },
@@ -118,10 +125,26 @@ describe("AC5 — /admin/** route matrix", () => {
     expect(res.status).toBe(404);
   });
 
-  it("editor → 404 (no panel access by default, ASSUMPTION accepted)", async () => {
+  // Q63 confirmed 2026-11-03: Editor has full access except User Roles and Settings
+  // (REQ-130f; lib/auth/permissions.ts EDITOR_PERMISSIONS). L-022.
+  it("editor → 200 (Q63 confirmed: editor reaches the admin panel)", async () => {
     staffUser("editor");
     const res = await middleware(req("/admin/dashboard"));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+  });
+
+  it("editor without TOTP enrolled → redirect to /admin/security", async () => {
+    staffUser("editor", { totpEnrolled: false, totpInSession: false });
+    const res = await middleware(req("/admin/dashboard"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/admin/security");
+  });
+
+  it("editor with TOTP enrolled but not in session → redirect to /admin/mfa", async () => {
+    staffUser("editor", { totpEnrolled: true, totpInSession: false });
+    const res = await middleware(req("/admin/dashboard"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/admin/mfa");
   });
 
   it("suspended user (no staff claim) → signOut + redirect /suspended", async () => {
@@ -139,7 +162,7 @@ describe("AC5 — /admin/** route matrix", () => {
         user: {
           id: "m1",
           email: "m@example.com",
-          app_metadata: { user_role: "editor", account_status: "suspended" },
+          claims: { user_role: "editor", account_status: "suspended" },
           factors: [],
         },
       },
@@ -158,7 +181,7 @@ describe("AC5 — /admin/** route matrix", () => {
         user: {
           id: "staff2",
           email: "staff@example.com",
-          app_metadata: { user_role: "admin", account_status: "suspended" },
+          claims: { user_role: "admin", account_status: "suspended" },
           factors: [{ factor_type: "totp", status: "verified" }],
         },
       },
@@ -259,17 +282,171 @@ describe("AC5 — /admin/system/** super_admin only", () => {
   });
 });
 
+// ── L-022: /admin/articles — one test per role ───────────────────────────────
+
+describe("L-022 — /admin/articles per role", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s → passes through", async (role) => {
+    staffUser(role);
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(200);
+  });
+
+  it("signed-in customer → 404", async () => {
+    customer();
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(404);
+  });
+
+  // "maintainer" is the pre-rename name of the editor role
+  it.each(["customer", "maintainer"])("unrecognised role claim %s → 404", async (role) => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u1",
+          email: "u@example.com",
+          claims: { user_role: role, account_status: "active" },
+          factors: [{ factor_type: "totp", status: "verified" }],
+        },
+      },
+      error: null,
+    });
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(404);
+  });
+
+  it("signed out → 307 to /sign-in", async () => {
+    noUser();
+    const res = await middleware(req("/admin/articles"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/sign-in");
+  });
+
+  it.each(["super_admin", "admin", "editor"] as const)(
+    "suspended %s → 307 to /suspended",
+    async (role) => {
+      mockGetUser.mockResolvedValue({
+        data: {
+          user: {
+            id: "staff3",
+            email: "staff@example.com",
+            claims: { user_role: role, account_status: "suspended" },
+            factors: [{ factor_type: "totp", status: "verified" }],
+          },
+        },
+        error: null,
+      });
+      const res = await middleware(req("/admin/articles"));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/suspended");
+      expect(mockSignOut).toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    "/admin/articles/new",
+    "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/edit",
+    "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/preview",
+  ])("editor → passes through %s", async (path) => {
+    staffUser("editor");
+    const res = await middleware(req(path));
+    expect(res.status).toBe(200);
+  });
+
+  it.each(["/admin/system", "/admin/system/anything"])("editor → 404 on %s", async (path) => {
+    staffUser("editor");
+    const res = await middleware(req(path));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("L-022 — /admin itself, the landing page after sign-in", () => {
+  it.each(["super_admin", "admin", "editor"] as const)("%s → 200", async (role) => {
+    staffUser(role);
+    expect((await middleware(req("/admin"))).status).toBe(200);
+  });
+});
+
+describe("L-022 — the role is read from the token only", () => {
+  it("a role in app_metadata alone → 404", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "u1", app_metadata: { user_role: "super_admin" }, claims: {}, factors: [] } },
+      error: null,
+    });
+    expect((await middleware(req("/admin"))).status).toBe(404);
+  });
+});
+
+// Staff actions need a full sign-in within 12 hours, so staff outside that
+// window must be able to open the sign-in form while still signed in.
+describe("L-022 — signing in again", () => {
+  function signedInHoursAgo(hours: number, claims: Record<string, unknown>) {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u1",
+          claims,
+          factors: [],
+          last_sign_in_at: new Date(Date.now() - hours * 3600 * 1000).toISOString(),
+        },
+      },
+      error: null,
+    });
+  }
+
+  it.each(["super_admin", "admin", "editor"])("%s after 13 hours → sign-in form", async (user_role) => {
+    signedInHoursAgo(13, { user_role });
+    expect((await middleware(req("/sign-in?next=%2Fadmin"))).status).toBe(200);
+  });
+
+  it("staff after 13 hours → forgotten-password page", async () => {
+    signedInHoursAgo(13, { user_role: "editor" });
+    expect((await middleware(req("/forgot-password"))).status).toBe(200);
+  });
+
+  // last_sign_in_at is per person, the window is per session (requireStaff).
+  it.each([
+    ["old session, newer sign-in on another device → form", 1, 13, 200],
+    ["new session → home", 13, 1, 307],
+  ])("%s", async (_what, lastSignInHours, sessionHours, status) => {
+    const timestamp = Math.floor(Date.now() / 1000) - sessionHours * 3600;
+    signedInHoursAgo(lastSignInHours, { user_role: "editor", amr: [{ method: "password", timestamp }] });
+    expect((await middleware(req("/sign-in"))).status).toBe(status);
+  });
+
+  it.each([
+    ["staff after 1 hour", 1, { user_role: "editor" }, "/sign-in"],
+    ["staff after 1 hour", 1, { user_role: "editor" }, "/forgot-password"],
+    ["a customer after 13 hours", 13, {}, "/sign-in"],
+    ["staff after 13 hours", 13, { user_role: "editor" }, "/sign-up"],
+  ])("%s → home (%i h)", async (_who, hours, claims, path) => {
+    signedInHoursAgo(hours, claims);
+    const res = await middleware(req(path));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://ceylonsafety.com/");
+  });
+});
+
 // ── AC4/AC5: next cookie set on admin redirect ────────────────────────────────
 
 describe("AC5 — next cookie on admin redirect", () => {
-  it("sets the next cookie (pathname only) when redirecting an unauthenticated request to /admin/dashboard", async () => {
+  it("sets the next cookie when redirecting an unauthenticated request to /admin/dashboard", async () => {
     noUser();
     const res = await middleware(req("/admin/dashboard?ref=email"));
     expect(res.status).toBe(307);
     const cookie = res.cookies.get("next");
     expect(cookie).toBeDefined();
-    expect(cookie?.value).toBe("/admin/dashboard");
-    expect(cookie?.value).not.toContain("?");
+    expect(cookie?.value).toBe("/admin/dashboard?ref=email");
+  });
+
+  // The authenticator pages read this cookie to return staff to their page.
+  it.each([
+    ["/admin/mfa", true],
+    ["/admin/security", false],
+  ])("remembers the page when sending staff to %s", async (target, totpEnrolled) => {
+    staffUser("editor", { totpEnrolled, totpInSession: false });
+    const res = await middleware(req("/admin/authors"));
+    expect(res.headers.get("location")).toBe(`https://ceylonsafety.com${target}`);
+    expect(res.cookies.get("next")?.value).toBe("/admin/authors");
   });
 
   it("next cookie is HttpOnly on admin redirect", async () => {
@@ -284,6 +461,31 @@ describe("AC5 — next cookie on admin redirect", () => {
     const res = await middleware(req("/admin/dashboard"));
     const setCookieHeader = res.headers.get("set-cookie") ?? "";
     expect(setCookieHeader.toLowerCase()).toContain("samesite=lax");
+  });
+});
+
+// A refreshed session replaces the old refresh token. If the browser never gets
+// the new cookies, the next request can sign the person out.
+describe("cookies refreshed in this request reach the browser", () => {
+  it.each([
+    ["a visitor with a dead session sent from /cart to sign in", noUser, "/cart", 307],
+    ["a visitor with a dead session sent from /admin to sign in", noUser, "/admin", 307],
+    ["a customer sent home from /sign-in", customer, "/sign-in", 307],
+    ["a customer refused at /admin", customer, "/admin", 404],
+    ["an Admin refused at /admin/system", () => staffUser("admin"), "/admin/system", 404],
+    ["staff sent to set up the authenticator", () => staffUser("editor", { totpEnrolled: false }), "/admin", 307],
+    ["staff sent to enter the code", () => staffUser("editor", { totpInSession: false }), "/admin", 307],
+  ] as const)("%s", async (_name, signIn, path, status) => {
+    signIn();
+    const makeClient = vi.mocked(createServerClient).getMockImplementation()!;
+    vi.mocked(createServerClient).mockImplementationOnce(((...args: Parameters<typeof makeClient>) => {
+      args[2].cookies.setAll!([{ name: "sb-session", value: "fresh", options: { path: "/", httpOnly: true } }], {});
+      return makeClient(...args);
+    }) as never);
+
+    const res = await middleware(req(path));
+    expect(res.status).toBe(status);
+    expect(res.cookies.get("sb-session")).toMatchObject({ value: "fresh", path: "/", httpOnly: true });
   });
 });
 

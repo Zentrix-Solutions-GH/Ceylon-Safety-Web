@@ -47,6 +47,7 @@ describe("signOut — AC7", () => {
     // clearPendingSignup deletes "pending_signup"; clearNextCookie deletes "auth_next"
     expect(mockCookiesDelete).toHaveBeenCalledWith("pending_signup");
     expect(mockCookiesDelete).toHaveBeenCalledWith("auth_next");
+    expect(mockCookiesDelete).toHaveBeenCalledWith("next");
   });
 
   it("returns ok:false on Supabase error", async () => {

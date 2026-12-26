@@ -15,12 +15,11 @@ export const metadata: Metadata = {
 export default async function AuditLogPage() {
   const auth = await requireSuperAdmin();
   if (!auth.ok) {
-    // reauth_required / mfa_required: staff member has access but needs to re-authenticate.
-    // Per CLAUDE.md access-check rules, they get their own path forward, not the denial screen.
-    if (auth.code === "reauth_required") redirect("/admin/security");
+    // mfa_required: has access, but must enter the authenticator code first.
     if (auth.code === "mfa_required") redirect("/admin/mfa");
-    // not_allowed, unauthenticated, or any other code → dashboard (not_allowed screen)
-    redirect("/admin/dashboard");
+    // Any other code → /admin, which every staff role can open and which shows
+    // the way forward for reauth_required.
+    redirect("/admin");
   }
 
   const result = await listAuditLog({});
