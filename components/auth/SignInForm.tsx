@@ -328,7 +328,7 @@ export function SignInForm() {
 
               <p className="mt-5 text-center text-sm text-gray-500">
                 {t("auth.sign_in.no_account")}{" "}
-                <Link href="/sign-up" className="font-semibold text-primary hover:underline">
+                <Link href={next ? `/sign-up?next=${encodeURIComponent(next)}` : "/sign-up"} className="font-semibold text-primary hover:underline">
                   {t("auth.sign_in.sign_up_link")}
                 </Link>
               </p>

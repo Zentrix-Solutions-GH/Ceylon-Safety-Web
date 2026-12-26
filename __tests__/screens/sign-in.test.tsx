@@ -58,6 +58,14 @@ describe("SignInForm — AC1: renders required fields and controls", () => {
     expect(screen.getByRole("link", { name: /create one/i })).toHaveAttribute("href", "/sign-up");
   });
 
+  it("keeps the return address when the visitor goes on to sign up", () => {
+    const next = "/documents/fire-checklist?add=doc-1&lang=si";
+    mockSearchParamsGet.mockImplementation(((k: string) => (k === "next" ? next : null)) as never);
+    render(<SignInForm />);
+    expect(screen.getByRole("link", { name: /create one/i })).toHaveAttribute("href", `/sign-up?next=${encodeURIComponent(next)}`);
+    mockSearchParamsGet.mockImplementation(() => null);
+  });
+
   it("renders Google sign-in button", () => {
     render(<SignInForm />);
     expect(screen.getByRole("button", { name: /continue with google/i })).toBeInTheDocument();

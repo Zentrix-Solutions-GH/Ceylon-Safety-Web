@@ -160,11 +160,13 @@ export async function sendOwnerAlert(event: OwnerAlertEvent, detail: AlertDetail
   }
 }
 
-// The name for "Changed by"; role and id when there is no readable name.
+// "Changed by": the name with role and id, because staff can edit their own display name.
 async function staffName(user: Pick<SessionUser, "id" | "claimedRole">): Promise<string> {
   const db = createSupabaseServiceRoleClient();
   const { data } = await db.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
-  return data?.display_name?.trim() || `${user.claimedRole}:${user.id}`;
+  const name = data?.display_name?.trim();
+  const roleAndId = `${user.claimedRole}:${user.id}`;
+  return name ? `${name} (${roleAndId})` : roleAndId;
 }
 
 /**

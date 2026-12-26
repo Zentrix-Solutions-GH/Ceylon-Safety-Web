@@ -12,9 +12,10 @@ vi.mock("@/lib/auth/actions/sign-up", () => ({
 
 // Mock Next.js router
 const mockReplace = vi.fn();
+const mockNext = vi.fn((_key: string) => null as string | null);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
-  useSearchParams: () => ({ get: () => null }),
+  useSearchParams: () => ({ get: (k: string) => mockNext(k) }),
 }));
 
 // Mock Turnstile widget — in tests, immediately calls onToken with a fake token
@@ -43,6 +44,17 @@ describe("SignUpForm — AC1: renders all required fields", () => {
     render(<SignUpForm />);
     expect(screen.getAllByRole("link", { name: /terms/i })[0]).toHaveAttribute("href", "/terms");
     expect(screen.getAllByRole("link", { name: /privacy/i })[0]).toHaveAttribute("href", "/privacy");
+  });
+
+  it("links to sign-in, keeping the return address when there is one", () => {
+    const { unmount } = render(<SignUpForm />);
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", "/sign-in");
+    unmount();
+    const next = "/documents/fire-checklist?add=doc-1&lang=si";
+    mockNext.mockImplementation((k) => (k === "next" ? next : null));
+    render(<SignUpForm />);
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", `/sign-in?next=${encodeURIComponent(next)}`);
+    mockNext.mockImplementation(() => null);
   });
 
   it("renders terms checkbox", () => {

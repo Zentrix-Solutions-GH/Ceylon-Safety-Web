@@ -476,11 +476,12 @@ describe("alertOwnerOfStaffChange (L-008)", () => {
     expect(mockSendEmail).toHaveBeenCalledOnce();
   });
 
-  it("names the person who made the change", async () => {
+  // Staff can edit their own display name, so the name alone could point at someone else.
+  it("names the person who made the change, with role and id", async () => {
     useProfile({ data: { display_name: "Nimal Perera" } });
     alertOwnerOfStaffChange("price.drop_over_50pct", user, detail);
     await runAfter();
-    expect(mockSendEmail.mock.calls[0]![0].html).toContain("Changed by: Nimal Perera");
+    expect(mockSendEmail.mock.calls[0]![0].html).toContain("Changed by: Nimal Perera (admin:user-1)");
   });
 
   it.each([
