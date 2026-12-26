@@ -74,8 +74,8 @@ export async function approveBankOrder(
   slipId: string,
   code: string | undefined,
 ): Promise<ActionResult<{ outcome: string }>> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
-  if (!z.string().uuid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
   if (!auth.ok) return { ok: false, code: "not_allowed" };
@@ -174,8 +174,8 @@ export async function rejectBankOrder(
   reason: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
-  if (!z.string().uuid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(slipId).success)  return { ok: false, code: "validation_failed" };
   if (!reason || reason.trim().length === 0)          return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -289,7 +289,7 @@ export async function rejectAndCancelBankOrder(
   reason: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
   if (!reason || reason.trim().length === 0)          return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -381,7 +381,7 @@ export async function reopenBankOrder(
   note: string,
   code: string | undefined,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
   if (!note || note.trim().length === 0)              return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
@@ -437,7 +437,7 @@ export async function reopenBankOrder(
 
 // ─── getBankTransferDetail (S-097) ────────────────────────────────────────────
 export async function getBankTransferDetail(orderId: string): Promise<ActionResult<BankTransferDetail>> {
-  if (!z.string().uuid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
+  if (!z.guid().safeParse(orderId).success) return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
   if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };

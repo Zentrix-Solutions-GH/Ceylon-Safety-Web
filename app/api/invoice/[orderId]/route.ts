@@ -6,7 +6,7 @@ import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/l
 import { r2Config } from "@/lib/config";
 import { getObjectBytes } from "@/lib/r2/storage";
 
-const orderIdSchema = z.string().uuid();
+const orderIdSchema = z.guid();
 
 export async function GET(
   _req: NextRequest,

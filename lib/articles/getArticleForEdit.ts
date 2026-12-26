@@ -16,7 +16,7 @@ import type {
 export async function getArticleForEdit(id: string): Promise<GetArticleForEditResponse> {
   unstable_noStore();
 
-  if (!z.string().uuid().safeParse(id).success) {
+  if (!z.guid().safeParse(id).success) {
     return { ok: false, code: "not_found" };
   }
 

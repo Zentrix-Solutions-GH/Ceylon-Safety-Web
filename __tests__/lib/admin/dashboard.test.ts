@@ -24,13 +24,13 @@ vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 // The super-admin exclusion and the pending-comment count are reused from today.ts
 // so the card, the sidebar badge and the Today list can never disagree (§6 note).
 vi.mock("@/lib/admin/today", () => ({
-  getSuperAdminIds: vi.fn(async () => ["11111111-1111-1111-1111-111111111111"]),
+  getSuperAdminIdsStrict: vi.fn(async () => ["11111111-1111-1111-1111-111111111111"]),
   countComments: vi.fn(async () => ({ count: 4, oldestAt: "2026-12-01T00:00:00Z", failed: false })),
 }));
 
 import { getAdminDashboard } from "@/lib/admin/dashboard";
 import { requireStaff } from "@/lib/auth/server";
-import { countComments, getSuperAdminIds } from "@/lib/admin/today";
+import { countComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { unstable_noStore } from "next/cache";
 
 const mockRequireStaff = vi.mocked(requireStaff);
@@ -166,7 +166,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  vi.mocked(getSuperAdminIds).mockResolvedValue(["11111111-1111-1111-1111-111111111111"]);
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue(["11111111-1111-1111-1111-111111111111"]);
   mockCountComments.mockResolvedValue({ count: 4, oldestAt: "2026-12-01T00:00:00Z", failed: false });
 });
 
@@ -531,6 +531,12 @@ describe("query failures", () => {
   it("fails the page when the comment count fails, instead of showing a zero or partial total", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mockCountComments.mockResolvedValue({ count: 2, oldestAt: null, failed: true });
+    wireHappyPath();
+    expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
+  });
+
+  it("fails the page when the Super Admin ids cannot be read, instead of showing their comments", async () => {
+    vi.mocked(getSuperAdminIdsStrict).mockRejectedValueOnce(new Error("down"));
     wireHappyPath();
     expect(await getAdminDashboard()).toEqual({ ok: false, code: "unknown" });
   });

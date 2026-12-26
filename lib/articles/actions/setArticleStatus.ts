@@ -8,7 +8,7 @@ import type { SetArticleStatusInput, SetArticleStatusResult, MissingPublishItem 
 import type { AuditEventName } from "@/types/audit";
 
 const InputSchema = z.object({
-  articleId: z.string().uuid(),
+  articleId: z.guid(),
   action: z.enum(["publish", "hide", "delete"]),
   publishedAt: z.string().datetime({ offset: true }).optional(),
 });

@@ -106,35 +106,43 @@ async function requireAnyQueuePermission(): Promise<
   };
 }
 
-// ─── Super Admin IDs with 5-minute cache (design section 4.5) ────────────────
+// ─── Super Admin IDs (design section 4.5) ────────────────────────────────────
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
+/** From the last read that worked; used only when a read fails. */
+let _lastSaIds: string[] = [];
 
 /**
  * Returns the IDs of all super_admin accounts so they can be excluded from
- * queue counts visible to Admins/Maintainers (design section 4.5).
- * Exported so the dashboard (L-001) applies the exact same exclusion — the
- * Today list, the sidebar badge and the dashboard card must never disagree.
- * Uses service role to read across RLS. Cached for 5 minutes (super_admin
- * membership changes rarely; avoids a service-role round-trip on every request).
+ * queue counts visible to Admins/Editors (design section 4.5). Read fresh on
+ * every call, like getSuperAdminIdsStrict, so the sidebar badge, the dashboard and
+ * the comments queue agree. For counts only: a failed read gives the last known ids.
  */
 export async function getSuperAdminIds(): Promise<string[]> {
-  const now = Date.now();
-  if (_saIdCache && _saIdCache.expiresAt > now) return _saIdCache.ids;
+  return (await readSuperAdminIds()) ?? _lastSaIds;
+}
+
+/** For callers that show or change comments: throws when the ids cannot be read. */
+export async function getSuperAdminIdsStrict(): Promise<string[]> {
+  const ids = await readSuperAdminIds();
+  if (!ids) throw new Error("super_admin ids unavailable");
+  return ids;
+}
+
+/** Uses service role to read across RLS; null when the query fails. */
+async function readSuperAdminIds(): Promise<string[] | null> {
   const { data, error } = await createSupabaseServiceRoleClient()
     .from("user_roles")
     .select("user_id")
     .eq("role", "super_admin");
   if (error) {
     console.error("[getSuperAdminIds] failed:", error);
-    return _saIdCache?.ids ?? []; // return stale cache on error rather than caching empty
+    return null;
   }
-  const ids = (data ?? [])
+  _lastSaIds = (data ?? [])
     .map((r: { user_id: string }) => r.user_id)
     .filter((id: string) => UUID_RE.test(id));
-  _saIdCache = { ids, expiresAt: now + 5 * 60 * 1000 };
-  return ids;
+  return _lastSaIds;
 }
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────
@@ -145,37 +153,49 @@ type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
  * Pending article + video comments. `failed` means `count` is not the real
  * total (zero or partial), so a caller must not present it as one.
  */
-export async function countComments(
+export async function countPendingComments(
   supabase: Supabase,
   saIds: string[]
-): Promise<QueueLine & { failed: boolean }> {
+): Promise<{ count: number; failed: boolean }> {
   function countQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending");
     return excludeSuperAdmins(q, saIds) as Promise<{ count: number | null; error: unknown }>;
   }
+
+  const results = await Promise.all([countQ("article_comments"), countQ("video_comments")]);
+
+  // A count can also come back missing with no error (a bodyless 404).
+  const failed = results.some((res) => res.error || res.count === null);
+  if (failed && !results.some((res) => res.error)) console.error("[countComments] count missing");
+  for (const res of results) {
+    if (res.error) console.error("[countComments] query failed:", res.error);
+  }
+
+  return { count: results.reduce((sum, res) => sum + (res.count ?? 0), 0), failed };
+}
+
+/** The pending count plus the date of the oldest one. */
+export async function countComments(
+  supabase: Supabase,
+  saIds: string[]
+): Promise<QueueLine & { failed: boolean }> {
   function oldestQ(table: "article_comments" | "video_comments") {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const q: any = supabase.from(table).select("created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(1);
     return excludeSuperAdmins(q, saIds).maybeSingle() as Promise<{ data: { created_at: string } | null; error: unknown }>;
   }
 
-  const [artCnt, artOld, vidCnt, vidOld] = await Promise.all([
-    countQ("article_comments"),
+  const [{ count, failed }, artOld, vidOld] = await Promise.all([
+    countPendingComments(supabase, saIds),
     oldestQ("article_comments"),
-    countQ("video_comments"),
     oldestQ("video_comments"),
   ]);
 
-  // A count can also come back missing with no error (a bodyless 404).
-  const failed = [artCnt, vidCnt].some((res) => res.error || res.count === null);
-  if (failed && !artCnt.error && !vidCnt.error) console.error("[countComments] count missing");
-
-  for (const res of [artCnt, artOld, vidCnt, vidOld]) {
+  for (const res of [artOld, vidOld]) {
     if (res.error) console.error("[countComments] query failed:", res.error);
   }
 
-  const count = (artCnt.count ?? 0) + (vidCnt.count ?? 0);
   const artOldestAt = artOld.data?.created_at ?? null;
   const vidOldestAt = vidOld.data?.created_at ?? null;
   let oldestAt: string | null = null;

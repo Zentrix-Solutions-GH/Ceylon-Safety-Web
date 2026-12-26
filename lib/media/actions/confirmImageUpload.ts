@@ -26,7 +26,7 @@ const WIDTH_TOLERANCE = 2;
 // How many bytes to read for type/GPS/dimension checks
 const READ_BYTES = 64 * 1024; // 64 KB is sufficient for EXIF and image headers
 
-const ConfirmSchema = z.object({ mediaId: z.string().uuid() });
+const ConfirmSchema = z.object({ mediaId: z.guid() });
 
 export async function confirmImageUpload(
   mediaId: string

@@ -92,7 +92,7 @@ export async function approveDownloadRequest(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
   const actor = auth.user;
 
-  if (!z.string().uuid().safeParse(requestId).success) {
+  if (!z.guid().safeParse(requestId).success) {
     return { ok: false, code: "validation_failed" };
   }
 
@@ -193,7 +193,7 @@ export async function rejectDownloadRequest(
   if (!auth.ok) return { ok: false, code: "not_allowed" };
   const actor = auth.user;
 
-  if (!z.string().uuid().safeParse(requestId).success) {
+  if (!z.guid().safeParse(requestId).success) {
     return { ok: false, code: "validation_failed" };
   }
   if (!z.string().min(1).max(500).safeParse(note?.trim()).success) {

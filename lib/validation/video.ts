@@ -4,21 +4,21 @@ export const addVideoSchema = z.object({
   youtubeLink: z.string().min(1),
   title: z.string().min(1).max(200),
   description: z.string().max(2000).nullable().optional(),
-  categoryId: z.string().uuid(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
 });
 
 export const updateVideoSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
-  categoryId: z.string().uuid().optional(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid().optional(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
   updatedAt: z.string().datetime(),
 });
 
 export const setVideoStatusSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   action: z.enum(["publish", "hide", "unhide", "delete"]),
   publishedAt: z.string().datetime().nullable().optional(),
   updatedAt: z.string().datetime(),

@@ -250,7 +250,7 @@ export async function getDocument(id: string): Promise<GetDocumentResult> {
   const auth = await requireStaff("documents.*");
   if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
-  if (!z.string().uuid().safeParse(id).success) {
+  if (!z.guid().safeParse(id).success) {
     return { ok: false, code: "not_found" };
   }
 
