@@ -11,16 +11,16 @@ export const addVideoSchema = z.object({
   youtubeLink: z.string().min(1),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).nullable().optional(),
-  categoryId: z.string().uuid(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
 });
 
 export const updateVideoSchema = z.object({
   id: videoId,
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
-  categoryId: z.string().uuid().optional(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid().optional(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
   updatedAt: dbTimestamp,
 });
 
@@ -41,6 +41,6 @@ export const listAdminVideosSchema = z.object({
   status: z.enum(["draft", "published", "hidden", "scheduled"]).optional(),
   page: z.number().int().min(1).optional(),
   search: z.string().trim().max(100).optional(),
-  categoryId: z.string().uuid().optional(),
+  categoryId: z.guid().optional(),
   deleted: z.boolean().optional(),
 });

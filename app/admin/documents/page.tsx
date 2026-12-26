@@ -1,6 +1,8 @@
 ﻿import { redirect } from "next/navigation";
 import { listDocuments } from "@/lib/admin/actions/documents";
 import { listCategories } from "@/lib/articles/listCategories";
+import AdminLoadError from "@/components/admin/AdminLoadError";
+import { t } from "@/messages/en";
 import DocumentsPageClient from "./DocumentsPageClient";
 import type { DocumentStatus, DocKind } from "@/types/document";
 
@@ -48,7 +50,15 @@ export default async function AdminDocumentsPage({
   ]);
 
   if (!listResult.ok) {
-    redirect("/admin");
+    if (listResult.code === "not_allowed") redirect("/admin");
+    return (
+      <AdminLoadError
+        heading={t("admin.documents.page_title")}
+        code={listResult.code}
+        genericMessage={t("admin.documents.form_error_unknown")}
+        retryHref="/admin/documents"
+      />
+    );
   }
 
   return (

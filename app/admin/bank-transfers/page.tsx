@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getBankTransferQueue } from "@/lib/admin/actions/bank-transfers";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import BankTransfersListClient from "./BankTransfersListClient";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +18,12 @@ export default async function AdminBankTransfersPage() {
   if (!result.ok) {
     if (result.code === "not_allowed") notFound();
     return (
-      <div>
-        <h1 className="mb-6 text-2xl font-semibold">{t("admin.bank_transfers.heading")}</h1>
-        <p className="text-destructive py-8 text-center">{t("admin.bank_transfers.load_error")}</p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.bank_transfers.heading")}
+        code={result.code}
+        genericMessage={t("admin.bank_transfers.load_error")}
+        retryHref="/admin/bank-transfers"
+      />
     );
   }
   const { pending, secondApproval } = result.data!;

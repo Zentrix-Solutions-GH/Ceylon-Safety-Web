@@ -36,7 +36,7 @@ const GetImageUploadLinkSchema = z.object({
       (vs) => new Set(vs.map((v) => v.width)).size === vs.length,
       { message: "Variant widths must be unique" }
     ),
-  mediaId: z.string().uuid().optional(),
+  mediaId: z.guid().optional(),
 });
 
 export async function getImageUploadLink(

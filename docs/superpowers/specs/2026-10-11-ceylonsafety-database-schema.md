@@ -1,5 +1,9 @@
 # CeylonSafety - Database Schema (Section 2, revised v15)
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v15 - documentation only (not migration code). Aligned with requirements v12, the content system design v3.1 (decisions D1 to D9 accepted by the project owner), the advertising design v2.1, the trainer and public pages design v2.1, the admin panel design v2 and the decisions summary (2026-10-17-ceylonsafety-decisions-schedule-and-fixes.md, Part 3.1). Items marked ASSUMPTION are our recommendation, not a client or owner answer; they are listed in section 11. Items marked PROPOSED wait for an owner decision; the merged decision id (M number) from the decisions summary is given next to them. Error codes follow the common list in the authentication design section 17; this schema defines no other code names.
 Date: 2026-10-17 (first written 2026-10-11)
 Depends on: requirements v12 (2026-10-13 file), commerce design v5, authentication design v7, file-structure v7, content system design v3.1, advertising design v2.1, trainer and public pages design v2.1, admin panel design v2. This version keeps the names CONFIRMED in v13 (the provisional names those documents used: `coupons`, `coupon_uses`, `carts`, `cart_items`, `document_files.language`, `download_requests`, `bank_transfer_slips`, `role_permissions`, `has_permission(action)`, order status `pending_verification`, setting `default_download_limit`, roles `super_admin`, `admin`, `maintainer`).
@@ -1016,10 +1020,10 @@ The "Staff" column means a person with a row in `user_roles` who ALSO passes `ha
 | user_roles | none | none | read, EXCEPT super_admin rows are hidden from Admin and Maintainer (writes: service role or Super Admin only) |
 | role_permissions | none | none | read; write only Super Admin or service role, enforced by a database rule (policy plus trigger, v15) |
 | categories, authors, trainers, activity_images, pages | read active | same | full |
-| articles, videos, documents, courses | read where visible (published, published_at <= now, not deleted) | same | full |
+| articles, videos, documents, courses | read where visible (published, published_at <= now, not deleted) | same | full, except that articles and videos cannot be deleted directly: that would delete their comments unaudited (L-010) |
 | article_refs | none (derived index for the admin; public pages read the article body itself) | none | read (articles permission); written only by the service role on article save |
 | document_files | NONE | NONE | full (downloads go through the server with the service role) |
-| article_comments, video_comments | read `approved` | read approved + own (any status, shown to the author as waiting or rejected); insert own via server action, always as `pending`, only with an active account (verified email is guaranteed by the "Confirm email" setting); at most 10 per hour and at most 5 pending at once, counted across both comment tables together (triggers) | full (approve, reject, set an approved comment to rejected, move a rejected one back to approved, delete a published comment); `moderated_by` and `moderated_at` are set |
+| article_comments, video_comments | read `approved` | read approved + own (any status, shown to the author as waiting or rejected); insert own via server action, always as `pending`, only with an active account (verified email is guaranteed by the "Confirm email" setting); at most 10 per hour and at most 5 pending at once, counted across both comment tables together (triggers) | full (approve, reject, set an approved comment to rejected, move a rejected one back to approved, delete a published comment) through the server actions only, which write the audit log; direct access is read-only (L-010); `moderated_by` and `moderated_at` are set |
 | article_likes, video_likes | none (counts come from counters) | read/insert/delete own, same active-account condition; at most 60 likes per hour (trigger) | read |
 | carts, cart_items | none | read and write own only (through server actions; at most 50 lines) | none (support reads go through the audited service path) |
 | coupons | none (a code is checked by the server; the table is not listed to the public) | none | full |
@@ -1100,7 +1104,7 @@ This section follows the commerce design v5 (sections 4 to 7 and 9). Two payment
 | document_files | unique (document_id, kind, language, sort_order) WHERE is_current; (document_id) |
 | article_refs | (ref_type, ref_id) (the "which articles use X" lookup); (article_id); unique (article_id, node_id, ref_type, ref_id, COALESCE(phrase, '')) |
 | articles | CHECK on `pg_column_size(body)` (1 MB limit) |
-| article_comments, video_comments | (article_id, status, created_at); (video_id, status, created_at); (status, created_at) WHERE status = pending (the admin approval queue); (user_id) WHERE status = pending (the five-pending check). (The index for the 90-day rejected-comment purge is later (not in v1) and is removed from the v1 list.) |
+| article_comments, video_comments | (article_id, status, created_at); (video_id, status, created_at); (status, created_at, id) (the admin moderation queue and the oldest pending comment); (user_id) WHERE status = pending (the five-pending check). (The index for the 90-day rejected-comment purge is later (not in v1) and is removed from the v1 list.) |
 | orders | (user_id, created_at DESC); (status); (expires_at) WHERE status = pending (card orders only); (created_at) WHERE status = pending_verification (the bank-transfer queue and the bank expiry job); (needs_review) WHERE true; (paid_at) WHERE status = paid AND finalized_at IS NULL |
 | order_items | (order_id); (document_id); unique (order_id, document_id, language) |
 | payment_events | (order_id); unique (event_key) |

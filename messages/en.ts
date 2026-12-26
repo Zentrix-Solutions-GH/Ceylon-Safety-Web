@@ -45,6 +45,11 @@ const en = {
   "errors.account_suspended": "This account has been suspended. Contact support",
   "errors.already_enrolled": "An authenticator is already set up on this account.",
 
+  // --- suspended account page (L-022) ---
+  "auth.suspended.heading": "Account suspended",
+  "auth.suspended.body": "This account has been suspended and you have been signed out.",
+  "auth.suspended.contact": "If you think this is a mistake, contact us at",
+
   // --- navigation and site chrome (S-025) ---
   "nav.home": "Home",
   "nav.articles": "Articles",
@@ -787,6 +792,8 @@ const en = {
 
   // S-058: Admin articles list
   "admin.articles.page_title": "Articles",
+  "admin.articles.error_generic": "Could not load the articles list.",
+  "admin.articles.error_article": "Could not load the article.",
   "admin.articles.new_button": "New article",
   "admin.articles.col_title": "Title",
   "admin.articles.col_status": "Status",
@@ -815,6 +822,7 @@ const en = {
   "admin.articles.preview_cover_pending": "Cover image not ready",
   // S-058: Admin authors screen
   "admin.authors.page_title": "Authors",
+  "admin.authors.error_generic": "Could not load the authors.",
   "admin.authors.add_button": "Add author",
   "admin.authors.col_name": "Name",
   "admin.authors.col_status": "Status",
@@ -1579,6 +1587,52 @@ const en = {
   "admin.videos.used_in_one": "Used in 1 article",
   "admin.videos.used_in_many": "Used in {count} articles",
   "admin.videos.used_in_unknown": "Could not check whether articles use this video.",
+
+  // --- admin comments moderation (L-010) ---
+  "admin.comments.page_title": "Comment Queue",
+  "admin.comments.empty": "No comments in this queue.",
+  "admin.comments.empty_page": "No comments left on this page.",
+  "admin.comments.filter_label": "Filter by status",
+  "admin.comments.filter.pending": "Pending",
+  "admin.comments.filter.pending_count": "Pending ({count})",
+  "admin.comments.filter.approved": "Approved",
+  "admin.comments.filter.rejected": "Rejected",
+  "admin.comments.pagination_label": "Comment pages",
+  "admin.comments.first_page": "First page",
+  "admin.comments.next_page": "Next page",
+  "admin.comments.error_not_allowed": "You do not have permission to moderate comments.",
+  "admin.comments.error_generic_load": "The comments could not be loaded.",
+  "admin.comments.action.approve": "Approve",
+  "admin.comments.action.approve_aria": "Approve comment by {name}",
+  "admin.comments.action.reject": "Reject",
+  "admin.comments.action.reject_aria": "Reject comment by {name}",
+  "admin.comments.action.delete": "Delete",
+  "admin.comments.action.delete_aria": "Delete comment by {name}",
+  "admin.comments.action.restore": "Restore",
+  "admin.comments.action.restore_aria": "Restore comment by {name}",
+  "admin.comments.action.bulk_reject": "Reject selected",
+  "admin.comments.success.approve": "Comment approved.",
+  "admin.comments.success.reject": "Comment rejected.",
+  "admin.comments.success.delete": "Comment deleted.",
+  "admin.comments.success.restore": "Comment restored.",
+  "admin.comments.already_handled": "This comment was already handled.",
+  "admin.comments.error_generic": "The action could not be confirmed. Reload the page to see the current state, then try again.",
+  "admin.comments.writer_suspended": "Suspended",
+  "admin.comments.deleted_user": "Deleted user",
+  "admin.comments.deleted_article": "Deleted article",
+  "admin.comments.deleted_video": "Deleted video",
+  "admin.comments.on_article": "on article",
+  "admin.comments.on_video": "on video",
+  "admin.comments.decided_by": "Decided by {name}, {time}",
+  "admin.comments.decided_at": "Decided {time}",
+  "admin.comments.confirm_delete_title": "Delete comment?",
+  "admin.comments.confirm_delete_description": "The comment by {name} will be deleted permanently. This cannot be undone.",
+  "admin.comments.confirm_delete_confirm": "Delete",
+  "admin.comments.confirm_delete_cancel": "Cancel",
+  "admin.comments.bulk_reject_success": "{rejected} rejected, {skipped} already handled.",
+  "admin.comments.bulk_select_all": "Select all",
+  "admin.comments.selected_count": "{count} selected",
+  "admin.comments.select_comment": "Select comment by {name}",
 } as const;
 
 export { en };

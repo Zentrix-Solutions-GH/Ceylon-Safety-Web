@@ -3,7 +3,7 @@ import Link from "next/link";
 import { t, type MessageKey } from "@/messages/en";
 
 /**
- * The "could not load" screen shared by /admin and /admin/dashboard.
+ * The "could not load" screen shared by the admin pages.
  * mfa_required and reauth_required mean "with access, not right now" and must
  * never show a denial sentence.
  */
@@ -65,7 +65,12 @@ export default function AdminLoadError({
    */
   function action(): { href: string; label: string } {
     if (entry?.href && entry.labelKey) {
-      return { href: entry.href, label: t(entry.labelKey) };
+      // Signing in again should return to the page that asked for it.
+      const href =
+        code === "reauth_required"
+          ? `${entry.href}?next=${encodeURIComponent(retryHref)}`
+          : entry.href;
+      return { href, label: t(entry.labelKey) };
     }
     return { href: retryHref, label: t("admin.load_error.retry") };
   }
@@ -75,7 +80,7 @@ export default function AdminLoadError({
   return (
     <div className="max-w-xl">
       <h1 className="mb-4 text-2xl font-semibold">{heading}</h1>
-      <p className="text-destructive">{sentence()}</p>
+      <p role="alert" className="text-destructive">{sentence()}</p>
       <Link
         href={href}
         className="mt-3 inline-flex items-center text-sm underline underline-offset-4 hover:text-primary"

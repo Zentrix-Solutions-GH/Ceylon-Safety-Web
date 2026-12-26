@@ -42,7 +42,7 @@ describe("MfaPageClient — AC3: 6-digit input and submission", () => {
     });
   });
 
-  it("AC3: falls back to /admin/dashboard when next is /", async () => {
+  it("AC3: falls back to /admin when next is /", async () => {
     mockSubmitMFAChallenge.mockResolvedValue({ ok: true });
     const hrefSetter = vi.fn();
     const loc = { href: "/admin/mfa" };
@@ -55,7 +55,7 @@ describe("MfaPageClient — AC3: 6-digit input and submission", () => {
     await user.click(screen.getByRole("button", { name: /verify/i }));
 
     await waitFor(() => {
-      expect(hrefSetter).toHaveBeenCalledWith("/admin/dashboard");
+      expect(hrefSetter).toHaveBeenCalledWith("/admin");
     });
   });
 

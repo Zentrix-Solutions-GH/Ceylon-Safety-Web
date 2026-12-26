@@ -3,6 +3,7 @@ import "server-only";
 
 import { z } from "zod";
 import { requireStaffNoMfa } from "@/lib/auth/server";
+import { clearNextCookie } from "@/lib/auth/cookies";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type {
   StartMFAEnrolmentResult,
@@ -101,5 +102,6 @@ export async function confirmMFAEnrolment(input: {
     return { ok: false, code: "code_invalid" };
   }
 
+  await clearNextCookie();
   return { ok: true };
 }

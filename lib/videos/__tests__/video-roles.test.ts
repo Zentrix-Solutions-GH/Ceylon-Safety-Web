@@ -4,6 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PERMISSION_MAP } from "@/lib/auth/permissions";
+import { fakeSession } from "../../../__tests__/helpers/access-token";
 
 const caller = vi.hoisted(() => ({
   signedIn: true,
@@ -43,13 +44,14 @@ vi.mock("@/lib/supabase/server", () => ({
                   email: "person@example.com",
                   app_metadata: {},
                   user_metadata: {},
-                  last_sign_in_at: new Date().toISOString(),
                   factors: caller.hasTotp ? [{ factor_type: "totp", status: "verified" }] : [],
                 },
               },
               error: null,
             }
           : { data: { user: null }, error: { message: "no session" } },
+      getSession: async () =>
+        fakeSession({ id: "u-1", amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] }),
       mfa: {
         getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: caller.aal }, error: null }),
       },

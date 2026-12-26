@@ -52,6 +52,7 @@ type AnyPage = (props: unknown) => Promise<React.ReactNode> | React.ReactNode;
 const PAGES = [
   {
     name: "list",
+    path: "/admin/videos",
     open: async () => (ListPage as unknown as AnyPage)({ searchParams: Promise.resolve({}) }),
     deny: (code: string) => m.listAdminVideos.mockResolvedValue({ ok: false, code }),
     works: () => {
@@ -61,6 +62,7 @@ const PAGES = [
   },
   {
     name: "new",
+    path: "/admin/videos/new",
     open: async () => (NewPage as unknown as AnyPage)({ searchParams: Promise.resolve({}) }),
     deny: (code: string) => m.requireStaff.mockResolvedValue({ ok: false, code }),
     works: () => {
@@ -70,6 +72,7 @@ const PAGES = [
   },
   {
     name: "edit",
+    path: `/admin/videos/${VIDEO.id}/edit`,
     open: async () =>
       (EditPage as unknown as AnyPage)({
         params: Promise.resolve({ id: VIDEO.id }),
@@ -91,7 +94,10 @@ beforeEach(() => {
   m.listCategories.mockResolvedValue(CATEGORIES);
 });
 
-describe.each(PAGES)("admin videos $name page — access by role", ({ name, open, deny, works }) => {
+describe.each(PAGES)("admin videos $name page — access by role", ({ name, path, open, deny, works }) => {
+  // Signing in again returns to the page that asked for it.
+  const signIn = `/sign-in?next=${encodeURIComponent(path)}`;
+
   it.each(STAFF_ROLES)("%s: gets the working page", async (role) => {
     m.requireStaff.mockResolvedValue(staffOk(role));
     render(<>{await open()}</>);
@@ -115,7 +121,7 @@ describe.each(PAGES)("admin videos $name page — access by role", ({ name, open
   });
 
   it.each([
-    ["signed out", "reauth_required", "Go to sign in", "/sign-in"],
+    ["signed out", "reauth_required", "Go to sign in", signIn],
     ["customer without TOTP", "mfa_required", "Enter your code", "/admin/mfa"],
   ])("%s (%s): sees only the way forward", async (_who, code, label, href) => {
     deny(code);
@@ -127,7 +133,7 @@ describe.each(PAGES)("admin videos $name page — access by role", ({ name, open
 
   it.each([
     ["mfa_required", "Enter the code from your authenticator app.", "Enter your code", "/admin/mfa"],
-    ["reauth_required", "Please sign in again to continue.", "Go to sign in", "/sign-in"],
+    ["reauth_required", "Please sign in again to continue.", "Go to sign in", signIn],
   ])("%s: shows the way forward, never the denial", async (code, sentence, label, href) => {
     deny(code);
     render(<>{await open()}</>);

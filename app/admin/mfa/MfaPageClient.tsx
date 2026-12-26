@@ -5,7 +5,7 @@ import { submitMFAChallenge } from "@/lib/admin/actions/mfa-challenge";
 import { t, errorMessage } from "@/messages/en";
 
 interface Props {
-  /** Validated redirect target from the pending-redirect cookie (AC3). Falls back to /admin/dashboard. */
+  /** Validated redirect target from the pending-redirect cookie (AC3). Falls back to /admin. */
   next: string;
 }
 
@@ -22,7 +22,7 @@ export default function MfaPageClient({ next }: Props) {
       if (result.ok) {
         // AC3: session now aal2 — navigate to intended page from cookie
         window.location.href =
-          next && next.startsWith("/admin") ? next : "/admin/dashboard";
+          next && next.startsWith("/admin") ? next : "/admin";
       } else {
         setError(errorMessage(result.code));
       }

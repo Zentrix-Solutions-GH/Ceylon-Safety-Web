@@ -163,14 +163,16 @@ describe("list — filters are read from the URL", () => {
     expect(m.listAdminVideos.mock.calls[0][0].page).toBe(1);
   });
 
-  it.each(["nope", "11111111-1111-1111-1111-111111111111"])(
-    "category=%s, which the data layer refuses, is dropped",
-    async (category) => {
-      await renderList({ category });
-      expect(m.listAdminVideos.mock.calls[0][0].categoryId).toBeUndefined();
-      expect(screen.getByText("Draft video")).toBeInTheDocument();
-    }
-  );
+  it("a category that is not an id, which the data layer refuses, is dropped", async () => {
+    await renderList({ category: "nope" });
+    expect(m.listAdminVideos.mock.calls[0][0].categoryId).toBeUndefined();
+    expect(screen.getByText("Draft video")).toBeInTheDocument();
+  });
+
+  it("a category id the database can hold is kept, even if it is not RFC 4122", async () => {
+    await renderList({ category: "11111111-1111-1111-1111-111111111111" });
+    expect(m.listAdminVideos.mock.calls[0][0].categoryId).toBe("11111111-1111-1111-1111-111111111111");
+  });
 
   it("an unknown status is dropped", async () => {
     await renderList({ status: "bogus" });

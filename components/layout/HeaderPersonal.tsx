@@ -92,6 +92,9 @@ export function HeaderPersonal({ cartCount }: { cartCount?: number } = {}) {
       {/* AC4: cart link — middleware redirects unsigned-in visitors from /cart to /sign-in. */}
       <Link
         href="/cart"
+        // Middleware saves the page it redirects from. A prefetch by a signed-out
+        // visitor would make every later sign-in end at the cart.
+        prefetch={false}
         aria-label={t("nav.cart")}
         className="flex items-center justify-center w-9 h-9 rounded-full hover:bg-gray-100 text-gray-600 transition-colors relative"
       >

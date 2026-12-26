@@ -58,6 +58,7 @@ describe("GET /api/auth/callback — AC6 happy path", () => {
 
     expect(mockExchangeCodeForSession).toHaveBeenCalledWith("abc123");
     expect(mockCookiesDelete).toHaveBeenCalledWith("auth_next");
+    expect(mockCookiesDelete).toHaveBeenCalledWith("next");
     expect(res.status).toBe(307);
     expect(res.headers.get("Location")).toBe("http://localhost/purchases");
   });

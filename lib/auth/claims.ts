@@ -1,40 +1,31 @@
 import type { User } from "@supabase/supabase-js";
-import type { SessionUser, UserRole, AccountStatus } from "@/types/auth";
+import type { SessionUser } from "@/types/auth";
+import type { TokenClaims } from "@/lib/auth/token-claims";
 
 const STAFF_WINDOW_HOURS = 12;
 
+// A "full sign-in" is one of these. TOTP alone is not: it is the authenticator step.
+const FULL_AUTH_METHODS = new Set(["password", "magiclink", "otp", "oauth"]);
+
 /**
- * Build a SessionUser from the Supabase-verified user object.
- * Reads AMR timestamps to determine the last full sign-in (EC4).
- * Falls back to last_sign_in_at when AMR is absent.
+ * When this session last had a full sign-in (auth design §11). Read from the
+ * session's own token: last_sign_in_at belongs to the user, so a sign-in on
+ * another device would renew an old session. It is used only when the token
+ * has no record of its methods (EC4). An empty record means the token could not
+ * be read, so the time is unknown and staff must sign in again.
  */
-export function buildSessionUser(user: User): SessionUser {
-  // Hook-injected claims live in app_metadata (auth design §12 / S-012).
-  // auth.getUser() returns the DB auth.users row — not raw JWT top-level fields.
-  const appMeta = (user.app_metadata as Record<string, unknown> | undefined) ?? {};
-  const claimedRole = appMeta["user_role"] as UserRole | undefined;
-  const claimedStatus = appMeta["account_status"] as AccountStatus | undefined;
+export function getLastFullSignIn(user: User, claims: TokenClaims): string | undefined {
+  if (!claims.amr) return user.last_sign_in_at ?? undefined;
 
-  // AMR: authentication method references — array of { method, timestamp } from JWT.
-  // EC4: use the most recent full-auth timestamp from AMR, fall back to last_sign_in_at.
-  const amr = (user as { amr?: { method: string; timestamp: number }[] }).amr ?? [];
+  const times = claims.amr.filter((a) => FULL_AUTH_METHODS.has(a.method)).map((a) => a.timestamp);
+  return times.length > 0 ? new Date(Math.max(...times) * 1000).toISOString() : undefined;
+}
 
-  // A "full sign-in" requires at least one of: password, magiclink, otp, oauth.
-  // TOTP alone is not a full sign-in — it is the authenticator level step.
-  const FULL_AUTH_METHODS = new Set(["password", "magiclink", "otp", "oauth"]);
-  const fullAuthEntries = amr.filter((a) => FULL_AUTH_METHODS.has(a.method));
-
-  let lastFullSignIn: string | undefined;
-  if (fullAuthEntries.length > 0) {
-    const maxTs = Math.max(...fullAuthEntries.map((a) => a.timestamp));
-    lastFullSignIn = new Date(maxTs * 1000).toISOString();
-  } else {
-    // EC4 fallback: server-side last_sign_in_at
-    lastFullSignIn = user.last_sign_in_at ?? undefined;
-  }
-
-  const hasAuthenticatorLevel = amr.some((a) => a.method === "totp");
-
+/**
+ * Build a SessionUser from the Supabase-verified user object and the claims of
+ * its access token (readTokenClaims).
+ */
+export function buildSessionUser(user: User, claims: TokenClaims): SessionUser {
   const factors = (user as { factors?: { factor_type: string; status: string }[] }).factors ?? [];
   const hasTotpEnrolled = factors.some(
     (f) => f.factor_type === "totp" && f.status === "verified"
@@ -43,10 +34,10 @@ export function buildSessionUser(user: User): SessionUser {
   return {
     id: user.id,
     email: user.email ?? "",
-    claimedRole,
-    claimedStatus,
-    lastFullSignIn,
-    hasAuthenticatorLevel,
+    claimedRole: claims.user_role,
+    claimedStatus: claims.account_status,
+    lastFullSignIn: getLastFullSignIn(user, claims),
+    hasAuthenticatorLevel: claims.amr?.some((a) => a.method === "totp") ?? false,
     hasTotpEnrolled,
   };
 }

@@ -11,6 +11,8 @@ vi.mock("@/lib/config", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(),
 }));
+const clearNextCookie = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/cookies", () => ({ clearNextCookie }));
 vi.mock("@/lib/auth/server", () => ({
   requireStaffNoMfa: vi.fn(),
 }));
@@ -67,6 +69,7 @@ function makeSupabaseMock({
 }
 
 beforeEach(() => {
+    clearNextCookie.mockClear();
   vi.clearAllMocks();
 });
 
@@ -176,6 +179,7 @@ describe("confirmMFAEnrolment", () => {
     const result = await confirmMFAEnrolment({ factorId: "factor-id-1", code: "123456" });
 
     expect(result.ok).toBe(true);
+    expect(clearNextCookie).toHaveBeenCalledOnce();
   });
 
   it("AC1: returns code_invalid for wrong TOTP code", async () => {
@@ -192,6 +196,7 @@ describe("confirmMFAEnrolment", () => {
     if (!result.ok) {
       expect(result.code).toBe("code_invalid");
     }
+    expect(clearNextCookie).not.toHaveBeenCalled();
   });
 
   it("returns code_attempts_exceeded on 429 from Supabase", async () => {

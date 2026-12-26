@@ -13,7 +13,7 @@ export async function createBankOrderAction(input: CheckoutInput) {
 }
 
 export async function cancelPendingOrderAction(orderId: string) {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false as const, code: "validation_failed" };
   }
   return cancelPendingOrder(orderId);

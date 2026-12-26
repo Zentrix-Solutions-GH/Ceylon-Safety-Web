@@ -62,6 +62,7 @@ const VALID_INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockCookiesGet.mockReset();
   // Default: all rate-limit checks pass
   mockCheckRateLimit.mockResolvedValue({ ok: true });
 });
@@ -91,6 +92,39 @@ describe("signIn — AC1 success", () => {
     const result = await signIn(VALID_INPUT);
 
     expect(result).toEqual({ ok: true, redirectTo: "/" });
+  });
+
+  // Middleware saves the wanted page in this cookie and redirects to plain /sign-in.
+  describe("page saved by middleware", () => {
+    const savedPage = (value: string) =>
+      mockCookiesGet.mockImplementation((name: string) => (name === "next" ? { value } : undefined));
+
+    beforeEach(() => {
+      mockSignInWithPassword.mockResolvedValue({ data: { user: { id: "u1" }, session: {} }, error: null });
+    });
+
+    it("returns to it and clears the cookie", async () => {
+      savedPage("/admin/articles");
+      expect(await signIn(VALID_INPUT)).toEqual({ ok: true, redirectTo: "/admin/articles" });
+      expect(mockCookiesDelete).toHaveBeenCalledWith("next");
+    });
+
+    it("prefers the page named in the address", async () => {
+      savedPage("/cart");
+      expect(await signIn({ ...VALID_INPUT, next: "/purchases" })).toEqual({ ok: true, redirectTo: "/purchases" });
+    });
+
+    it("rejects a hostile cookie", async () => {
+      savedPage("/..//evil.com");
+      expect(await signIn(VALID_INPUT)).toEqual({ ok: true, redirectTo: "/" });
+    });
+
+    it("keeps the cookie when the sign-in fails", async () => {
+      savedPage("/cart");
+      mockSignInWithPassword.mockResolvedValue({ data: {}, error: { message: "Invalid login credentials" } });
+      expect(await signIn(VALID_INPUT)).toEqual({ ok: false, code: "invalid_credentials" });
+      expect(mockCookiesDelete).not.toHaveBeenCalled();
+    });
   });
 
   it("safeNext rejects an external next URL, returns /", async () => {
