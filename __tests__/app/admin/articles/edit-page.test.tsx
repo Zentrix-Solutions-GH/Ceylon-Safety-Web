@@ -1,6 +1,7 @@
 // L-022 AC4: article edit page routes auth codes without showing a denial
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
 
 const mockRedirect = vi.fn((url: string): never => {
   throw new Error(`NEXT_REDIRECT:${url}`);
@@ -16,8 +17,9 @@ const mockGetArticleForEdit = vi.fn();
 vi.mock("@/lib/articles/getArticleForEdit", () => ({
   getArticleForEdit: (id: string) => mockGetArticleForEdit(id),
 }));
+const mockListAuthors = vi.fn();
 vi.mock("@/lib/authors/actions/listAuthors", () => ({
-  listAuthors: vi.fn(async () => ({ ok: true, authors: [] })),
+  listAuthors: () => mockListAuthors(),
 }));
 vi.mock("@/lib/articles/listCategories", () => ({
   listCategories: vi.fn(async () => []),
@@ -29,6 +31,7 @@ import ArticleEditPage from "@/app/admin/articles/[id]/edit/page";
 beforeEach(() => {
   mockRedirect.mockClear();
   mockGetArticleForEdit.mockReset();
+  mockListAuthors.mockReset().mockResolvedValue({ ok: true, authors: [] });
 });
 
 describe("L-022 AC4 — edit page", () => {
@@ -42,5 +45,25 @@ describe("L-022 AC4 — edit page", () => {
       `NEXT_REDIRECT:${target}`
     );
     expect(mockRedirect).toHaveBeenCalledWith(target);
+  });
+
+  it.each([
+    ["not_allowed", "NEXT_REDIRECT:/admin/articles"],
+    ["not_found", "NEXT_NOT_FOUND"],
+  ])("a failed authors load does not hide %s", async (code, outcome) => {
+    mockGetArticleForEdit.mockResolvedValue({ ok: false, code });
+    mockListAuthors.mockResolvedValue({ ok: false, code: "unknown" });
+    await expect(ArticleEditPage({ params: Promise.resolve({ id: "art-1" }) })).rejects.toThrow(outcome);
+  });
+
+  it.each([
+    ["the article", { ok: false, code: "unknown" }, { ok: true, authors: [] }],
+    ["the authors", { ok: true, data: {} }, { ok: false, code: "unknown" }],
+  ])("offers a retry when loading %s failed", async (_name, article, authors) => {
+    mockGetArticleForEdit.mockResolvedValue(article);
+    mockListAuthors.mockResolvedValue(authors);
+    render(await ArticleEditPage({ params: Promise.resolve({ id: "art-1" }) }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load the article.");
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/admin/articles/art-1/edit");
   });
 });
