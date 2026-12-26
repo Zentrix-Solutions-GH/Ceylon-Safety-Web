@@ -68,6 +68,21 @@ describe("VerifyEmailForm — AC3: renders email and code input", () => {
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/dashboard"));
   });
 
+  it("leaves for an admin page without the router, and cannot send the used code again", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom cannot navigate
+    mockVerifyEmail.mockResolvedValue({ ok: true, redirect: "/admin" });
+    const user = userEvent.setup();
+    render(<VerifyEmailForm pendingEmail="test@example.com" />);
+    const submit = screen.getByRole("button", { name: /verify email/i });
+    await user.type(screen.getByLabelText(/code/i), "123456");
+    await user.click(submit);
+    await waitFor(() => expect(mockVerifyEmail).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(submit).toBeDisabled();
+    quiet.mockRestore();
+  });
+
   it("AC3: Resend button is disabled immediately after a successful resend", async () => {
     mockResendCode.mockResolvedValue({ ok: true });
     const user = userEvent.setup();

@@ -1,5 +1,5 @@
 // L-008 AC9: who can open the edit page, with the real requireStaff. Only the session and the
-// database answers are faked; that has_permission gives them is proved in supabase/tests/permissions.test.sql.
+// database answers are faked; that admins and editors have documents.* is proved in supabase/tests/seed.test.sql.
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSession } from "@/__tests__/helpers/access-token";
@@ -105,6 +105,7 @@ describe("document edit page access (AC9)", () => {
     ["signed out", () => {}, `/sign-in?next=${encodeURIComponent(`/admin/documents/${ID}/edit`)}`],
     ["staff signed in too long ago", () => signIn("admin", 13), `/sign-in?next=${encodeURIComponent(`/admin/documents/${ID}/edit`)}`],
     ["staff without the authenticator step", () => { signIn("admin"); m.aal = "aal1"; }, "/admin/mfa"],
+    ["staff who never set up the authenticator", () => { signIn("admin"); m.user!.factors = []; }, "/admin/mfa"],
   ])("%s gets a way forward, not a denial", async (_who, arrange, href) => {
     arrange();
     await open();

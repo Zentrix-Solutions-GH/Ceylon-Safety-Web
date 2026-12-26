@@ -18,7 +18,7 @@ vi.mock("@/lib/alerts/email-budget", () => ({
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/resend/client";
 import { isBudgetExceeded, isSecurityAlert } from "@/lib/alerts/email-budget";
-import { sendOwnerAlert, alertOwnerOfStaffChange } from "@/lib/alerts/owner-alert";
+import { sendOwnerAlert, alertOwnerOfStaffChange, sendStaffAlert } from "@/lib/alerts/owner-alert";
 
 const mockSendEmail = sendEmail as ReturnType<typeof vi.fn>;
 const mockIsBudgetExceeded = isBudgetExceeded as ReturnType<typeof vi.fn>;
@@ -493,6 +493,12 @@ describe("alertOwnerOfStaffChange (L-008)", () => {
     alertOwnerOfStaffChange("price.drop_over_50pct", user, detail);
     await runAfter();
     expect(mockSendEmail.mock.calls[0]![0].html).toContain("Changed by: admin:user-1");
+  });
+
+  it("logs each alert under its own id, so the second is not taken for a repeat", async () => {
+    useProfile({ data: { display_name: "Nimal Perera" } });
+    for (const auditRowId of ["export-a", "export-b"]) await sendStaffAlert("order.csv_export", user, { ...detail, auditRowId });
+    expect(mockSendEmail.mock.calls.map(([mail]) => mail.relatedId)).toEqual(["export-a", "export-b"]);
   });
 
   it("shows a Super Admin as Support, never by name", async () => {

@@ -93,17 +93,19 @@ export function VerifyEmailForm({ pendingEmail }: VerifyEmailFormProps) {
     const code = (data.get("code") as string) ?? "";
     setCodeError(null);
     setVerifyPending(true);
+    let leaving = false;
     try {
       const result = await verifyEmail({ email: resolvedEmail, code });
       if (!result.ok) {
         setCodeError(errorMessage(result.code));
         return;
       }
+      leaving = true;
       goAfterSignIn(router, result.redirect);
     } catch {
       setCodeError(errorMessage("unknown"));
     } finally {
-      setVerifyPending(false);
+      if (!leaving) setVerifyPending(false); // the code is used: stay disabled while the next page loads
     }
   }
 

@@ -69,6 +69,7 @@ describe("/documents/[slug]", () => {
     afterEach(() => {
       window.history.replaceState(null, "", "/");
       sessionStorage.clear();
+      vi.restoreAllMocks();
     });
     const arrive = async (query: string) => {
       // What this tab remembers from the button press, before sign-in.
@@ -135,12 +136,12 @@ describe("/documents/[slug]", () => {
       expect(m.addToCart).toHaveBeenCalledTimes(1);
     });
 
-    it("works from the button press to the return", async () => {
+    it.each([/add to cart/i, /buy now/i])("works from the button press (%s) to the return", async (button) => {
       const user = userEvent.setup();
       m.addToCart.mockResolvedValueOnce({ ok: false, code: "not_signed_in" });
       const { unmount } = await open("");
       await user.click(screen.getByRole("button", { name: /sinhala/i }));
-      await user.click(screen.getByRole("button", { name: /add to cart/i }));
+      await user.click(screen.getByRole("button", { name: button }));
       await waitFor(() => expect(m.push).toHaveBeenCalled());
       unmount();
       const next = new URL(m.push.mock.calls[0]![0], "https://x").searchParams.get("next")!;
@@ -151,13 +152,28 @@ describe("/documents/[slug]", () => {
     });
 
     it("still goes to sign-in when the browser blocks storage", async () => {
-      const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+      const blocked = vi.spyOn(Object.getPrototypeOf(sessionStorage) as Storage, "setItem").mockImplementation(() => { throw new Error("blocked"); });
       const user = userEvent.setup();
       m.addToCart.mockResolvedValue({ ok: false, code: "not_signed_in" });
       await open("");
       await user.click(screen.getByRole("button", { name: /add to cart/i }));
       await waitFor(() => expect(m.push).toHaveBeenCalled());
-      blocked.mockRestore();
+      expect(blocked).toHaveBeenCalled();
+    });
+
+    it("adds nothing, without an error, when storage cannot be read on return", async () => {
+      const blocked = vi.spyOn(Object.getPrototypeOf(sessionStorage) as Storage, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+      await arrive("add=doc-1&lang=si");
+      await waitFor(() => expect(m.replace).toHaveBeenCalled());
+      expect(blocked).toHaveBeenCalled();
+      expect(m.addToCart).not.toHaveBeenCalled();
+    });
+
+    it.each(["doc-1:en", "doc-2:si"])("adds nothing when the button press was for something else (%s)", async (pressed) => {
+      sessionStorage.setItem("cs_add_after_sign_in", pressed);
+      await open("add=doc-1&lang=si");
+      await waitFor(() => expect(m.replace).toHaveBeenCalled());
+      expect(m.addToCart).not.toHaveBeenCalled();
     });
 
     it("does nothing on a normal visit", async () => {

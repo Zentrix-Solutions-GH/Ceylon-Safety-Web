@@ -84,6 +84,22 @@ describe("SignInForm — AC1/happy path: submits and redirects", () => {
     mockSearchParamsGet.mockReset();
   });
 
+  // An admin page is loaded as a new page. Until it arrives the form must not be usable again.
+  it("leaves for an admin page without the router, and stays disabled meanwhile", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom cannot navigate
+    mockSignIn.mockResolvedValue({ ok: true, redirectTo: "/admin/documents" });
+    const { container } = render(<SignInForm />);
+    await userEvent.type(screen.getByLabelText(/email/i), "user@example.com");
+    await userEvent.type(screen.getByLabelText(/password/i, { selector: "input" }), "secret123");
+    await userEvent.click(screen.getByRole("button", { name: /^sign in/i }));
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(container.querySelector('button[type="submit"]')).toBeDisabled();
+    quiet.mockRestore();
+  });
+
   it("calls signIn with email, password and captcha token then redirects", async () => {
     mockSignIn.mockResolvedValue({ ok: true, redirectTo: "/dashboard" });
     render(<SignInForm />);

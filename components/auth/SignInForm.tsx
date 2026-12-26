@@ -41,6 +41,7 @@ export function SignInForm() {
     if (!captchaToken) return;
     setPending(true);
     setTopError(null);
+    let leaving = false;
 
     const form = e.currentTarget;
     const data = new FormData(form);
@@ -53,6 +54,7 @@ export function SignInForm() {
       });
 
       if (result.ok) {
+        leaving = true;
         goAfterSignIn(router, result.redirectTo);
         return;
       }
@@ -68,7 +70,7 @@ export function SignInForm() {
     } finally {
       resetTurnstileRef.current?.();
       setCaptchaToken(null);
-      setPending(false);
+      if (!leaving) setPending(false); // stay disabled while the next page loads
     }
   }
 
