@@ -195,7 +195,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!isSignedIn) {
       const res = NextResponse.redirect(new URL("/sign-in", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
     if (claimedStatus === "suspended") {
       const { error } = await supabase.auth.signOut();
@@ -213,7 +213,7 @@ export default async function middleware(req: NextRequest): Promise<NextResponse
     if (!isSignedIn) {
       const res = NextResponse.redirect(new URL("/sign-in", req.url));
       setNextCookie(res, req);
-      return applyPrivateHeaders(res);
+      return forwardCookies(response, applyPrivateHeaders(res));
     }
 
     // Suspended → sign out unconditionally regardless of role (P1 fix: covers editor)

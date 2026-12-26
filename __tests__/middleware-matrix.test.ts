@@ -468,6 +468,8 @@ describe("AC5 — next cookie on admin redirect", () => {
 // the new cookies, the next request can sign the person out.
 describe("cookies refreshed in this request reach the browser", () => {
   it.each([
+    ["a visitor with a dead session sent from /cart to sign in", noUser, "/cart", 307],
+    ["a visitor with a dead session sent from /admin to sign in", noUser, "/admin", 307],
     ["a customer sent home from /sign-in", customer, "/sign-in", 307],
     ["a customer refused at /admin", customer, "/admin", 404],
     ["an Admin refused at /admin/system", () => staffUser("admin"), "/admin/system", 404],
