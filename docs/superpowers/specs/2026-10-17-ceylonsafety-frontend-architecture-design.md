@@ -287,6 +287,7 @@ Google OAuth button on the sign-in and sign-up pages. The Supabase Google provid
 2. The site sends them to sign-in with `next=/documents/<slug>?add=<documentId>` (address built only through `safeNext()`, Backend).
 3. After sign-in (or sign-up and verify), they return to `next`. The page sees `add=`, calls the add-to-cart action once, removes `add=` from the address, and shows "Added to cart".
 4. If the item is already owned or in the cart, the action's code decides the message. No browser-storage cart.
+5. The page adds only when this browser tab itself pressed the button before sign-in (a one-time marker in `sessionStorage`). Otherwise, for example from a link someone else made, it only selects the language, and the visitor presses the button (L-008).
 
 ### 8.5 Post-payment download page
 

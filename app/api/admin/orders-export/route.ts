@@ -1,9 +1,10 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
-import { sendOwnerAlert } from "@/lib/alerts/owner-alert";
+import { sendStaffAlert } from "@/lib/alerts/owner-alert";
 import { checkExportRateLimit } from "@/lib/admin/export/csv-rate-limit";
 
 // ---------------------------------------------------------------------------
@@ -195,13 +196,12 @@ export async function GET(request: NextRequest): Promise<NextResponse | Response
       console.error("[orders-export] audit write failed:", (e as Error).message);
     });
 
-    sendOwnerAlert("order.csv_export", {
-      auditRowId: "n/a", // no DB-linked audit row id for CSV exports; held alerts store null
-      actorName: user.claimedRole === "super_admin" ? `super_admin:${user.id}` : `admin:${user.id}`,
-      actorId: user.id,
+    // Called directly, not through after(): cancel() can run outside the request.
+    sendStaffAlert("order.csv_export", user, {
+      auditRowId: `export-${randomUUID()}`, // one per export: the email log skips an id it has seen
       changedAt: new Date().toISOString(),
     }).catch((e: unknown) => {
-      console.error("[orders-export] owner alert failed:", (e as Error).message);
+      console.error("[orders-export] owner alert failed:", e instanceof Error ? e.constructor.name : "UnknownError");
     });
   }
 

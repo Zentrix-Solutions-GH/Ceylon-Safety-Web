@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/shared/FormField";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { goAfterSignIn } from "@/components/auth/goAfterSignIn";
 import { verifyEmail } from "@/lib/auth/actions/verify-email";
 import { resendCode } from "@/lib/auth/actions/resend-code";
 import { errorMessage, t } from "@/messages/en";
@@ -98,7 +99,7 @@ export function VerifyEmailForm({ pendingEmail }: VerifyEmailFormProps) {
         setCodeError(errorMessage(result.code));
         return;
       }
-      router.replace(result.redirect);
+      goAfterSignIn(router, result.redirect);
     } catch {
       setCodeError(errorMessage("unknown"));
     } finally {

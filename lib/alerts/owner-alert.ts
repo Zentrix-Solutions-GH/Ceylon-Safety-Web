@@ -169,6 +169,18 @@ async function staffName(user: Pick<SessionUser, "id" | "claimedRole">): Promise
   return name ? `${name} (${roleAndId})` : roleAndId;
 }
 
+/** sendOwnerAlert, with "Changed by" worked out from the staff member. */
+export async function sendStaffAlert(
+  event: OwnerAlertEvent,
+  user: Pick<SessionUser, "id" | "claimedRole">,
+  detail: Omit<AlertDetail, "actorName" | "actorId" | "actorIsSuperAdmin">,
+): Promise<void> {
+  const actorIsSuperAdmin = user.claimedRole === "super_admin";
+  // The email calls a Super Admin "Support", so their name is not needed.
+  const actorName = actorIsSuperAdmin ? "Support" : await staffName(user);
+  await sendOwnerAlert(event, { ...detail, actorName, actorId: user.id, actorIsSuperAdmin });
+}
+
 /**
  * Tell the owner about a change a staff member has just saved. Runs after the reply is sent,
  * because a failing mail service is retried for seconds. Never throws: the change is saved.
@@ -183,10 +195,7 @@ export function alertOwnerOfStaffChange(
   try {
     after(async () => {
       try {
-        const actorIsSuperAdmin = user.claimedRole === "super_admin";
-        // The email calls a Super Admin "Support", so their name is not needed.
-        const actorName = actorIsSuperAdmin ? "Support" : await staffName(user);
-        await sendOwnerAlert(event, { ...detail, actorName, actorId: user.id, actorIsSuperAdmin });
+        await sendStaffAlert(event, user, detail);
       } catch (e: unknown) {
         logFailure(e);
       }

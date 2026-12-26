@@ -249,24 +249,7 @@ describe("EditDocumentPage — AC9: customer gets clean redirect to /admin", () 
   });
 });
 
-describe("EditDocumentPage — AC9: signed out gets clean redirect to /admin", () => {
-  it("throws NEXT_REDIRECT to /admin for unauthenticated, renders none of the three controls", async () => {
-    mockRequireStaff.mockResolvedValue({ ok: false, code: "unauthenticated" });
-
-    let thrownError: Error | undefined;
-    try {
-      await renderPage();
-    } catch (err) {
-      thrownError = err as Error;
-    }
-
-    expect(thrownError?.message).toBe("NEXT_REDIRECT");
-    expect(mockRequireStaff).toHaveBeenCalledWith("documents.*");
-    expect(mockRedirect).toHaveBeenCalledWith("/admin");
-    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change price" })).not.toBeInTheDocument();
-  });
-});
+// Signed out, suspended, expired and per-role access with the real requireStaff: access.test.tsx.
 
 // ─── not_found and malformed id ───────────────────────────────────────────────
 

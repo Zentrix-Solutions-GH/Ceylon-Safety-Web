@@ -66,8 +66,17 @@ describe("/documents/[slug]", () => {
   });
 
   describe("back from sign-in with ?add=", () => {
-    afterEach(() => window.history.replaceState(null, "", "/"));
+    afterEach(() => {
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    });
     const arrive = async (query: string) => {
+      // What this tab remembers from the button press, before sign-in.
+      const asked = new URLSearchParams(query);
+      sessionStorage.setItem("cs_add_after_sign_in", `${asked.get("add")}:${asked.get("lang")}`);
+      return open(query);
+    };
+    const open = async (query: string) => {
       window.history.replaceState(null, "", `/documents/fire-checklist?${query}`);
       return render(<StrictMode>{await DocumentPage(props())}</StrictMode>);
     };
@@ -104,6 +113,51 @@ describe("/documents/[slug]", () => {
       await arrive(query);
       await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/documents/fire-checklist", { scroll: false }));
       expect(m.addToCart).not.toHaveBeenCalled();
+    });
+
+    it("adds nothing from a link someone else made, but selects its language", async () => {
+      await open("add=doc-1&lang=si");
+      await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/documents/fire-checklist", { scroll: false }));
+      expect(m.addToCart).not.toHaveBeenCalled();
+      const user = userEvent.setup();
+      m.addToCart.mockResolvedValue({ ok: true });
+      await user.click(screen.getByRole("button", { name: /add to cart/i }));
+      expect(m.addToCart).toHaveBeenCalledWith("doc-1", "si");
+    });
+
+    it("adds once per button press: opening the same address again adds nothing", async () => {
+      m.addToCart.mockResolvedValue({ ok: true });
+      const { unmount } = await arrive("add=doc-1&lang=si");
+      await waitFor(() => expect(m.addToCart).toHaveBeenCalledTimes(1));
+      unmount();
+      await open("add=doc-1&lang=si");
+      await waitFor(() => expect(m.replace).toHaveBeenCalledTimes(2));
+      expect(m.addToCart).toHaveBeenCalledTimes(1);
+    });
+
+    it("works from the button press to the return", async () => {
+      const user = userEvent.setup();
+      m.addToCart.mockResolvedValueOnce({ ok: false, code: "not_signed_in" });
+      const { unmount } = await open("");
+      await user.click(screen.getByRole("button", { name: /sinhala/i }));
+      await user.click(screen.getByRole("button", { name: /add to cart/i }));
+      await waitFor(() => expect(m.push).toHaveBeenCalled());
+      unmount();
+      const next = new URL(m.push.mock.calls[0]![0], "https://x").searchParams.get("next")!;
+      m.addToCart.mockClear().mockResolvedValue({ ok: true });
+      await open(next.split("?")[1]!);
+      expect(await screen.findByText("Added to cart")).toBeInTheDocument();
+      expect(m.addToCart).toHaveBeenCalledWith("doc-1", "si");
+    });
+
+    it("still goes to sign-in when the browser blocks storage", async () => {
+      const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+      const user = userEvent.setup();
+      m.addToCart.mockResolvedValue({ ok: false, code: "not_signed_in" });
+      await open("");
+      await user.click(screen.getByRole("button", { name: /add to cart/i }));
+      await waitFor(() => expect(m.push).toHaveBeenCalled());
+      blocked.mockRestore();
     });
 
     it("does nothing on a normal visit", async () => {

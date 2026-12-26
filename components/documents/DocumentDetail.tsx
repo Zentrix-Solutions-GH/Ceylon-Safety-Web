@@ -22,6 +22,28 @@ type CartStatus =
   | { type: "toast"; message: string }
   | { type: "inline_error"; message: string };
 
+// Remembers, in this tab only, that the buyer pressed the button before signing in.
+// Without it, anyone could fill a visitor's cart by sending them a link with ?add=.
+const PENDING_ADD_KEY = "cs_add_after_sign_in";
+
+function rememberPendingAdd(value: string) {
+  try {
+    sessionStorage.setItem(PENDING_ADD_KEY, value);
+  } catch {
+    // Storage blocked: after sign-in the buyer presses the button again.
+  }
+}
+
+function takePendingAdd(): string | null {
+  try {
+    const value = sessionStorage.getItem(PENDING_ADD_KEY);
+    sessionStorage.removeItem(PENDING_ADD_KEY);
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 interface Props {
   doc: PublicDocument;
   /** This page's own address. Sign-in sends the buyer back to it with ?add= and ?lang=. */
@@ -57,12 +79,14 @@ export default function DocumentDetail({ doc, returnTo, heading: Heading }: Prop
     router.replace(url.pathname + url.search, { scroll: false });
     if (add !== doc.id || !lang || doc.unavailable) return;
     setSelectedLang(lang);
+    if (takePendingAdd() !== `${add}:${lang}`) return;
     void addLanguageToCart(lang, () => setStatus({ type: "idle" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for the address the buyer arrived with
   }, []);
 
   function redirectToSignIn(lang: DocumentLanguage) {
     setStatus({ type: "idle" });
+    rememberPendingAdd(`${doc.id}:${lang}`);
     const next = `${returnTo}${returnTo.includes("?") ? "&" : "?"}add=${doc.id}&lang=${lang}`;
     router.push(`/sign-in?next=${encodeURIComponent(next)}`);
   }

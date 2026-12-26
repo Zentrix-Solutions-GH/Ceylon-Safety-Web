@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Mail, Lock, Shield, ArrowLeft } from "lucide-react";
 import { signIn } from "@/lib/auth/actions/sign-in";
 import { startGoogleSignIn } from "@/lib/auth/actions/start-google-sign-in";
+import { goAfterSignIn } from "@/components/auth/goAfterSignIn";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { t, errorMessage } from "@/messages/en";
 import { GoogleLogo } from "@/components/icons/GoogleLogo";
@@ -52,7 +53,7 @@ export function SignInForm() {
       });
 
       if (result.ok) {
-        router.replace(result.redirectTo);
+        goAfterSignIn(router, result.redirectTo);
         return;
       }
 

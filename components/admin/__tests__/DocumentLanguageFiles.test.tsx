@@ -1043,4 +1043,30 @@ describe("DocumentLanguageFiles", () => {
     expect(onSlotsChange).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  it("EC3: a permission lost between the transfer and its completion shows the denial and changes no slot", async () => {
+    const user = userEvent.setup();
+    const onSlotsChange = vi.fn();
+    mockStart.mockResolvedValueOnce({
+      ok: true,
+      upload: { fileId: "file-ec3", uploadUrl: "https://r2.example.com/ec3" },
+    } satisfies StartUploadResult);
+    mockComplete.mockResolvedValueOnce({ ok: false, code: "not_allowed" } satisfies UploadStatus);
+    let onload: (() => void) | undefined;
+    vi.stubGlobal("XMLHttpRequest", vi.fn(() => ({
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), abort: vi.fn(),
+      upload: { addEventListener: vi.fn() },
+      addEventListener: (e: string, fn: () => void) => { if (e === "load") onload = fn; },
+      status: 200,
+    })));
+    render(<DocumentLanguageFiles documentId="doc-1" slots={allMissingSlots} onSlotsChange={onSlotsChange} />);
+    await user.upload(document.querySelectorAll("input[type='file']")[0] as HTMLInputElement, makePptxFile());
+    await waitFor(() => expect(onload).toBeDefined());
+    onload!();
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
+    expect(mockComplete).toHaveBeenCalledWith("file-ec3");
+    expect(onSlotsChange).not.toHaveBeenCalled();
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

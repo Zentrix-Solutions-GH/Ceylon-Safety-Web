@@ -329,6 +329,7 @@ describe("AC5: unauthenticated redirect", () => {
 describe("L-008: popup reopened after sign-in with ?add=", () => {
   it("adds once and keeps the popup open", async () => {
     window.history.replaceState(null, "", "/documents?document=safety-checklist&add=doc-1&lang=si");
+    sessionStorage.setItem("cs_add_after_sign_in", "doc-1:si");
     withSlug("safety-checklist");
     mockGetPublicDocument.mockResolvedValue({ ok: true, document: DOC });
     mockAddToCart.mockResolvedValue({ ok: true });
