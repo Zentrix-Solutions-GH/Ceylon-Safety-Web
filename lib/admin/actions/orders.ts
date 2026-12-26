@@ -3,6 +3,7 @@ import "server-only";
 
 import { z } from "zod";
 import { requireStaff, requireSuperAdmin } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { resendReceiptForOrder } from "@/lib/orders/resend-receipt";
@@ -62,7 +63,7 @@ export async function getOrdersList(
   if (!parsed.success) return { ok: false, code: "validation_failed" };
 
   const auth = await requireStaff(PERMISSION);
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const sb = await createSupabaseServiceRoleClient();
   const f = parsed.data;
@@ -140,7 +141,7 @@ export async function getOrderDetail(
   if (!idParsed.success) return { ok: false, code: "validation_error" };
 
   const auth = await requireStaff(PERMISSION);
-  if (!auth.ok) return { ok: false, code: "not_allowed" };
+  if (!auth.ok) return { ok: false, code: staffRefusal(auth.code) };
 
   const isSuperAdmin = auth.user.claimedRole === "super_admin";
   const sb = await createSupabaseServiceRoleClient();

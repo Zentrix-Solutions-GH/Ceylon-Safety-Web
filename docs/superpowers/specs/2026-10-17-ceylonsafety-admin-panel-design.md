@@ -1,5 +1,9 @@
 # CeylonSafety - Admin Panel (Section 8)
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v2.4 - documentation only (no code, no SQL, no installs)
 Date: 2026-12-25
 Depends on: requirements v12, authentication design v8, database schema v15, commerce design v6, content system design v3.2, advertising design v2.2, trainer and public pages design v2.2, file-structure v8, scope plan section 5 (release split), decisions summary 2026-10-17 (M ids).

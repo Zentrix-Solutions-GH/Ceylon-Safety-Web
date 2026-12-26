@@ -63,6 +63,20 @@ describe("AdminSidebar — Comments link visibility by role (L-010)", () => {
   });
 });
 
+describe("AdminSidebar — Users and Settings links by role", () => {
+  it.each([
+    ["super_admin", true],
+    ["admin", true],
+    ["editor", false],
+  ] as const)("%s: visible is %s", (role, visible) => {
+    renderSidebar(role);
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.includes("/admin/users")).toBe(visible);
+    expect(hrefs.includes("/admin/settings")).toBe(visible);
+    expect(hrefs).toContain("/admin/articles");
+  });
+});
+
 describe("AdminSidebar — Email log link visibility by role", () => {
   it("super_admin: Email log link is visible with correct href", () => {
     renderSidebar("super_admin");

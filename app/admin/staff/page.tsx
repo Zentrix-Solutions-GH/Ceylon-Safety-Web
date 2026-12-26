@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function StaffPage() {
   const auth = await requireSuperAdmin();
   if (!auth.ok) {
-    redirect("/admin/dashboard");
+    redirect("/admin");
   }
 
   const result = await listStaff();

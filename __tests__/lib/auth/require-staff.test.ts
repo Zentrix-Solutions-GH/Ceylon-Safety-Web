@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fakeSession } from "../../helpers/access-token";
 
 const mockGetUser = vi.fn();
+// The token of the same session: the user's `amr` is readable only there.
+const mockGetSession = vi.fn(async () => fakeSession((await mockGetUser()).data.user));
 const mockRpc = vi.fn();
 const mockFrom = vi.fn();
 // Default: session is at aal2 (TOTP verified). Override per-test for aal1 scenarios.
@@ -10,7 +13,7 @@ const mockGetAuthenticatorAssuranceLevel = vi.fn().mockResolvedValue({
 });
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
-    auth: { getUser: mockGetUser, mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
+    auth: { getUser: mockGetUser, getSession: mockGetSession, mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
     rpc: mockRpc,
     from: mockFrom,
   })),
@@ -23,7 +26,7 @@ vi.mock("@/lib/audit", () => ({
   writeDenied: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { requireStaff, requireSuperAdmin, requireStaffNoMfa } from "@/lib/auth/server";
+import { assertNotSuperAdminTarget, requireStaff, requireSuperAdmin, requireStaffNoMfa } from "@/lib/auth/server";
 import { writeDenied } from "@/lib/audit";
 
 const NOW_ISO = new Date().toISOString();
@@ -293,5 +296,93 @@ describe("requireStaff — EC2: role in user_metadata grants nothing", () => {
     const result = await requireStaff("articles.publish");
 
     expect(result).toEqual({ ok: false, code: "not_allowed" });
+  });
+});
+
+// last_sign_in_at belongs to the user, so a sign-in on another device moves it.
+describe("12-hour window is per session, not per user", () => {
+  const hoursAgo = (hours: number) => {
+    const timestamp = Math.floor(Date.now() / 1000) - hours * 3600;
+    return [{ method: "password", timestamp }, { method: "totp", timestamp }];
+  };
+  const GATES = [
+    ["requireStaff", () => requireStaff("articles.publish")],
+    ["requireSuperAdmin", () => requireSuperAdmin()],
+    ["requireStaffNoMfa", () => requireStaffNoMfa()],
+    ["assertNotSuperAdminTarget", () => assertNotSuperAdminTarget("target-1")],
+  ] as const;
+
+  describe.each(GATES)("%s", (_name, gate) => {
+    beforeEach(() => {
+      mockFrom.mockImplementation(makeFromMock("active", "super_admin"));
+      mockRpc.mockResolvedValue({ data: false, error: null });
+    });
+
+    it("refuses an old session although the person signed in elsewhere today", async () => {
+      mockGetUser.mockResolvedValue({
+        data: { user: makeUser({ last_sign_in_at: NOW_ISO, amr: hoursAgo(13) }) },
+        error: null,
+      });
+      expect(await gate()).toEqual({ ok: false, code: "reauth_required" });
+    });
+
+    it("accepts a fresh session although last_sign_in_at is old", async () => {
+      mockGetUser.mockResolvedValue({
+        data: { user: makeUser({ last_sign_in_at: OLD_SIGNIN, amr: hoursAgo(1) }) },
+        error: null,
+      });
+      expect(await gate()).toMatchObject({ ok: true });
+    });
+
+    it("asks for a new sign-in when the token cannot be read", async () => {
+      mockGetUser.mockResolvedValue({ data: { user: makeUser() }, error: null });
+      mockGetSession.mockRejectedValueOnce(new Error("network"));
+      expect(await gate()).toEqual({ ok: false, code: "reauth_required" });
+    });
+  });
+});
+
+// A failed lookup says nothing about access, so it must never read as a denial.
+describe("a database error in the check is not a denial", () => {
+  const DB_ERROR = { data: null, error: { code: "57014" } };
+
+  function failRoleLookup() {
+    const working = makeFromMock("active", "admin");
+    mockFrom.mockImplementation((table: string) =>
+      table === "user_roles"
+        ? { select: () => ({ eq: () => ({ single: async () => DB_ERROR }) }) }
+        : working(table)
+    );
+  }
+
+  beforeEach(() => {
+    mockGetUser.mockResolvedValue({ data: { user: makeUser() }, error: null });
+  });
+
+  it.each([
+    ["requireStaff", () => requireStaff("articles.publish")],
+    ["requireSuperAdmin", () => requireSuperAdmin()],
+    ["requireStaffNoMfa", () => requireStaffNoMfa()],
+    ["assertNotSuperAdminTarget", () => assertNotSuperAdminTarget("target-1")],
+  ] as const)("%s returns unknown when the role lookup fails", async (_name, gate) => {
+    failRoleLookup();
+    mockRpc.mockResolvedValue({ data: false, error: null });
+
+    expect(await gate()).toEqual({ ok: false, code: "unknown" });
+    expect(vi.mocked(writeDenied)).not.toHaveBeenCalled();
+  });
+
+  it("requireStaff returns unknown when the permission lookup fails", async () => {
+    mockFrom.mockImplementation(makeFromMock("active", "editor"));
+    mockRpc.mockResolvedValue(DB_ERROR);
+
+    expect(await requireStaff("articles.*")).toEqual({ ok: false, code: "unknown" });
+  });
+
+  it("assertNotSuperAdminTarget refuses when the target's role cannot be read", async () => {
+    mockFrom.mockImplementation(makeFromMock("active", "admin"));
+    mockRpc.mockResolvedValue(DB_ERROR);
+
+    expect(await assertNotSuperAdminTarget("target-1")).toEqual({ ok: false, code: "unknown" });
   });
 });

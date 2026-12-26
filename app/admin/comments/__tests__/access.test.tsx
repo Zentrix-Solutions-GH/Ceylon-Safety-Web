@@ -1,8 +1,7 @@
 // L-010 access check, one result per role. The real layout, page, requireStaff and three
 // moderation actions run; only Supabase, the rate limiter and the cache purge are faked.
 //
-// Middleware is not part of this file: until PR 183 it answers an Editor with a 404
-// before this code is reached. __tests__/middleware-matrix.test.ts covers it.
+// Middleware is not part of this file; __tests__/middleware-matrix.test.ts covers it.
 
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -31,6 +30,7 @@ vi.mock("@/lib/cache/purge", () => ({
 vi.mock("@/app/admin/today-cache", () => ({ getAdminTodayCached: vi.fn(async () => ({ ok: false })) }));
 vi.mock("@/app/admin/AdminShell", () => ({ default: () => null }));
 
+import { fakeAccessToken } from "@/__tests__/helpers/access-token";
 import AdminLayout from "@/app/admin/layout";
 import Page from "@/app/admin/comments/page";
 import { PERMISSION_MAP } from "@/lib/auth/permissions";
@@ -62,8 +62,6 @@ interface Caller {
 let tables: Tables;
 const rpc = vi.fn();
 
-const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-
 /** null is a signed-out visitor. */
 function signIn(caller: Caller | null) {
   const pending = (id: string) => ({
@@ -89,19 +87,26 @@ function signIn(caller: Caller | null) {
     error: null,
   }));
 
-  const claims = caller?.role ? { user_role: caller.role } : {};
+  const signedInAt = caller?.signedInAt ?? new Date();
   const user = caller && {
     id: CALLER,
     email: "caller@example.test",
-    last_sign_in_at: (caller.signedInAt ?? new Date()).toISOString(),
-    app_metadata: claims,
+    last_sign_in_at: new Date().toISOString(),
     factors: caller.authenticator === false ? [] : [{ factor_type: "totp", status: "verified" }],
   };
   const auth = {
     getUser: async () => ({ data: { user }, error: null }),
-    // PR 183 reads the role from the access token instead of app_metadata.
+    // The role claim and this session's sign-in time exist only in the access token.
     getSession: async () => ({
-      data: { session: user && { access_token: `h.${base64url({ sub: CALLER, ...claims })}.s` } },
+      data: {
+        session: user && {
+          access_token: fakeAccessToken({
+            sub: CALLER,
+            ...(caller?.role ? { user_role: caller.role } : {}),
+            amr: [{ method: "password", timestamp: Math.floor(signedInAt.getTime() / 1000) }],
+          }),
+        },
+      },
     }),
     mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: caller?.aal ?? "aal2" } }) },
   };

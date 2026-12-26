@@ -45,6 +45,11 @@ const en = {
   "errors.account_suspended": "This account has been suspended. Contact support",
   "errors.already_enrolled": "An authenticator is already set up on this account.",
 
+  // --- suspended account page (L-022) ---
+  "auth.suspended.heading": "Account suspended",
+  "auth.suspended.body": "This account has been suspended and you have been signed out.",
+  "auth.suspended.contact": "If you think this is a mistake, contact us at",
+
   // --- navigation and site chrome (S-025) ---
   "nav.home": "Home",
   "nav.articles": "Articles",
@@ -787,6 +792,8 @@ const en = {
 
   // S-058: Admin articles list
   "admin.articles.page_title": "Articles",
+  "admin.articles.error_generic": "Could not load the articles list.",
+  "admin.articles.error_article": "Could not load the article.",
   "admin.articles.new_button": "New article",
   "admin.articles.col_title": "Title",
   "admin.articles.col_status": "Status",
@@ -815,6 +822,7 @@ const en = {
   "admin.articles.preview_cover_pending": "Cover image not ready",
   // S-058: Admin authors screen
   "admin.authors.page_title": "Authors",
+  "admin.authors.error_generic": "Could not load the authors.",
   "admin.authors.add_button": "Add author",
   "admin.authors.col_name": "Name",
   "admin.authors.col_status": "Status",

@@ -103,7 +103,7 @@ describe("Role outcomes", () => {
     expect(screen.queryByText(t("admin.emailLogs.error_not_allowed"))).not.toBeInTheDocument();
     // Has a link to sign-in
     const link = screen.getByRole("link", { name: t("admin.load_error.go_to_sign_in") });
-    expect(link).toHaveAttribute("href", "/sign-in");
+    expect(link).toHaveAttribute("href", "/sign-in?next=%2Fadmin%2Femail-logs");
   });
 
   it("mfa_required: shows mfa sentence and /admin/mfa link, not denial text", async () => {
@@ -122,7 +122,7 @@ describe("Role outcomes", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText(t("admin.load_error.reauth_required"))).toBeInTheDocument();
     const link = screen.getByRole("link", { name: t("admin.load_error.go_to_sign_in") });
-    expect(link).toHaveAttribute("href", "/sign-in");
+    expect(link).toHaveAttribute("href", "/sign-in?next=%2Fadmin%2Femail-logs");
     expect(screen.queryByText(t("admin.emailLogs.error_not_allowed"))).not.toBeInTheDocument();
   });
 

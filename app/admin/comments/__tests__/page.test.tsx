@@ -115,7 +115,7 @@ describe("page", () => {
   it.each([
     ["not_allowed", t("admin.comments.error_not_allowed"), t("admin.load_error.retry"), "/admin/comments"],
     ["mfa_required", t("admin.load_error.mfa_required"), t("admin.load_error.go_to_mfa"), "/admin/mfa"],
-    ["reauth_required", t("admin.load_error.reauth_required"), t("admin.load_error.go_to_sign_in"), "/sign-in"],
+    ["reauth_required", t("admin.load_error.reauth_required"), t("admin.load_error.go_to_sign_in"), "/sign-in?next=%2Fadmin%2Fcomments"],
     ["rate_limited", t("admin.load_error.rate_limited"), t("admin.load_error.retry"), "/admin/comments"],
     ["unknown", t("admin.comments.error_generic_load"), t("admin.load_error.retry"), "/admin/comments"],
   ])("%s shows the error screen, not the empty state", async (code, sentence, label, href) => {

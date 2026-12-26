@@ -1,5 +1,9 @@
 # CeylonSafety - Content System (Section 5)
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v3.3 - documentation only (no code, no migrations). Revised after two review rounds, a verification pass, the cross-document fix round (round 1: requirements and consistency, security and abuse, feasibility; round 2: consistency with the updated documents, journeys and builder check, devil's advocate), and fix round 2.
 Date: 2026-10-21
 Depends on: requirements v12 (REQ ids are cited), database schema v15, authentication design v8, commerce design v5, admin panel design v2, advertising design v2.2, trainer design v2.2, file-structure v8, scope plan section 5 (release split).

@@ -17,11 +17,12 @@ vi.mock("@/lib/supabase/server", () => ({
 // ---------------------------------------------------------------------------
 
 const mockCookiesSet = vi.fn();
+const mockCookiesGet = vi.fn();
 
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({
     set: mockCookiesSet,
-    get: vi.fn(),
+    get: mockCookiesGet,
     delete: vi.fn(),
   })),
 }));
@@ -42,6 +43,7 @@ import { startGoogleSignIn } from "@/lib/auth/actions/start-google-sign-in";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockCookiesGet.mockReset();
   mockSignInWithOAuth.mockResolvedValue({
     data: { url: "https://accounts.google.com/o/oauth2/v2/auth?state=xyz" },
     error: null,
@@ -125,5 +127,18 @@ describe("startGoogleSignIn — error path", () => {
     const longNext = "/" + "a".repeat(2050);
     const result = await startGoogleSignIn({ next: longNext });
     expect(result).toEqual({ ok: false, code: "unknown" });
+  });
+});
+
+describe("startGoogleSignIn — page saved by middleware", () => {
+  it("keeps the saved page for the callback", async () => {
+    mockCookiesGet.mockImplementation((name: string) => (name === "next" ? { value: "/cart" } : undefined));
+    await startGoogleSignIn({});
+    expect(mockCookiesSet).toHaveBeenCalledWith("auth_next", "/cart", expect.anything());
+  });
+
+  it("stores nothing when no page was saved", async () => {
+    await startGoogleSignIn({});
+    expect(mockCookiesSet).not.toHaveBeenCalled();
   });
 });

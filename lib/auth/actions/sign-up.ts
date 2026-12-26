@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signUpSchema } from "@/lib/validation/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { getClientIp } from "@/lib/ratelimit/client-ip";
-import { setPendingSignup } from "@/lib/auth/cookies";
+import { getSavedPage, setPendingSignup } from "@/lib/auth/cookies";
 import { headers } from "next/headers";
 import type { SignUpInput, SignUpResult } from "@/types/auth";
 
@@ -104,7 +104,7 @@ export async function signUp(input: SignUpInput): Promise<SignUpResult> {
   }
 
   // 6. Store pending email in cookie (AC2)
-  await setPendingSignup({ email, next });
+  await setPendingSignup({ email, next: next ?? (await getSavedPage()) });
 
   return { ok: true, redirect: "/verify-email" };
 }

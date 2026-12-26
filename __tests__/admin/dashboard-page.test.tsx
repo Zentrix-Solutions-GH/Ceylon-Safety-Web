@@ -301,7 +301,7 @@ describe("§8.5: a denied role gets a clean sentence, never a crash", () => {
   // rate_limited is genuinely a matter of trying the same page again.
   it.each([
     ["mfa_required", "/admin/mfa", t("admin.load_error.go_to_mfa")],
-    ["reauth_required", "/sign-in", t("admin.load_error.go_to_sign_in")],
+    ["reauth_required", "/sign-in?next=%2Fadmin%2Fdashboard", t("admin.load_error.go_to_sign_in")],
     ["rate_limited", "/admin/dashboard", t("admin.load_error.retry")],
   ])("offers a way forward on %s", async (code, href, label) => {
     mockGetAdminDashboard.mockResolvedValue({ ok: false, code });
@@ -360,7 +360,7 @@ describe("§8.5: a denied role gets a clean sentence, never a crash", () => {
   it("mfa_required and reauth_required link somewhere new, not back to this page", async () => {
     for (const [code, href, label] of [
       ["mfa_required", "/admin/mfa", t("admin.load_error.go_to_mfa")],
-      ["reauth_required", "/sign-in", t("admin.load_error.go_to_sign_in")],
+      ["reauth_required", "/sign-in?next=%2Fadmin%2Fdashboard", t("admin.load_error.go_to_sign_in")],
     ] as const) {
       mockGetAdminDashboard.mockResolvedValue({ ok: false, code });
       const { unmount } = await renderPage();
