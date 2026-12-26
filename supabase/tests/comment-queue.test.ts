@@ -23,8 +23,20 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
 
+// The database never lets the last Super Admin go, so a real role row would stay behind and
+// fail the pgTAP files. The role lookup still runs; the test's own account is added to its answer.
+const SUPER_ADMIN = "0a020000-0000-0000-0000-000000000001";
+const withSuperAdmin: typeof fetch = async (url, init) => {
+  const res = await fetch(url, init);
+  if (!res.ok || !String(url).includes("/rest/v1/user_roles?")) return res;
+  return Response.json([...(await res.json()), { user_id: SUPER_ADMIN }]);
+};
+
 const db = () =>
-  createClient<Database>(URL_, SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+  createClient<Database>(URL_, SERVICE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: withSuperAdmin },
+  });
 
 // From the dev seed.
 const WRITER = "02000010-0000-0000-0000-000000000001";
@@ -39,11 +51,24 @@ const row = (id: string) => ({ id, user_id: WRITER, body: "Queue test", status: 
 const articleIds = ids.filter((_, n) => n % 2 === 0);
 const videoIds = ids.filter((_, n) => n % 2 === 1);
 
+// A Super Admin's comments: one of the same time in each table, and one pending in each.
+const saRow = (n: number, extra: object) => ({
+  id: `0a030000-0000-0000-0000-00000000000${n}`,
+  user_id: SUPER_ADMIN,
+  body: "Super Admin test",
+  ...extra,
+});
+const saRejected = { status: "rejected", created_at: SAME };
+const saPending = { status: "pending" };
+
 describe.skipIf(!URL_ || !SERVICE_KEY)("the moderation queue on a real database", { timeout: 20000 }, () => {
   const clean = async () => {
     const replies = [
       await db().from("article_comments").delete().in("id", articleIds),
       await db().from("video_comments").delete().in("id", videoIds),
+      await db().from("article_comments").delete().eq("user_id", SUPER_ADMIN),
+      await db().from("video_comments").delete().eq("user_id", SUPER_ADMIN),
+      await db().from("profiles").delete().eq("id", SUPER_ADMIN),
     ];
     for (const { error } of replies) expect(error).toBeNull();
   };
@@ -51,6 +76,11 @@ describe.skipIf(!URL_ || !SERVICE_KEY)("the moderation queue on a real database"
   beforeAll(async () => {
     await clean();
     const replies = [
+      await db()
+        .from("profiles")
+        .insert({ id: SUPER_ADMIN, display_name: "Queue SA", email: "queue.sa@dev.invalid", status: "active" }),
+      await db().from("article_comments").insert({ ...saRow(1, saRejected), article_id: ARTICLE }),
+      await db().from("video_comments").insert({ ...saRow(2, saRejected), video_id: VIDEO }),
       await db().from("article_comments").insert(articleIds.map((id) => ({ ...row(id), article_id: ARTICLE }))),
       await db().from("video_comments").insert(videoIds.map((id) => ({ ...row(id), video_id: VIDEO }))),
     ];
@@ -74,6 +104,7 @@ describe.skipIf(!URL_ || !SERVICE_KEY)("the moderation queue on a real database"
       pages += 1;
     } while (cursor && pages < 20);
 
+    expect(seen.filter((c) => c.body === "Super Admin test")).toEqual([]);
     const mine = seen.filter((c) => ids.includes(c.id));
     expect(mine.map((c) => c.id)).toEqual([...ids].reverse());
     expect(pages).toBeGreaterThanOrEqual(3);
@@ -83,5 +114,26 @@ describe.skipIf(!URL_ || !SERVICE_KEY)("the moderation queue on a real database"
         c.contentType === "video" ? "How to Use a Fire Extinguisher" : "Fire Safety Tips for the Workplace"
       );
     }
+  });
+
+  it("leaves a Super Admin's pending comments out of the list and the count", async () => {
+    const pending = async () => {
+      const page = await listCommentsForModeration({ state: "pending" });
+      if (!page.ok) throw new Error(page.code);
+      return page;
+    };
+    const before = await pending();
+    expect(before.pendingCount).not.toBeNull();
+
+    // Newest of all, so they would be first on the page.
+    const replies = [
+      await db().from("article_comments").insert({ ...saRow(3, saPending), article_id: ARTICLE }),
+      await db().from("video_comments").insert({ ...saRow(4, saPending), video_id: VIDEO }),
+    ];
+    for (const { error } of replies) expect(error).toBeNull();
+
+    const after = await pending();
+    expect(after.pendingCount).toBe(before.pendingCount);
+    expect(after.comments).toEqual(before.comments);
   });
 });

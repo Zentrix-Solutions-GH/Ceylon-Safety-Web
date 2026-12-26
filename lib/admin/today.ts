@@ -106,36 +106,30 @@ async function requireAnyQueuePermission(): Promise<
   };
 }
 
-// ─── Super Admin IDs with 5-minute cache (design section 4.5) ────────────────
+// ─── Super Admin IDs (design section 4.5) ────────────────────────────────────
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let _saIdCache: { ids: string[]; expiresAt: number } | null = null;
+/** From the last read that worked; used only when a read fails. */
+let _lastSaIds: string[] = [];
 
 /**
  * Returns the IDs of all super_admin accounts so they can be excluded from
- * queue counts visible to Admins/Maintainers (design section 4.5).
- * The dashboard and the comments queue use getSuperAdminIdsStrict, which also
- * refreshes this cache, so the counts agree.
- * Uses service role to read across RLS. Cached for 5 minutes (super_admin
- * membership changes rarely; avoids a service-role round-trip on every request).
+ * queue counts visible to Admins/Editors (design section 4.5). Read fresh on
+ * every call, like getSuperAdminIdsStrict, so the sidebar badge, the dashboard and
+ * the comments queue agree. For counts only: a failed read gives the last known ids.
  */
 export async function getSuperAdminIds(): Promise<string[]> {
-  if (_saIdCache && _saIdCache.expiresAt > Date.now()) return _saIdCache.ids;
-  // Stale ids on error rather than caching empty.
-  return (await readSuperAdminIds()) ?? _saIdCache?.ids ?? [];
+  return (await readSuperAdminIds()) ?? _lastSaIds;
 }
 
-/**
- * For callers that show or change comments: always read, never from the cache, so a
- * new Super Admin is excluded at once. Throws when the ids cannot be read.
- */
+/** For callers that show or change comments: throws when the ids cannot be read. */
 export async function getSuperAdminIdsStrict(): Promise<string[]> {
   const ids = await readSuperAdminIds();
   if (!ids) throw new Error("super_admin ids unavailable");
   return ids;
 }
 
-/** Reads the ids and refreshes the cache; null when the query fails. */
+/** Uses service role to read across RLS; null when the query fails. */
 async function readSuperAdminIds(): Promise<string[] | null> {
   const { data, error } = await createSupabaseServiceRoleClient()
     .from("user_roles")
@@ -145,11 +139,10 @@ async function readSuperAdminIds(): Promise<string[] | null> {
     console.error("[getSuperAdminIds] failed:", error);
     return null;
   }
-  const ids = (data ?? [])
+  _lastSaIds = (data ?? [])
     .map((r: { user_id: string }) => r.user_id)
     .filter((id: string) => UUID_RE.test(id));
-  _saIdCache = { ids, expiresAt: Date.now() + 5 * 60 * 1000 };
-  return ids;
+  return _lastSaIds;
 }
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────

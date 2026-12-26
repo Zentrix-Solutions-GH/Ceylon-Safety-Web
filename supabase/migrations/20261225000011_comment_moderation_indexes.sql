@@ -6,7 +6,3 @@ CREATE INDEX IF NOT EXISTS idx_article_comments_status_date
 
 CREATE INDEX IF NOT EXISTS idx_video_comments_status_date
   ON public.video_comments (status, created_at, id);
-
--- The pending-only (status, created_at) indexes are now a subset of the two above.
-DROP INDEX IF EXISTS public.idx_article_comments_pending;
-DROP INDEX IF EXISTS public.idx_video_comments_pending;
