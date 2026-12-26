@@ -1104,7 +1104,7 @@ This section follows the commerce design v5 (sections 4 to 7 and 9). Two payment
 | document_files | unique (document_id, kind, language, sort_order) WHERE is_current; (document_id) |
 | article_refs | (ref_type, ref_id) (the "which articles use X" lookup); (article_id); unique (article_id, node_id, ref_type, ref_id, COALESCE(phrase, '')) |
 | articles | CHECK on `pg_column_size(body)` (1 MB limit) |
-| article_comments, video_comments | (article_id, status, created_at); (video_id, status, created_at); (status, created_at) WHERE status = pending (the admin approval queue); (user_id) WHERE status = pending (the five-pending check). (The index for the 90-day rejected-comment purge is later (not in v1) and is removed from the v1 list.) |
+| article_comments, video_comments | (article_id, status, created_at); (video_id, status, created_at); (status, created_at, id) (the admin moderation queue and the oldest pending comment); (user_id) WHERE status = pending (the five-pending check). (The index for the 90-day rejected-comment purge is later (not in v1) and is removed from the v1 list.) |
 | orders | (user_id, created_at DESC); (status); (expires_at) WHERE status = pending (card orders only); (created_at) WHERE status = pending_verification (the bank-transfer queue and the bank expiry job); (needs_review) WHERE true; (paid_at) WHERE status = paid AND finalized_at IS NULL |
 | order_items | (order_id); (document_id); unique (order_id, document_id, language) |
 | payment_events | (order_id); unique (event_key) |

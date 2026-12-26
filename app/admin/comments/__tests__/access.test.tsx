@@ -57,10 +57,13 @@ interface Caller {
   authenticator?: boolean;
   aal?: "aal1" | "aal2";
   signedInAt?: Date;
+  /** This lookup of requireStaff answers with a database error. */
+  failing?: "role" | "permission";
 }
 
 let tables: Tables;
 const rpc = vi.fn();
+const dbError = { data: null, error: { code: "57014", message: "timeout" } };
 
 /** null is a signed-out visitor. */
 function signIn(caller: Caller | null) {
@@ -83,8 +86,7 @@ function signIn(caller: Caller | null) {
   };
   const permissions = caller?.permissions ?? PERMISSION_MAP[caller?.role ?? ""] ?? [];
   rpc.mockImplementation(async (_fn: string, { p_action }: { p_action: string }) => ({
-    data: permissions.includes(p_action),
-    error: null,
+    ...(caller?.failing === "permission" ? dbError : { data: permissions.includes(p_action), error: null }),
   }));
 
   const signedInAt = caller?.signedInAt ?? new Date();
@@ -111,7 +113,11 @@ function signIn(caller: Caller | null) {
     mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: caller?.aal ?? "aal2" } }) },
   };
   const db = memorySupabase(tables);
-  vi.mocked(createSupabaseServerClient).mockResolvedValue({ ...db, rpc, auth } as never);
+  const from = (table: string) =>
+    caller?.failing === "role" && table === "user_roles"
+      ? { select: () => ({ eq: () => ({ single: async () => dbError }) }) }
+      : db.from(table);
+  vi.mocked(createSupabaseServerClient).mockResolvedValue({ from, rpc, auth } as never);
   vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(db as never);
 }
 
@@ -174,6 +180,14 @@ describe.each<[string, Caller | null, string, string]>([
     t("admin.load_error.reauth_required"),
   ],
   ["suspended staff", { role: "admin", suspended: true }, "account_suspended", t("admin.load_error.account_suspended")],
+  // A failed check is neither a denial nor access.
+  ["staff whose role cannot be read", { role: "admin", failing: "role" }, "unknown", t("admin.comments.error_generic_load")],
+  [
+    "staff whose permission cannot be read",
+    { role: "admin", failing: "permission" },
+    "unknown",
+    t("admin.comments.error_generic_load"),
+  ],
 ])("%s", (_name, caller, code, sentence) => {
   beforeEach(() => signIn(caller));
 

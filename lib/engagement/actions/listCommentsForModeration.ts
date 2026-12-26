@@ -7,6 +7,7 @@ import { requireStaff } from "@/lib/auth/server";
 import { countPendingComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
+import { moderationCursorSchema } from "@/lib/validation/comment";
 import type { ErrorCode } from "@/types/auth";
 import type { ModerationRow, ModerationListResult } from "@/types/comment";
 
@@ -14,13 +15,7 @@ const PAGE_SIZE = 25;
 
 const listInputSchema = z.object({
   state: z.enum(["pending", "approved", "rejected"]).default("pending"),
-  // Passed into a PostgREST filter string, so both parts are strictly validated.
-  cursor: z
-    .object({
-      createdAt: z.string().datetime({ offset: true }),
-      id: z.string().uuid(),
-    })
-    .optional(),
+  cursor: moderationCursorSchema.optional(),
 });
 
 type ListResult =

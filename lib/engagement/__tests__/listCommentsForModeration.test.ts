@@ -71,23 +71,9 @@ beforeEach(() => {
   vi.mocked(countPendingComments).mockResolvedValue({ count: 0, failed: false });
 });
 
+// The selected columns and embeds are checked against a real database in
+// supabase/tests/comment-queue.test.ts, and by the generated types.
 describe("queries", () => {
-  it("asks both tables for real columns only", async () => {
-    const fake = setup();
-    await list();
-    const clean = (s?: string) => s?.replace(/\s+/g, " ").trim();
-    expect(fake.queries.map((q) => [q.table, clean(q.select)])).toEqual([
-      [
-        "article_comments",
-        "id, body, status, created_at, moderated_by, moderated_at, article_id, profiles:user_id ( display_name, status, deleted_at ), articles:article_id ( title, slug, status, published_at, deleted_at ), moderator:moderated_by ( display_name )",
-      ],
-      [
-        "video_comments",
-        "id, body, status, created_at, moderated_by, moderated_at, video_id, profiles:user_id ( display_name, status, deleted_at ), videos:video_id ( title, deleted_at ), moderator:moderated_by ( display_name )",
-      ],
-    ]);
-  });
-
   it.each(["pending", "approved", "rejected"])("%s: filters by status, newest first by (created_at, id), fetches 26", async (state) => {
     const fake = setup();
     await list({ state });
@@ -127,9 +113,16 @@ describe("queries", () => {
     }
   });
 
+  it("accepts a cursor id in the seeded form (no RFC version digits)", async () => {
+    const fake = setup();
+    await list({ cursor: { createdAt: at("10:00:00"), id: "02000031-0000-0000-0000-000000000001" } });
+    expect(fake.queries).toHaveLength(2);
+  });
+
   it.each([
     ["bad state", { state: "deleted" }],
     ["cursor with a filter injection", { cursor: { createdAt: "x),status.eq.pending", id: uuid(1) } }],
+    ["cursor id with a filter injection", { cursor: { createdAt: at("10:00:00"), id: `${uuid(1)}),status.eq.x` } }],
     ["cursor with a bad id", { cursor: { createdAt: at("10:00:00"), id: "1" } }],
   ])("%s is validation_failed", async (_name, input) => {
     const fake = setup();

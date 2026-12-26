@@ -235,6 +235,13 @@ describe("bulkRejectComments", () => {
     expect(type === "video" ? purgeArticle : purgeVideo).not.toHaveBeenCalled();
   });
 
+  it("one id in the seeded form (no RFC version digits) does not fail the request", async () => {
+    const seeded = "02000031-0000-0000-0000-000000000001";
+    setup({ article: { data: [artRow(ART_1), artRow(seeded)] } });
+    const result = await bulkRejectComments([art(ART_1), art(seeded)]);
+    expect(result).toEqual({ ok: true, rejected: [ART_1, seeded], skipped: [] });
+  });
+
   it.each([
     ["101 refs", Array.from({ length: 101 }, () => art(ART_1))],
     ["no refs", []],

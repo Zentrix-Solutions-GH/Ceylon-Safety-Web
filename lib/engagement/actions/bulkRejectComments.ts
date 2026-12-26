@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
+import { moderationCommentIdSchema } from "@/lib/validation/comment";
 import { checkAdminWriteLimit } from "@/lib/ratelimit";
 import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { auditOrLog } from "@/lib/engagement/actions/auditOrLog";
@@ -15,7 +16,7 @@ import type { BulkRejectResult, CommentContentType } from "@/types/comment";
 const MAX_REFS = 100;
 
 const bulkRejectInputSchema = z
-  .array(z.object({ id: z.string().uuid(), contentType: z.enum(["article", "video"]) }))
+  .array(z.object({ id: moderationCommentIdSchema, contentType: z.enum(["article", "video"]) }))
   .min(1)
   .max(MAX_REFS);
 

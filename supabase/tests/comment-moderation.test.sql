@@ -9,7 +9,7 @@
 -- Assertion count: 76
 
 BEGIN;
-SELECT plan(76);
+SELECT plan(77);
 
 -- ── Seed ─────────────────────────────────────────────────────────────────────
 INSERT INTO public.profiles (id, display_name, email, status) VALUES
@@ -314,6 +314,8 @@ SELECT has_index('public', 'article_comments', 'idx_article_comments_status_date
   'article: index for the Approved and Rejected tabs');
 SELECT has_index('public', 'video_comments', 'idx_video_comments_status_date', ARRAY['status', 'created_at', 'id'],
   'video: index for the Approved and Rejected tabs');
+SELECT hasnt_index('public', 'video_comments', 'idx_video_comments_pending',
+  'video: the pending-only index is gone; content.test.sql checks the article one');
 
 -- ── Date repair of migration 20261225000010 ──────────────────────────────────
 -- Runs the statements that the migration really stored, on forged rows.

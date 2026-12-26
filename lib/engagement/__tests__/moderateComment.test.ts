@@ -285,6 +285,14 @@ describe("moderateComment — state, input and limits", () => {
     });
   });
 
+  // Postgres accepts an id without RFC version digits; the seeded comments have one.
+  it("accepts an id in the seeded form", async () => {
+    const id = "02000031-0000-0000-0000-000000000001";
+    const fake = setup();
+    await moderateComment({ ...input, id });
+    expect(fake.queries[0].calls).toContainEqual(["eq", "id", id]);
+  });
+
   it.each([
     ["no contentType", { id: COMMENT_ID, action: "approve", fromStatus: "pending" }],
     ["no fromStatus", { id: COMMENT_ID, contentType: "article", action: "approve" }],

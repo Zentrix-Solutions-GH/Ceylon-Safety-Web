@@ -49,7 +49,7 @@ function failureFor(code?: ErrorCode): Failure {
     case "reauth_required":
       return {
         message: t("errors.reauth_required"),
-        way: { href: "/sign-in", label: t("admin.load_error.go_to_sign_in") },
+        way: { href: `/sign-in?next=${encodeURIComponent("/admin/comments")}`, label: t("admin.load_error.go_to_sign_in") },
       };
     default:
       return { message: t("admin.comments.error_generic") };

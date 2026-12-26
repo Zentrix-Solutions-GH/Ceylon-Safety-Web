@@ -195,7 +195,7 @@ describe("single actions", () => {
 
   it.each([
     ["mfa_required", "/admin/mfa", t("admin.load_error.go_to_mfa")],
-    ["reauth_required", "/sign-in", t("admin.load_error.go_to_sign_in")],
+    ["reauth_required", "/sign-in?next=%2Fadmin%2Fcomments", t("admin.load_error.go_to_sign_in")],
   ])("%s offers a way forward", async (code, href, label) => {
     mockModerate.mockResolvedValue({ ok: false, code });
     render(<CommentQueueClient state="pending" comments={[ALICE]} />);

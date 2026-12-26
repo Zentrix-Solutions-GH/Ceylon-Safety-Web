@@ -1,10 +1,10 @@
 // L-010: /admin/comments — the moderation queue.
 import type { Metadata } from "next";
 import Link from "next/link";
-import { z } from "zod";
 
 import AdminLoadError from "@/components/admin/AdminLoadError";
 import { listCommentsForModeration } from "@/lib/engagement/actions/listCommentsForModeration";
+import { moderationCursorSchema } from "@/lib/validation/comment";
 import { t } from "@/messages/en";
 import type { CommentCursor, ListableCommentState, ModerationListResult } from "@/types/comment";
 import { CommentQueueClient } from "./CommentQueueClient";
@@ -18,18 +18,12 @@ export const dynamic = "force-dynamic";
 
 const STATES: readonly ListableCommentState[] = ["pending", "approved", "rejected"];
 
-// The same rule as the server action, so an impossible date never reaches it.
-const cursorSchema = z.object({
-  createdAt: z.string().datetime({ offset: true }),
-  id: z.string().uuid(),
-});
-
 /** `?cursor=<createdAt>|<id>`. Anything else, including a repeated value, means the first page. */
 function parseCursor(value: string | string[] | undefined): CommentCursor | undefined {
   if (typeof value !== "string") return undefined;
   const [createdAt, id, ...rest] = value.split("|");
   if (rest.length > 0) return undefined;
-  return cursorSchema.safeParse({ createdAt, id }).data;
+  return moderationCursorSchema.safeParse({ createdAt, id }).data;
 }
 
 export default async function Page({

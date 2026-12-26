@@ -10,6 +10,16 @@ export const commentKindSchema = z.enum(["article"], {
 const isoDatetimeSchema = z.string().datetime();
 const uuidSchema = z.string().uuid();
 
+// L-010 moderation queue. Any id Postgres accepts: z.string().uuid() also asks for RFC
+// version digits, which the seeded ids do not have.
+export const moderationCommentIdSchema = z.guid();
+
+// Passed into a PostgREST filter string, so both parts are strictly validated.
+export const moderationCursorSchema = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  id: moderationCommentIdSchema,
+});
+
 // Cursor is an opaque (createdAt ISO string, id UUID) pair
 export const commentCursorSchema = z
   .string()

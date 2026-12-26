@@ -282,18 +282,18 @@ describe("AC5 — /admin/system/** super_admin only", () => {
   });
 });
 
-// ── L-022: /admin/articles — one test per role ───────────────────────────────
+// ── L-022, L-010: one test per role ──────────────────────────────────────────
 
-describe("L-022 — /admin/articles per role", () => {
+describe.each(["/admin/articles", "/admin/comments"])("%s per role", (page) => {
   it.each(["super_admin", "admin", "editor"] as const)("%s → passes through", async (role) => {
     staffUser(role);
-    const res = await middleware(req("/admin/articles"));
+    const res = await middleware(req(page));
     expect(res.status).toBe(200);
   });
 
   it("signed-in customer → 404", async () => {
     customer();
-    const res = await middleware(req("/admin/articles"));
+    const res = await middleware(req(page));
     expect(res.status).toBe(404);
   });
 
@@ -310,13 +310,13 @@ describe("L-022 — /admin/articles per role", () => {
       },
       error: null,
     });
-    const res = await middleware(req("/admin/articles"));
+    const res = await middleware(req(page));
     expect(res.status).toBe(404);
   });
 
   it("signed out → 307 to /sign-in", async () => {
     noUser();
-    const res = await middleware(req("/admin/articles"));
+    const res = await middleware(req(page));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/sign-in");
   });
@@ -335,15 +335,16 @@ describe("L-022 — /admin/articles per role", () => {
         },
         error: null,
       });
-      const res = await middleware(req("/admin/articles"));
+      const res = await middleware(req(page));
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toContain("/suspended");
       expect(mockSignOut).toHaveBeenCalled();
     }
   );
+});
 
+describe("L-022 — pages below /admin for an editor", () => {
   it.each([
-    "/admin/comments",
     "/admin/articles/new",
     "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/edit",
     "/admin/articles/48aaaaaa-0000-4000-8000-000000000001/preview",

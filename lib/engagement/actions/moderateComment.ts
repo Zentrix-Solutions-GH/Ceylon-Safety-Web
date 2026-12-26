@@ -8,11 +8,12 @@ import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
 import { auditOrLog } from "@/lib/engagement/actions/auditOrLog";
 import { refuseStaff } from "@/lib/engagement/actions/refuseStaff";
 import { getSuperAdminIdsStrict } from "@/lib/admin/today";
+import { moderationCommentIdSchema } from "@/lib/validation/comment";
 import type { CommentStatus, ModerateAction, ModerateCommentResult } from "@/types/comment";
 import type { AuditEventName } from "@/types/audit";
 
 const moderateInputSchema = z.object({
-  id: z.string().uuid(),
+  id: moderationCommentIdSchema,
   contentType: z.enum(["article", "video"]),
   action: z.enum(["approve", "reject", "delete", "restore"]),
   fromStatus: z.enum(["pending", "approved", "rejected"]),

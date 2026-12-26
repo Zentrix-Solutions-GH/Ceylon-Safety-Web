@@ -96,6 +96,12 @@ describe("page", () => {
     expect(screen.getByRole("link", { name: t("admin.comments.first_page") })).toHaveAttribute("href", "?state=approved");
   });
 
+  it("a last row with an id in the seeded form (no RFC version digits) still opens the next page", async () => {
+    const id = "02000031-0000-0000-0000-000000000001";
+    await renderPage({ cursor: `${AT}|${id}` });
+    expect(mockList).toHaveBeenCalledWith({ state: "pending", cursor: { createdAt: AT, id } });
+  });
+
   it.each([
     "garbage",
     `${AT}`,
