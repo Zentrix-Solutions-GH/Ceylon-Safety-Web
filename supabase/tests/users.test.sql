@@ -3,7 +3,7 @@
 -- Requires Docker + local Supabase stack.
 
 BEGIN;
-SELECT plan(59);
+SELECT plan(61);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- AC1: private schema — functions not callable by anon / authenticated
@@ -11,7 +11,12 @@ SELECT plan(59);
 
 SELECT has_schema('private', 'private schema exists');
 
--- Every function in private must deny EXECUTE to public, anon and authenticated
+-- Every function in private must deny EXECUTE to anon and (with one named exemption)
+-- to authenticated. Anon check is total — no exemptions.
+-- Authenticated exemption: super_admin_refs() (empty arg list only, so a future overload
+-- would still fail). It needs EXECUTE so the email_logs RLS policy can call it by OID;
+-- authenticated cannot call it directly because it has no USAGE on schema private (checked
+-- by the has_schema_privilege assertions below).
 DO $$
 DECLARE
   r record;
@@ -26,23 +31,41 @@ BEGIN
       JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'private'
   LOOP
-    -- Include argument types in signature to avoid ambiguity on future overloads
+    -- Include argument types in signature to avoid ambiguity on future overloads.
+    -- Anon check: total — no exemptions, including super_admin_refs.
     SELECT has_function_privilege('anon',
              format('%s.%s(%s)', r.nspname, r.proname, r.args), 'EXECUTE')
       INTO has_anon;
     ASSERT NOT has_anon,
       format('Function private.%s must not be executable by anon', r.proname);
 
-    SELECT has_function_privilege('authenticated',
-             format('%s.%s(%s)', r.nspname, r.proname, r.args), 'EXECUTE')
-      INTO has_auth;
-    ASSERT NOT has_auth,
-      format('Function private.%s must not be executable by authenticated', r.proname);
+    -- Authenticated check: exempt super_admin_refs() with no arguments (L-018).
+    -- An overload with arguments would still fail this check.
+    IF NOT (r.proname = 'super_admin_refs' AND r.args = '') THEN
+      SELECT has_function_privilege('authenticated',
+               format('%s.%s(%s)', r.nspname, r.proname, r.args), 'EXECUTE')
+        INTO has_auth;
+      ASSERT NOT has_auth,
+        format('Function private.%s must not be executable by authenticated', r.proname);
+    END IF;
   END LOOP;
 END;
 $$;
 
-SELECT pass('AC1: private schema functions not callable by anon or authenticated');
+SELECT pass('AC1: private schema functions not callable by anon; authenticated exempt only for super_admin_refs() (no USAGE on private schema — see assertions below)');
+
+-- Neither anon nor authenticated may gain schema-level USAGE on private.
+-- Without USAGE they cannot resolve function names, so the super_admin_refs() EXECUTE
+-- grant is only reachable via the RLS policy that holds the function OID directly.
+SELECT ok(
+  NOT has_schema_privilege('anon', 'private', 'USAGE'),
+  'AC1: anon has no USAGE on schema private'
+);
+
+SELECT ok(
+  NOT has_schema_privilege('authenticated', 'private', 'USAGE'),
+  'AC1: authenticated has no USAGE on schema private (makes super_admin_refs exemption safe)'
+);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- AC2: set_updated_at trigger on profiles

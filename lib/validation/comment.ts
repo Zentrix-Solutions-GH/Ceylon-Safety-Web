@@ -8,7 +8,17 @@ export const commentKindSchema = z.enum(["article"], {
 
 // Module-level constants to avoid re-construction on every cursor parse.
 const isoDatetimeSchema = z.string().datetime();
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
+
+// Any id Postgres accepts. Zod's strict uuid check also asks for RFC version digits,
+// which the seeded ids do not have.
+export const moderationCommentIdSchema = z.guid();
+
+// Passed into a PostgREST filter string, so both parts are strictly validated.
+export const moderationCursorSchema = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  id: moderationCommentIdSchema,
+});
 
 // Cursor is an opaque (createdAt ISO string, id UUID) pair
 export const commentCursorSchema = z
@@ -33,23 +43,23 @@ export const commentCursorSchema = z
 
 export const postCommentBodySchema = z.object({
   kind: commentKindSchema,
-  id: z.string().uuid(),
+  id: z.guid(),
   text: z.string().min(1, "text required").max(2000, "text too long"),
 });
 
 export const likeBodySchema = z.object({
   kind: commentKindSchema,
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 export const likeQuerySchema = z.object({
   kind: commentKindSchema,
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 export const commentsQuerySchema = z.object({
   kind: commentKindSchema,
-  id: z.string().uuid(),
+  id: z.guid(),
   cursor: commentCursorSchema,
   mine: z.string().optional(),
 });

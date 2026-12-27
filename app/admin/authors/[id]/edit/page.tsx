@@ -1,6 +1,7 @@
 ﻿import { redirect } from "next/navigation";
 import { listAuthors } from "@/lib/authors/actions/listAuthors";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import AuthorForm from "@/components/admin/AuthorForm";
 
 export default async function EditAuthorPage({
@@ -14,7 +15,14 @@ export default async function EditAuthorPage({
   const result = await listAuthors({ includeInactive: true });
   if (!result.ok) {
     if (result.code === "not_allowed") redirect("/admin");
-    redirect("/admin/authors");
+    return (
+      <AdminLoadError
+        heading={t("admin.authors.edit_page_title")}
+        code={result.code}
+        genericMessage={t("admin.authors.error_generic")}
+        retryHref={`/admin/authors/${id}/edit`}
+      />
+    );
   }
 
   const author = result.authors.find((a) => a.id === id);

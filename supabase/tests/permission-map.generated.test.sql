@@ -18,7 +18,7 @@
 BEGIN;
 SELECT plan(4);
 
--- admin: 20 permission(s) from PERMISSION_MAP.admin
+-- admin: 21 permission(s) from PERMISSION_MAP.admin
 SELECT set_eq(
   $$ SELECT action FROM public.role_permissions WHERE role = 'admin' $$,
   $$ VALUES
@@ -33,6 +33,7 @@ SELECT set_eq(
     ('dashboard.view'),
     ('documents.*'),
     ('download_requests.review'),
+    ('email_logs.read'),
     ('media.upload'),
     ('orders.export'),
     ('orders.read'),

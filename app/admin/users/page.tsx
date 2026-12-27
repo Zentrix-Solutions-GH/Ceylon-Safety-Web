@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import { listUsers } from "@/lib/admin/list-users";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import UsersListClient from "@/components/admin/UsersListClient";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,16 @@ export default async function AdminUsersPage({
   if (!result.ok) {
     // requireStaff returns "not_allowed" for missing users.read permission.
     if (result.code === "not_allowed") notFound();
+    if (result.code === "mfa_required" || result.code === "reauth_required") {
+      return (
+        <AdminLoadError
+          heading={t("admin.users.heading")}
+          code={result.code}
+          genericMessage={t("admin.users.error.unknown")}
+          retryHref="/admin/users"
+        />
+      );
+    }
     return (
       <div>
         <h1 className="mb-6 text-2xl font-semibold">{t("admin.users.heading")}</h1>

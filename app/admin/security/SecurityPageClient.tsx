@@ -12,7 +12,7 @@ interface Props {
    *  session) and scoped to the authenticated staff member's own session. */
   uri: string;
   secret: string;
-  /** Validated redirect target from the pending-redirect cookie (AC1). Falls back to /admin/dashboard. */
+  /** Validated redirect target from the pending-redirect cookie (AC1). Falls back to /admin. */
   next: string;
 }
 
@@ -37,9 +37,9 @@ export default function SecurityPageClient({ factorId, uri, secret, next }: Prop
       const result = await confirmMFAEnrolment({ factorId, code });
       if (result.ok) {
         setSuccess(true);
-        // AC1: redirect to intended admin page from cookie, fall back to dashboard
+        // AC1: redirect to intended admin page from cookie, fall back to /admin
         window.location.href =
-          next && next.startsWith("/admin") ? next : "/admin/dashboard";
+          next && next.startsWith("/admin") ? next : "/admin";
       } else {
         setError(errorMessage(result.code));
       }

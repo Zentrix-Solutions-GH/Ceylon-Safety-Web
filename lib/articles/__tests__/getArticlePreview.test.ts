@@ -150,3 +150,33 @@ describe("getArticlePreview — EC8", () => {
     expect(result.data.coverImageStatus).toBe("pending");
   });
 });
+
+describe("getArticlePreview — L-022 AC4: auth codes", () => {
+  it.each([
+    ["reauth_required", "reauth_required"],
+    ["mfa_required", "mfa_required"],
+    ["not_allowed", "not_allowed"],
+    ["account_suspended", "not_allowed"],
+    ["unknown", "unknown"],
+  ])("requireStaff %s → %s", async (authCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: authCode });
+    const result = await getArticlePreview("art-1");
+    expect(result).toEqual({ ok: false, code: expected });
+    expect(createSupabaseServiceRoleClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("getArticlePreview — a database error is not a missing article", () => {
+  it.each([
+    ["the query fails", "57014", "unknown"],
+    ["the id in the URL is not a UUID", "22P02", "not_found"],
+  ])("when %s (%s) → %s", async (_case, dbCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) chain[m] = vi.fn().mockReturnThis();
+    chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: { code: dbCode } });
+    (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue({ from: () => chain });
+
+    expect(await getArticlePreview("art-1")).toEqual({ ok: false, code: expected });
+  });
+});

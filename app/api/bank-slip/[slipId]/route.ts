@@ -19,7 +19,7 @@ export async function GET(
 
   const { slipId } = await params;
 
-  if (!z.string().uuid().safeParse(slipId).success) {
+  if (!z.guid().safeParse(slipId).success) {
     return new NextResponse(null, { status: 400 });
   }
 

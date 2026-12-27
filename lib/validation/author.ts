@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 export const saveAuthorSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.guid().optional(),
   name: z
     .string()
     .min(1, "name required")
@@ -15,7 +15,7 @@ export const saveAuthorSchema = z.object({
 });
 
 export const setAuthorActiveSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   active: z.boolean(),
   updatedAt: z.string().datetime(),
 });

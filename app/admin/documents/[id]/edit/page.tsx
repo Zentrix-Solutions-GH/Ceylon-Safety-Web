@@ -1,6 +1,8 @@
 ﻿import { notFound, redirect } from "next/navigation";
 import { getDocument } from "@/lib/admin/actions/documents";
 import { listCategories } from "@/lib/articles/listCategories";
+import AdminLoadError from "@/components/admin/AdminLoadError";
+import { t } from "@/messages/en";
 import { DocumentForm } from "@/components/admin/DocumentForm";
 
 export const metadata = { robots: "noindex,nostore" };
@@ -23,7 +25,15 @@ export default async function EditDocumentPage({ params }: PageProps) {
 
   if (!docResult.ok) {
     if (docResult.code === "not_allowed") redirect("/admin");
-    notFound();
+    if (docResult.code === "not_found") notFound();
+    return (
+      <AdminLoadError
+        heading={t("admin.documents.form_edit_title")}
+        code={docResult.code}
+        genericMessage={t("admin.documents.form_error_unknown")}
+        retryHref={`/admin/documents/${id}/edit`}
+      />
+    );
   }
 
   return (

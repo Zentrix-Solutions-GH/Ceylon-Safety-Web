@@ -1,6 +1,8 @@
 ﻿import { redirect } from "next/navigation";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { listAdminArticles } from "@/lib/articles/listAdminArticles";
 import { listCategories } from "@/lib/articles/listCategories";
+import { t } from "@/messages/en";
 import ArticlesPageClient, { type FilterStatus } from "./ArticlesPageClient";
 import type { ArticleStatus } from "@/types/article";
 
@@ -28,8 +30,17 @@ export default async function AdminArticlesPage({
   ]);
 
   if (!articlesResult.ok) {
+    if (articlesResult.code === "mfa_required") redirect("/admin/mfa");
     if (articlesResult.code === "not_allowed") redirect("/admin");
-    redirect("/admin/articles");
+    // Rendered inline: redirecting to this page would loop.
+    return (
+      <AdminLoadError
+        heading={t("admin.articles.page_title")}
+        code={articlesResult.code}
+        genericMessage={t("admin.articles.error_generic")}
+        retryHref="/admin/articles"
+      />
+    );
   }
 
   return (

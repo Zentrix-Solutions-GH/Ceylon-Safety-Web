@@ -11,6 +11,8 @@ vi.mock("@/lib/config", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(),
 }));
+const clearNextCookie = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/cookies", () => ({ clearNextCookie }));
 vi.mock("@/lib/auth/server", () => ({
   requireStaffNoMfa: vi.fn(),
 }));
@@ -61,6 +63,7 @@ function makeSupabaseMock({
 }
 
 beforeEach(() => {
+    clearNextCookie.mockClear();
   vi.clearAllMocks();
 });
 
@@ -76,6 +79,7 @@ describe("submitMFAChallenge", () => {
     const result = await submitMFAChallenge({ code: "123456" });
 
     expect(result.ok).toBe(true);
+    expect(clearNextCookie).toHaveBeenCalledOnce();
   });
 
   it("AC3: returns code_invalid for wrong code", async () => {
@@ -92,6 +96,7 @@ describe("submitMFAChallenge", () => {
     if (!result.ok) {
       expect(result.code).toBe("code_invalid");
     }
+    expect(clearNextCookie).not.toHaveBeenCalled();
   });
 
   it("AC4: returns mfa_required when no TOTP factor enrolled", async () => {

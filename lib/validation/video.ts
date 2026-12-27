@@ -1,27 +1,34 @@
 import { z } from "zod";
 
+// PostgREST returns timestamptz with an offset ("...567446+00:00"); it must reach
+// the version filter unchanged, so accept it as is.
+const dbTimestamp = z.string().datetime({ offset: true });
+
+// guid, not uuid: any id the database holds (the dev seed ids are not RFC 4122).
+export const videoId = z.guid();
+
 export const addVideoSchema = z.object({
   youtubeLink: z.string().min(1),
-  title: z.string().min(1).max(200),
-  description: z.string().max(2000).nullable().optional(),
-  categoryId: z.string().uuid(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).nullable().optional(),
+  categoryId: z.guid(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
 });
 
 export const updateVideoSchema = z.object({
-  id: z.string().uuid(),
-  title: z.string().min(1).max(200).optional(),
-  description: z.string().max(2000).nullable().optional(),
-  categoryId: z.string().uuid().optional(),
-  customThumbnailMediaId: z.string().uuid().nullable().optional(),
-  updatedAt: z.string().datetime(),
+  id: videoId,
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  categoryId: z.guid().optional(),
+  customThumbnailMediaId: z.guid().nullable().optional(),
+  updatedAt: dbTimestamp,
 });
 
 export const setVideoStatusSchema = z.object({
-  id: z.string().uuid(),
+  id: videoId,
   action: z.enum(["publish", "hide", "unhide", "delete"]),
-  publishedAt: z.string().datetime().nullable().optional(),
-  updatedAt: z.string().datetime(),
+  publishedAt: dbTimestamp.nullable().optional(),
+  updatedAt: dbTimestamp,
 });
 
 export const listPickerItemsSchema = z.object({
@@ -33,4 +40,7 @@ export const listPickerItemsSchema = z.object({
 export const listAdminVideosSchema = z.object({
   status: z.enum(["draft", "published", "hidden", "scheduled"]).optional(),
   page: z.number().int().min(1).optional(),
+  search: z.string().trim().max(100).optional(),
+  categoryId: z.guid().optional(),
+  deleted: z.boolean().optional(),
 });

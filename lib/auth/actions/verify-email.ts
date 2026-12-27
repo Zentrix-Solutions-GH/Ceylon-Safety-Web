@@ -3,7 +3,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { verifyEmailSchema } from "@/lib/validation/auth";
 import { getAttempts, incAttempts, resetAttempts } from "@/lib/auth/attempt-counter";
-import { getPendingSignup, clearPendingSignup } from "@/lib/auth/cookies";
+import { getPendingSignup, clearNextCookie, clearPendingSignup } from "@/lib/auth/cookies";
 import { safeNext } from "@/lib/auth/redirect";
 import type { VerifyEmailInput, VerifyEmailResult } from "@/types/auth";
 import { sendWelcomeEmail } from "@/lib/resend/client";
@@ -56,6 +56,7 @@ export async function verifyEmail(input: VerifyEmailInput): Promise<VerifyEmailR
   // 5. Success — reset counter and clear cookie
   await resetAttempts(email);
   await clearPendingSignup();
+  await clearNextCookie();
 
   // 6. Send welcome email once (AC3); failure must not break sign-in (AC4)
   const userId = otpData?.user?.id ?? otpData?.session?.user?.id;

@@ -4,7 +4,7 @@ import { requireActiveAccount } from "@/lib/auth/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { checkRateLimit } from "@/lib/ratelimit";
 
-const UUIDSchema = z.string().uuid();
+const UUIDSchema = z.guid();
 
 // Design section 5.2: at most 1 req/2s and 40 per order per user.
 const THROTTLE_MAX = 1;

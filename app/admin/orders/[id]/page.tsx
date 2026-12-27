@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth/server";
 import { getOrderDetail } from "@/lib/admin/actions/orders";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import OrderDetailClient from "./OrderDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -29,14 +30,12 @@ export default async function AdminOrderDetailPage({
   if (!result.ok) {
     if (result.code === "not_allowed" || result.code === "not_found") notFound();
     return (
-      <div>
-        <h1 className="mb-6 text-2xl font-semibold">
-          {t("admin.order.detail.heading_prefix")}
-        </h1>
-        <p className="text-destructive py-8 text-center">
-          {t("admin.order.detail.load_error")}
-        </p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.order.detail.heading_prefix")}
+        code={result.code}
+        genericMessage={t("admin.order.detail.load_error")}
+        retryHref={`/admin/orders/${id}`}
+      />
     );
   }
 

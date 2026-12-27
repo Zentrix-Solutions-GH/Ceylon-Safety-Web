@@ -17,7 +17,7 @@ export async function requestDownload(
 ): Promise<ActionResult<{ requestId: string }>> {
   const { entitlementId, userId, note } = params;
 
-  if (!z.string().uuid().safeParse(entitlementId).success) {
+  if (!z.guid().safeParse(entitlementId).success) {
     return { ok: false, code: "not_found" };
   }
 

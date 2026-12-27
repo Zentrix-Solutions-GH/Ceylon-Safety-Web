@@ -359,7 +359,69 @@ describe("getImageUploadLink", () => {
       expect.stringContaining(existingRow.file_key),
       expect.any(String),
       expect.any(Number),
-      expect.any(Number)  // sizeCap (ContentLength)
+      expect.any(Number), // sizeCap (ContentLength)
+      { signContentType: true }
     );
+  });
+});
+
+describe("getImageUploadLink — L-011 B10: size cap", () => {
+  beforeEach(() => {
+    mockRequireStaff(true);
+    mockRateLimit(true);
+  });
+
+  const input = (width: number, sizeCap: number) => ({
+    mimeType: "image/webp" as const,
+    variants: [{ width, sizeCap, mimeType: "image/webp" as const }] as never,
+  });
+
+  it.each([
+    [300, 120 * 1024 + 1],
+    [480, 120 * 1024 + 1],
+    [481, 400 * 1024 + 1],
+    [1200, 400 * 1024 + 1],
+  ])("refuses a %i px variant of %i bytes", async (width, size) => {
+    const sb = makeSupabaseMock();
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from: sb.from } as never);
+    expect(await getImageUploadLink(input(width, size))).toEqual({ ok: false, code: "validation_failed" });
+    expect(sb.insert).not.toHaveBeenCalled();
+    expect(presignedPut).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized variant on retry too", async () => {
+    const existing = { id: "ee000001-0000-4000-8000-000000000001", status: "pending", uploaded_by: STAFF_USER.id, file_key: "images/x/y" };
+    const sb = makeSupabaseMock(null, null, existing);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from: sb.from } as never);
+    const result = await getImageUploadLink({ ...input(480, 120 * 1024 + 1), mediaId: existing.id });
+    expect(result).toEqual({ ok: false, code: "validation_failed" });
+    expect(presignedPut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [480, 5_000],
+    [480, 120 * 1024],
+    [1200, 400 * 1024],
+  ])("signs the real size for a %i px variant of %i bytes", async (width, size) => {
+    const sb = makeSupabaseMock();
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from: sb.from } as never);
+    expect((await getImageUploadLink(input(width, size))).ok).toBe(true);
+    expect(presignedPut).toHaveBeenCalledWith("pub-bucket", expect.any(String), "image/webp", 300, size, {
+      signContentType: true,
+    });
+  });
+});
+
+describe("getImageUploadLink — L-011: content-type is signed", () => {
+  it("turns signing on for every new variant link", async () => {
+    mockRequireStaff(true);
+    mockRateLimit(true);
+    const sb = makeSupabaseMock();
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue({ from: sb.from } as never);
+    await getImageUploadLink(VALID_INPUT);
+    expect(vi.mocked(presignedPut).mock.calls.map((c) => c[5])).toEqual([
+      { signContentType: true },
+      { signContentType: true },
+    ]);
   });
 });

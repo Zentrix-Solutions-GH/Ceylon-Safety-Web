@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { loadSettingsGroups } from "@/lib/admin/actions/settings";
 import { t } from "@/messages/en";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { SiteSettingsCard } from "@/components/admin/settings/SiteSettingsCard";
 import { ContactSettingsCard } from "@/components/admin/settings/ContactSettingsCard";
 import { BusinessSettingsCard } from "@/components/admin/settings/BusinessSettingsCard";
@@ -29,10 +30,12 @@ export default async function AdminSettingsPage() {
     // "unknown") — show a friendly message instead of crashing into the error
     // boundary page.
     return (
-      <div>
-        <h1>Settings</h1>
-        <p role="alert">{t("admin.settings.error.unknown")}</p>
-      </div>
+      <AdminLoadError
+        heading={t("admin.nav.settings")}
+        code={result.code}
+        genericMessage={t("admin.settings.error.unknown")}
+        retryHref="/admin/settings"
+      />
     );
   }
 

@@ -112,7 +112,20 @@ export async function getNextCookie(): Promise<string | null> {
   return jar.get(NEXT_COOKIE_NAME)?.value ?? null;
 }
 
+/** Forget every saved return address, so it cannot affect a later sign-in. */
 export async function clearNextCookie(): Promise<void> {
   const jar = await cookies();
   jar.delete(NEXT_COOKIE_NAME);
+  jar.delete(SAVED_PAGE_COOKIE_NAME);
+}
+
+// ─── Page saved by middleware (auth design §8) ───────────────────────────────
+// Middleware sets this cookie when it redirects a signed-out person to /sign-in.
+// Untrusted like any cookie: always pass the value through safeNext.
+
+const SAVED_PAGE_COOKIE_NAME = "next";
+
+export async function getSavedPage(): Promise<string | undefined> {
+  const jar = await cookies();
+  return jar.get(SAVED_PAGE_COOKIE_NAME)?.value;
 }

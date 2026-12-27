@@ -28,7 +28,7 @@ const REFUND_SLUG = "refund-policy";
 // ─── input validation ─────────────────────────────────────────────────────────
 
 const CheckoutLineSchema = z.object({
-  documentId: z.string().uuid(),
+  documentId: z.guid(),
   language: z.string().min(2).max(5),
 });
 
@@ -443,7 +443,7 @@ export async function createBankOrder(
 export async function cancelPendingOrder(
   orderId: string,
 ): Promise<ActionResult> {
-  if (!z.string().uuid().safeParse(orderId).success) {
+  if (!z.guid().safeParse(orderId).success) {
     return { ok: false, code: "validation_failed" };
   }
 

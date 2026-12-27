@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { fakeAccessToken } from "./helpers/access-token";
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,11 @@ vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(() => ({
     auth: {
       getUser: mockGetUser,
+      // The role and status are claims in the access token, as in production.
+      getSession: async () => {
+        const { user } = (await mockGetUser()).data;
+        return { data: { session: user && { access_token: fakeAccessToken({ sub: user.id, ...user.claims }) } } };
+      },
       signOut: mockSignOut,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAAL },
     },
@@ -31,6 +37,7 @@ vi.mock("@/lib/ratelimit/client-ip", () => ({
 
 // Import after mocks
 import middleware, { config } from "../middleware";
+import { safeNext } from "@/lib/auth/redirect";
 import { checkRateLimit as _checkRateLimit } from "@/lib/ratelimit";
 
 const mockCheckRateLimit = vi.mocked(_checkRateLimit);
@@ -70,7 +77,7 @@ function activeUser(role?: string, status = "active") {
       user: {
         id: "u1",
         email: "u@example.com",
-        app_metadata: {
+        claims: {
           ...(role ? { user_role: role } : {}),
           account_status: status,
         },
@@ -87,7 +94,7 @@ function suspendedUser() {
       user: {
         id: "u2",
         email: "suspended@example.com",
-        app_metadata: { account_status: "suspended" },
+        claims: { account_status: "suspended" },
         factors: [],
       },
     },
@@ -274,14 +281,26 @@ describe("AC4 — customer route protection", () => {
 // ── EC2: Hostile next cookie ──────────────────────────────────────────────────
 
 describe("EC2 — hostile next cookie value", () => {
-  it("stores only the request pathname in the next cookie (no query string)", async () => {
+  it("keeps the query, so an order page comes back with its order", async () => {
     noUser();
-    const res = await middleware(makeRequest("/cart?foo=bar"));
-    const cookie = res.cookies.get("next");
-    expect(cookie?.value).toBe("/cart");
-    // Must be a relative path without query string
-    expect(cookie?.value).not.toMatch(/^https?:\/\//);
-    expect(cookie?.value).not.toContain("?");
+    const res = await middleware(makeRequest("/checkout/success?order=o-1"));
+    const saved = res.cookies.get("next")?.value;
+    expect(saved).toBe("/checkout/success?order=o-1");
+    expect(safeNext(saved)).toBe(saved);
+  });
+
+  it("stays on this site whatever the query holds", async () => {
+    noUser();
+    const res = await middleware(makeRequest("/cart?next=https://evil.example"));
+    const saved = res.cookies.get("next")?.value;
+    expect(saved).toBe("/cart?next=https://evil.example");
+    expect(new URL(safeNext(saved), "https://ceylonsafety.com").origin).toBe("https://ceylonsafety.com");
+  });
+
+  it("drops a query too long for a cookie and keeps the page", async () => {
+    noUser();
+    const res = await middleware(makeRequest(`/cart?q=${"a".repeat(3000)}`));
+    expect(res.cookies.get("next")?.value).toBe("/cart");
   });
 });
 

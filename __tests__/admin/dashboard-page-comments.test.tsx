@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/server", () => ({
   requireStaff: vi.fn(async () => ({ ok: true, user: { id: "u1" } })),
 }));
 vi.mock("@/lib/admin/today", () => ({
-  getSuperAdminIds: vi.fn(async () => []),
+  getSuperAdminIdsStrict: vi.fn(async () => []),
   countComments: vi.fn(async () => ({ count: 1, oldestAt: null })),
 }));
 vi.mock("@/lib/supabase/server", () => {

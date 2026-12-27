@@ -25,6 +25,9 @@ export function safeNext(url: unknown): string {
     const parsed = new URL(url, "https://placeholder.invalid");
     // The parsed href must stay on the placeholder origin
     if (parsed.origin !== "https://placeholder.invalid") return "/";
+    // Normalising can itself produce "//host" (e.g. "/..//evil.com"), which a
+    // browser reads as another site
+    if (parsed.pathname.startsWith("//")) return "/";
     // Return the normalized pathname + query string only
     return parsed.pathname + (parsed.search ?? "");
   } catch {

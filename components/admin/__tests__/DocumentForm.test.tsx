@@ -382,6 +382,19 @@ describe("EC3: cover image upload failure keeps other values", () => {
   });
 });
 
+describe("EC3: a network error during the cover upload", () => {
+  it("shows the failure message and not the uploading one", () => {
+    vi.mocked(useMediaUpload).mockReturnValue({
+      status: "error",
+      errorCode: "network",
+      upload: vi.fn(),
+      retry: vi.fn(),
+    });
+    render(<DocumentForm mode="create" categories={CATEGORIES} />);
+    expect(screen.getByText(/The upload did not finish. Try again/i)).toBeInTheDocument();
+  });
+});
+
 // ─── EC4: session expired ─────────────────────────────────────────────────────
 
 describe("EC4: reauth_required keeps typed text", () => {

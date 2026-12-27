@@ -102,6 +102,7 @@ export async function purgeVideo(
     HOME_FIRST_PAGE_TAG,
     FEED_TAG,
     COUNTERS_TAG,
+    `video:${videoId}`, // popup cache (lib/feed/query.ts)
     ...articleIds.map(id => `article:${id}`),
   ];
 

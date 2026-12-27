@@ -6,7 +6,7 @@ export const DOC_KINDS = ["checklist", "safety_sign", "toolbox_talk"] as const;
 export const DOC_LANGUAGES = ["en", "si", "ta"] as const;
 
 export const saveDocumentSchema = z.object({
-  documentId: z.string().uuid().optional(),
+  documentId: z.guid().optional(),
   title: z
     .string()
     .min(1, "title is required")
@@ -15,7 +15,7 @@ export const saveDocumentSchema = z.object({
     .refine((v) => v.length > 0, { message: "title cannot be blank" }),
   description: z.string().max(2000, "description too long").nullable().optional(),
   docKind: z.enum(DOC_KINDS),
-  categoryId: z.string().uuid("invalid category id"),
+  categoryId: z.guid("invalid category id"),
   pageCount: z.number().int().positive().nullable().optional(),
   previewPages: z.number().int().min(1).max(20).optional(),
   coverImageKey: z.string().max(500).nullable().optional(),
@@ -30,7 +30,7 @@ export const saveDocumentSchema = z.object({
 });
 
 export const changeDocumentPriceSchema = z.object({
-  documentId: z.string().uuid(),
+  documentId: z.guid(),
   newPriceLkr: z
     .number()
     .int("price must be a whole number of LKR")
@@ -45,7 +45,7 @@ export type ChangeDocumentPriceSchemaInput = z.input<typeof changeDocumentPriceS
 // ── Public routes (S-071) ───────────────────────────────────────────────────
 
 export const publicDocumentsQuerySchema = z.object({
-  category: z.string().uuid("invalid category id").optional(),
+  category: z.guid("invalid category id").optional(),
   type: z.enum(DOC_KINDS).optional(),
   sort: z.enum(["newest", "popular"]).optional().default("newest"),
   page: z.coerce
@@ -57,7 +57,7 @@ export const publicDocumentsQuerySchema = z.object({
 });
 
 export const previewRouteSchema = z.object({
-  documentId: z.string().uuid("invalid document id"),
+  documentId: z.guid("invalid document id"),
   language: z.enum(DOC_LANGUAGES),
   // AC5: out-of-range page (< 1 or > 3) returns not_found (404), not validation_failed (400).
   // Range check is done in the route handler after validation.

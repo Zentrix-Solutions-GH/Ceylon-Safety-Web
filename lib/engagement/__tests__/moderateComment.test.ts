@@ -1,241 +1,326 @@
-// S-051: moderateComment — AC2, AC3, AC5, AC6, EC1, EC2, EC3
+// S-051 / L-010: moderateComment — both comment tables.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/config", () => ({
-  serverConfig: { supabaseServiceRoleKey: "srk" },
-  publicConfig: { supabaseUrl: "https://test.supabase.co", supabaseAnonKey: "anon" },
-}));
-vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServiceRoleClient: vi.fn(),
-}));
-vi.mock("@/lib/auth/server", () => ({
-  requireStaff: vi.fn(),
-}));
+vi.mock("@/lib/supabase/server", () => ({ createSupabaseServiceRoleClient: vi.fn() }));
+vi.mock("@/lib/auth/server", () => ({ requireStaff: vi.fn() }));
 vi.mock("@/lib/ratelimit", () => ({
   checkAdminWriteLimit: vi.fn(),
   checkAdminDestructiveLimit: vi.fn(),
 }));
-vi.mock("@/lib/audit/index", () => ({
-  writeAuditRow: vi.fn(),
-}));
-vi.mock("@/lib/cache/purge", () => ({
-  purgeArticle: vi.fn(),
-}));
+vi.mock("@/lib/audit/index", () => ({ writeAuditRow: vi.fn() }));
+vi.mock("@/lib/cache/purge", () => ({ purgeArticle: vi.fn(), purgeVideo: vi.fn() }));
+vi.mock("@/lib/admin/today", () => ({ getSuperAdminIdsStrict: vi.fn() }));
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
 import { checkAdminWriteLimit, checkAdminDestructiveLimit } from "@/lib/ratelimit";
 import { writeAuditRow } from "@/lib/audit/index";
-import { purgeArticle } from "@/lib/cache/purge";
+import { purgeArticle, purgeVideo } from "@/lib/cache/purge";
+import { getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { moderateComment } from "@/lib/engagement/actions/moderateComment";
+import { fakeSupabase, type Reply } from "./helpers/fakeSupabase";
 
 const STAFF_USER = { id: "7765b438-c85d-4489-8687-62317a39110f", claimedRole: "admin" as const };
 const COMMENT_ID = "fb6706be-63c7-438f-a12c-c3ed2e38f16e";
-const ARTICLE_ID = "b7a8fb35-b9c5-4f1a-bb6a-cad9648fe00a";
+const CONTENT_ID = "b7a8fb35-b9c5-4f1a-bb6a-cad9648fe00a";
 
-function makePendingComment(overrides: Record<string, unknown> = {}) {
-  return {
-    id: COMMENT_ID,
-    status: "pending",
-    article_id: ARTICLE_ID,
-    profiles: { suspended_at: null },
-    ...overrides,
-  };
-}
+const WRITER_ID = "c041b707-38ed-4695-bf71-52f9e0efc43b";
 
-function makeChain(opts: {
-  commentData?: Record<string, unknown> | null;
-  commentError?: { message: string } | null;
-  updateError?: { message: string } | null;
-  updateRows?: { id: string }[] | null;
+const CASES = [
+  { contentType: "article" as const, table: "article_comments", fk: "article_id" },
+  { contentType: "video" as const, table: "video_comments", fk: "video_id" },
+];
+
+function setup(opts: {
+  status?: string | null;
+  fk?: string;
+  fetch?: Reply;
+  write?: Reply;
 } = {}) {
-  // Update chain: .update({}).eq(id).eq(status).select("id") → { data, error }
-  const updateResult = {
-    data: opts.updateRows !== undefined ? opts.updateRows : [{ id: COMMENT_ID }],
-    error: opts.updateError ?? null,
-  };
-  const updateChain = {
-    eq: vi.fn().mockReturnThis(),
-    select: vi.fn().mockResolvedValue(updateResult),
-  };
-  updateChain.eq.mockReturnValue(updateChain);
-
-  const selectChain = {
-    eq: vi.fn().mockReturnValue({
-      single: vi.fn().mockResolvedValue({
-        data: opts.commentData !== undefined ? opts.commentData : makePendingComment(),
-        error: opts.commentError ?? null,
-      }),
-    }),
-  };
-  const sb = {
-    from: vi.fn().mockImplementation(() => ({
-      select: vi.fn().mockReturnValue(selectChain),
-      update: vi.fn().mockReturnValue(updateChain),
-    })),
-  };
-  (createSupabaseServiceRoleClient as ReturnType<typeof vi.fn>).mockReturnValue(sb);
-  return sb;
+  const { status = "pending", fk = "article_id" } = opts;
+  const fake = fakeSupabase((q) => {
+    if (q.op === "select") {
+      return (
+        opts.fetch ?? {
+          data: status === null ? null : { id: COMMENT_ID, status, user_id: WRITER_ID, [fk]: CONTENT_ID },
+        }
+      );
+    }
+    return opts.write ?? { data: [{ id: COMMENT_ID }] };
+  });
+  vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(fake.client as never);
+  return fake;
 }
+
+const writes = (fake: ReturnType<typeof setup>) => fake.queries.filter((q) => q.op !== "select");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, user: STAFF_USER });
-  (checkAdminWriteLimit as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true });
-  (checkAdminDestructiveLimit as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true });
-  (writeAuditRow as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-  (purgeArticle as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true });
+  vi.mocked(requireStaff).mockResolvedValue({ ok: true, user: STAFF_USER } as never);
+  vi.mocked(checkAdminWriteLimit).mockResolvedValue({ ok: true } as never);
+  vi.mocked(checkAdminDestructiveLimit).mockResolvedValue({ ok: true } as never);
+  vi.mocked(writeAuditRow).mockResolvedValue(undefined);
+  vi.mocked(purgeArticle).mockResolvedValue({ ok: true });
+  vi.mocked(purgeVideo).mockResolvedValue({ ok: true });
+  vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([]);
 });
 
-describe("moderateComment", () => {
-  it("AC2/AC3: approve a pending comment and writes audit row", async () => {
-    makeChain();
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(true);
-    expect(writeAuditRow).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "comment.approve" })
-    );
-  });
+describe.each(CASES)("moderateComment — $contentType comments", ({ contentType, table, fk }) => {
+  const SEEN: Record<string, string> = { approve: "pending", reject: "pending", delete: "approved", restore: "rejected" };
+  const run = (action: string, fromStatus = SEEN[action]) =>
+    moderateComment({ id: COMMENT_ID, contentType, action, fromStatus });
 
-  it("AC2/AC3: reject a pending comment and writes audit row", async () => {
-    makeChain();
-    const result = await moderateComment(COMMENT_ID, "reject");
-    expect(result.ok).toBe(true);
-    expect(writeAuditRow).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "comment.reject" })
-    );
-  });
-
-  it("AC2/AC3: reject an approved comment (unpublish)", async () => {
-    makeChain({ commentData: makePendingComment({ status: "approved" }) });
-    const result = await moderateComment(COMMENT_ID, "reject");
-    expect(result.ok).toBe(true);
-  });
-
-  it("AC2/AC3: delete an approved (published) comment and writes audit row", async () => {
-    makeChain({ commentData: makePendingComment({ status: "approved" }) });
-    const result = await moderateComment(COMMENT_ID, "delete");
-    expect(result.ok).toBe(true);
-    expect(writeAuditRow).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "comment.delete" })
-    );
-  });
-
-  it("AC2/AC3: restore a rejected comment and writes audit row", async () => {
-    makeChain({ commentData: makePendingComment({ status: "rejected" }) });
-    const result = await moderateComment(COMMENT_ID, "restore");
-    expect(result.ok).toBe(true);
-    expect(writeAuditRow).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "comment.restore" })
-    );
-  });
-
-  it("AC5: triggers purge after approval", async () => {
-    makeChain();
-    await moderateComment(COMMENT_ID, "approve");
-    expect(purgeArticle).toHaveBeenCalledWith(ARTICLE_ID, expect.any(String), STAFF_USER.id);
-  });
-
-  it("AC5: returns purge_failed if purge fails but decision is saved", async () => {
-    makeChain();
-    (purgeArticle as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: "purge_failed" });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("purge_failed");
-  });
-
-  it("AC6/EC2: repeating the same decision returns already_done", async () => {
-    makeChain({ commentData: makePendingComment({ status: "approved" }) });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("validation_failed");
-      expect(result.reason).toBe("already_done");
+  function expectPurged() {
+    if (contentType === "article") {
+      expect(purgeArticle).toHaveBeenCalledWith(CONTENT_ID, "publish", STAFF_USER.id);
+      expect(purgeVideo).not.toHaveBeenCalled();
+    } else {
+      expect(purgeVideo).toHaveBeenCalledWith(CONTENT_ID, STAFF_USER.id);
+      expect(purgeArticle).not.toHaveBeenCalled();
     }
+  }
+
+  it.each([
+    ["approve", "pending", "approved"],
+    ["reject", "pending", "rejected"],
+    ["reject", "approved", "rejected"],
+    ["restore", "rejected", "approved"],
+  ])("%s from %s: guarded update, audit and purge", async (action, from, to) => {
+    const fake = setup({ status: from, fk });
+    expect(await run(action, from)).toEqual({ ok: true });
+
+    expect(fake.queries.map((q) => [q.table, q.op])).toEqual([
+      [table, "select"],
+      [table, "update"],
+    ]);
+    expect(fake.queries[0].select).toBe(`id, status, user_id, ${fk}`);
+    expect(fake.queries[0].calls).toEqual([["eq", "id", COMMENT_ID], ["maybeSingle"]]);
+    const [update] = writes(fake);
+    expect(update.values).toEqual({
+      status: to,
+      moderated_by: STAFF_USER.id,
+      moderated_at: expect.any(String),
+    });
+    expect(update.calls).toEqual([
+      ["eq", "id", COMMENT_ID],
+      ["eq", "status", from],
+    ]);
+    expect(update.select).toBe("id");
+    expect(writeAuditRow).toHaveBeenCalledWith({
+      action: `comment.${action}`,
+      actorId: STAFF_USER.id,
+      entityType: "comment",
+      entityId: COMMENT_ID,
+      after: { status: to, contentType, contentId: CONTENT_ID },
+    });
+    expectPurged();
   });
 
-  it("EC2: concurrent update (0 rows updated) returns already_done", async () => {
-    // Both fetches see "pending" but the conditional UPDATE returns 0 rows —
-    // simulating the second concurrent call losing the race.
-    makeChain({ updateRows: [] });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("validation_failed");
-      expect(result.reason).toBe("already_done");
+  it("delete removes the approved row with a guarded DELETE", async () => {
+    const fake = setup({ status: "approved", fk });
+    expect(await run("delete")).toEqual({ ok: true });
+
+    const [del] = writes(fake);
+    expect([del.table, del.op]).toEqual([table, "delete"]);
+    expect(del.calls).toEqual([
+      ["eq", "id", COMMENT_ID],
+      ["eq", "status", "approved"],
+    ]);
+    expect(del.select).toBe("id");
+    expect(writeAuditRow).toHaveBeenCalledWith({
+      action: "comment.delete",
+      actorId: STAFF_USER.id,
+      entityType: "comment",
+      entityId: COMMENT_ID,
+      after: { contentType, contentId: CONTENT_ID },
+    });
+    expectPurged();
+  });
+
+  it.each(["pending", "rejected"])("delete on a %s comment is wrong_state", async (status) => {
+    const fake = setup({ status, fk });
+    expect(await run("delete", status)).toEqual({ ok: false, code: "validation_failed", reason: "wrong_state" });
+    expect(writes(fake)).toEqual([]);
+  });
+
+  it.each([
+    ["approve", "pending"],
+    ["delete", "approved"],
+  ])("%s losing the race (0 rows) is already_done, no audit or purge", async (action, status) => {
+    setup({ status, fk, write: { data: [] } });
+    expect(await run(action)).toEqual({ ok: false, code: "validation_failed", reason: "already_done" });
+    expect(writeAuditRow).not.toHaveBeenCalled();
+    expect(purgeArticle).not.toHaveBeenCalled();
+    expect(purgeVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["reject", "pending", "approved"],
+    ["reject", "pending", "rejected"],
+    ["approve", "pending", "rejected"],
+    ["delete", "approved", "rejected"],
+    ["restore", "rejected", "approved"],
+  ])("%s from a stale %s view of a now %s comment is already_done and writes nothing", async (action, seen, now) => {
+    const fake = setup({ status: now, fk });
+    expect(await run(action, seen)).toEqual({ ok: false, code: "validation_failed", reason: "already_done" });
+    expect(writes(fake)).toEqual([]);
+    expect(writeAuditRow).not.toHaveBeenCalled();
+  });
+
+  it.each(["approve", "reject", "delete", "restore"])(
+    "%s on a Super Admin's comment is not_found, audited against the actor, nothing written",
+    async (action) => {
+      vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([WRITER_ID]);
+      const fake = setup({ status: SEEN[action], fk });
+      expect(await run(action)).toEqual({ ok: false, code: "not_found" });
+      expect(writes(fake)).toEqual([]);
+      expect(vi.mocked(writeAuditRow).mock.calls).toEqual([
+        [
+          {
+            action: "permission.denied",
+            actorId: STAFF_USER.id,
+            entityType: "comment",
+            entityId: COMMENT_ID,
+            after: { permission: "comments.moderate", contentType },
+          },
+        ],
+      ]);
+      expect(purgeArticle).not.toHaveBeenCalled();
+      expect(purgeVideo).not.toHaveBeenCalled();
     }
+  );
+
+  it("a Super Admin target is still not_found when the audit write fails", async () => {
+    vi.mocked(getSuperAdminIdsStrict).mockResolvedValue([WRITER_ID]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ fk });
+    expect(await run("approve")).toEqual({ ok: false, code: "not_found" });
+    expect(log).toHaveBeenCalledWith("[audit]", "write failed", expect.objectContaining({ action: "permission.denied" }));
   });
 
-  it("EC1: allows moderation of a comment from a suspended writer", async () => {
-    makeChain({ commentData: makePendingComment({ profiles: { suspended_at: "2026-10-01T00:00:00Z" } }) });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(true);
+  it("an unreadable Super Admin list is unknown and nothing is written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getSuperAdminIdsStrict).mockRejectedValue(new Error("down"));
+    const fake = setup({ fk });
+    expect(await run("approve")).toEqual({ ok: false, code: "unknown" });
+    expect(writes(fake)).toEqual([]);
   });
 
-  it("EC3: allows moderation when article is hidden or deleted", async () => {
-    makeChain({ commentData: makePendingComment({ status: "pending" }) });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(true);
+  it("a failing audit write keeps the saved result and still purges", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ fk });
+    expect(await run("approve")).toEqual({ ok: true });
+    expectPurged();
   });
 
-  it("EC7: restore on a pending comment returns wrong_state", async () => {
-    makeChain();
-    const result = await moderateComment(COMMENT_ID, "restore");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("validation_failed");
-      expect(result.reason).toBe("wrong_state");
-    }
+  it("a delete whose audit write fails is logged with who, what and which comment", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("audit down"));
+    setup({ status: "approved", fk });
+    expect(await run("delete")).toEqual({ ok: true });
+    expect(log.mock.calls).toEqual([
+      [
+        "[audit]",
+        "write failed",
+        {
+          action: "comment.delete",
+          actorId: STAFF_USER.id,
+          entityId: COMMENT_ID,
+          after: { contentType, contentId: CONTENT_ID },
+          message: "audit down",
+        },
+      ],
+    ]);
   });
 
-  it("EC7: delete on a pending comment returns wrong_state", async () => {
-    makeChain();
-    const result = await moderateComment(COMMENT_ID, "delete");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("validation_failed");
-      expect(result.reason).toBe("wrong_state");
-    }
+  it("a comment that is gone is not_found", async () => {
+    const fake = setup({ status: null, fk });
+    expect(await run("delete")).toEqual({ ok: false, code: "not_found" });
+    expect(writes(fake)).toEqual([]);
   });
 
-  it("returns validation_failed for invalid commentId", async () => {
-    makeChain();
-    const result = await moderateComment("not-a-uuid", "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("validation_failed");
+  it("a failing read is unknown", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({ fk, fetch: { error: { code: "42703", message: "no column" } } });
+    expect(await run("approve")).toEqual({ ok: false, code: "unknown" });
   });
 
-  it("returns not_found when comment does not exist", async () => {
-    makeChain({ commentData: null, commentError: { message: "PGRST116" } });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("not_found");
+  it("a failing write is unknown and nothing is audited", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({ fk, write: { error: { code: "23514", message: "check" } } });
+    expect(await run("approve")).toEqual({ ok: false, code: "unknown" });
+    expect(writeAuditRow).not.toHaveBeenCalled();
   });
 
-  it("AC9: approve uses destructive (10/min) rate limit bucket", async () => {
-    makeChain();
-    (checkAdminDestructiveLimit as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, reason: "rate_limited" });
-    const result = await moderateComment(COMMENT_ID, "approve");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("rate_limited");
-    expect(checkAdminDestructiveLimit).toHaveBeenCalled();
+  it("returns purge_failed when the purge fails", async () => {
+    setup({ fk });
+    vi.mocked(purgeArticle).mockResolvedValue({ ok: false, code: "purge_failed" });
+    vi.mocked(purgeVideo).mockResolvedValue({ ok: false, code: "purge_failed" });
+    expect(await run("approve")).toEqual({ ok: false, code: "purge_failed" });
+  });
+});
+
+describe("moderateComment — state, input and limits", () => {
+  const input = { id: COMMENT_ID, contentType: "article", action: "approve", fromStatus: "pending" };
+
+  it("repeating a decision is already_done", async () => {
+    setup({ status: "approved" });
+    expect(await moderateComment({ ...input, fromStatus: "approved" })).toEqual({
+      ok: false,
+      code: "validation_failed",
+      reason: "already_done",
+    });
+  });
+
+  it("restore on a pending comment is wrong_state", async () => {
+    setup();
+    expect(await moderateComment({ ...input, action: "restore" })).toEqual({
+      ok: false,
+      code: "validation_failed",
+      reason: "wrong_state",
+    });
+  });
+
+  // Postgres accepts an id without RFC version digits; the seeded comments have one.
+  it("accepts an id in the seeded form", async () => {
+    const id = "02000031-0000-0000-0000-000000000001";
+    const fake = setup();
+    await moderateComment({ ...input, id });
+    expect(fake.queries[0].calls).toContainEqual(["eq", "id", id]);
+  });
+
+  it.each([
+    ["no contentType", { id: COMMENT_ID, action: "approve", fromStatus: "pending" }],
+    ["no fromStatus", { id: COMMENT_ID, contentType: "article", action: "approve" }],
+    ["unknown fromStatus", { ...input, fromStatus: "deleted" }],
+    ["unknown contentType", { ...input, contentType: "page" }],
+    ["bad id", { ...input, id: "not-a-uuid" }],
+    ["unknown action", { ...input, action: "purge" }],
+    ["not an object", COMMENT_ID],
+  ])("%s is validation_failed and touches nothing", async (_name, bad) => {
+    const fake = setup();
+    expect(await moderateComment(bad)).toEqual({ ok: false, code: "validation_failed" });
+    expect(fake.queries).toEqual([]);
+  });
+
+  it.each(["approve", "delete", "restore"])("%s uses the destructive rate limit bucket", async (action) => {
+    const fromStatus = { approve: "pending", delete: "approved", restore: "rejected" }[action];
+    const fake = setup({ status: fromStatus });
+    vi.mocked(checkAdminDestructiveLimit).mockResolvedValue({ ok: false, reason: "rate_limited" } as never);
+    expect(await moderateComment({ ...input, action, fromStatus })).toEqual({ ok: false, code: "rate_limited" });
+    expect(checkAdminDestructiveLimit).toHaveBeenCalledWith(STAFF_USER.id);
     expect(checkAdminWriteLimit).not.toHaveBeenCalled();
+    expect(fake.queries).toEqual([]);
   });
 
-  it("AC9: returns rate_limited when destructive limit exceeded (delete)", async () => {
-    makeChain({ commentData: makePendingComment({ status: "approved" }) });
-    (checkAdminDestructiveLimit as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, reason: "rate_limited" });
-    const result = await moderateComment(COMMENT_ID, "delete");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("rate_limited");
-  });
-
-  it("AC9: restore uses write (60/min) rate limit bucket, not destructive", async () => {
-    makeChain({ commentData: makePendingComment({ status: "rejected" }) });
-    await moderateComment(COMMENT_ID, "restore");
-    expect(checkAdminWriteLimit).toHaveBeenCalled();
+  it("reject uses the write rate limit bucket", async () => {
+    setup({ status: "pending" });
+    await moderateComment({ ...input, action: "reject", fromStatus: "pending" });
+    expect(checkAdminWriteLimit).toHaveBeenCalledWith(STAFF_USER.id);
     expect(checkAdminDestructiveLimit).not.toHaveBeenCalled();
   });
 });

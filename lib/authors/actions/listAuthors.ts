@@ -2,6 +2,7 @@ import "server-only";
 
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/server";
+import { staffRefusal } from "@/lib/auth/staff-refusal";
 import { writeAuditRow } from "@/lib/audit/index";
 import { unstable_noStore as noStore } from "next/cache";
 import type { ListAuthorsInput, ListAuthorsResult } from "@/types/author";
@@ -13,16 +14,19 @@ export async function listAuthors(input: ListAuthorsInput): Promise<ListAuthorsR
 
   const auth = await requireStaff("authors.*");
   if (!auth.ok) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId: ANON_ACTOR,
-        entityType: "author",
-        entityId: "",
-        after: { permission: "authors.*" },
-      });
-    } catch {}
-    return { ok: false, code: "not_allowed" };
+    const code = staffRefusal(auth.code);
+    if (code === "not_allowed") {
+      try {
+        await writeAuditRow({
+          action: "permission.denied",
+          actorId: ANON_ACTOR,
+          entityType: "author",
+          entityId: "",
+          after: { permission: "authors.*" },
+        });
+      } catch {}
+    }
+    return { ok: false, code };
   }
 
   const supabase = createSupabaseServiceRoleClient();

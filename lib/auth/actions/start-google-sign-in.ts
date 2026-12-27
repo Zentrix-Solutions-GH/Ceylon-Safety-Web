@@ -2,7 +2,7 @@
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { startGoogleSignInSchema } from "@/lib/validation/auth";
-import { setNextCookie } from "@/lib/auth/cookies";
+import { getSavedPage, setNextCookie } from "@/lib/auth/cookies";
 import { publicConfig } from "@/lib/config";
 import type { StartGoogleSignInInput, StartGoogleSignInResult } from "@/types/auth";
 
@@ -13,7 +13,7 @@ export async function startGoogleSignIn(
   if (!parsed.success) {
     return { ok: false, code: "unknown" };
   }
-  const { next } = parsed.data;
+  const next = parsed.data.next ?? (await getSavedPage());
 
   // Store the return address before leaving the site (auth design §5.2 step 1).
   // SameSite=Lax so the cookie survives the redirect back from Google.

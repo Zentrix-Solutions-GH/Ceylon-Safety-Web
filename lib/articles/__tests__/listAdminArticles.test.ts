@@ -140,3 +140,26 @@ describe("listAdminArticles — AC8", () => {
     );
   });
 });
+
+describe("listAdminArticles — L-022 AC4: auth codes", () => {
+  it.each([
+    ["reauth_required", "reauth_required"],
+    ["mfa_required", "mfa_required"],
+    ["not_allowed", "not_allowed"],
+    ["account_suspended", "not_allowed"],
+    ["unknown", "unknown"],
+  ])("requireStaff %s → %s", async (authCode, expected) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: authCode });
+    const result = await listAdminArticles({});
+    expect(result).toEqual({ ok: false, code: expected });
+    expect(createSupabaseServiceRoleClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("listAdminArticles — L-022: over-long title", () => {
+  it("title over 200 chars still returns unknown (rendered inline by the page)", async () => {
+    makeChain([]);
+    const result = await listAdminArticles({ title: "a".repeat(201) });
+    expect(result).toEqual({ ok: false, code: "unknown" });
+  });
+});

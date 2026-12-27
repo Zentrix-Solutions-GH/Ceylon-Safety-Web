@@ -9,7 +9,7 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import type { RemoveAuthenticatorResult } from "@/types/auth";
 
 const RemoveAuthenticatorSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   reason: z.string().min(1).max(500),
   totpCode: z.string().min(6).max(8),
 });

@@ -13,7 +13,8 @@ const mockCanvas = {
   getContext: mockGetContext,
   toBlob: mockToBlob,
 };
-const mockCtx = { drawImage: mockDrawImage };
+const mockFillRect = vi.fn();
+const mockCtx = { drawImage: mockDrawImage, fillRect: mockFillRect, fillStyle: "" };
 
 // Mock createImageBitmap and document.createElement
 vi.stubGlobal("createImageBitmap", vi.fn());
@@ -22,6 +23,7 @@ vi.stubGlobal("document", {
 });
 
 import { resizeImage } from "@/lib/content/image-resize";
+import { maxBytesForWidth } from "@/lib/media/variantCaps";
 
 function makeFile(name: string, type: string, size: number): File {
   const buf = new Uint8Array(size);
@@ -115,5 +117,76 @@ describe("resizeImage", () => {
     // Should still succeed — JPEG is an allowed fallback
     expect(result.length).toBeGreaterThan(0);
     expect(result.every((r) => r.blob.type === "image/jpeg" || r.blob.type === "image/webp")).toBe(true);
+  });
+});
+
+describe("resizeImage — L-011: format fallback and size caps", () => {
+  const image = (width: number) =>
+    vi.mocked(createImageBitmap).mockResolvedValue({
+      width,
+      height: 200,
+      close: vi.fn(),
+    } as unknown as ImageBitmap);
+  const file = () => makeFile("img.png", "image/png", 1024);
+  // size(type, quality) decides how big the encoded blob is
+  const encoder = (size: (type: string, quality: number) => number, webp = true) =>
+    mockToBlob.mockImplementation((cb: (b: Blob) => void, type: string, quality: number) => {
+      const actual = type === "image/webp" && !webp ? "image/png" : type;
+      cb(makeBlob(actual, size(actual, quality)));
+    });
+  const calls = () => mockToBlob.mock.calls.map((c) => [c[1], c[2]]);
+
+  it("encodes JPEG on white when the browser cannot encode WebP", async () => {
+    image(300);
+    encoder(() => 10 * 1024, false);
+    const [variant] = await resizeImage(file());
+    expect(variant!.mimeType).toBe("image/jpeg");
+    expect(variant!.blob.type).toBe("image/jpeg");
+    expect(calls()).toEqual([["image/webp", 0.85], ["image/jpeg", 0.85]]);
+    expect(mockCtx.fillStyle).toBe("#ffffff");
+    expect(mockFillRect).toHaveBeenCalledWith(0, 0, 300, 200);
+    // the image is drawn again on top of the white
+    expect(mockDrawImage.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
+      mockFillRect.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("lowers the quality until the blob fits", async () => {
+    image(300);
+    encoder((_, q) => (q > 0.7 ? 200 * 1024 : 100 * 1024));
+    const [variant] = await resizeImage(file());
+    expect(variant!.blob.size).toBe(100 * 1024);
+    expect(calls()).toEqual([["image/webp", 0.85], ["image/webp", 0.75], ["image/webp", 0.65]]);
+  });
+
+  it("throws a clear error when it never fits", async () => {
+    image(300);
+    encoder(() => 500 * 1024);
+    await expect(resizeImage(file())).rejects.toThrow("120 KB");
+  });
+
+  it("encodes an image that already fits once, at 0.85", async () => {
+    image(300);
+    encoder(() => 10 * 1024);
+    await resizeImage(file());
+    expect(calls()).toEqual([["image/webp", 0.85]]);
+    expect(mockFillRect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [2000, [480, 1200]],
+    [480, [480]],
+    [300, [300]],
+  ])("uses the server's caps (source width %i)", async (sourceWidth, widths) => {
+    image(sourceWidth);
+    let index = 0;
+    encoder(() => maxBytesForWidth(widths[index++]!));
+    const result = await resizeImage(file());
+    expect(result.map((r) => r.blob.size)).toEqual(widths.map(maxBytesForWidth));
+    expect(mockToBlob).toHaveBeenCalledTimes(widths.length);
+
+    mockToBlob.mockClear();
+    encoder(() => maxBytesForWidth(widths[0]!) + 1);
+    await expect(resizeImage(file())).rejects.toThrow();
   });
 });

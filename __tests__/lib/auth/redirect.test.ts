@@ -52,3 +52,13 @@ describe("safeNext", () => {
     expect(safeNext(null as unknown as string)).toBe("/");
   });
 });
+
+// Normalising "/..//host" yields "//host", which a browser treats as another site.
+describe("safeNext — paths that normalise to another host", () => {
+  it.each(["/..//evil.com", "/.//evil.com", "/%2e%2e//evil.com", "/a/..//evil.com/x?y=1"])(
+    "rejects %s",
+    (url) => {
+      expect(safeNext(url)).toBe("/");
+    }
+  );
+});

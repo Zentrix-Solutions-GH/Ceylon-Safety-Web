@@ -166,6 +166,13 @@ describe("signUp — AC2: pending cookie and redirect", () => {
     }
   });
 
+  it("keeps the page saved by middleware when no next param is given", async () => {
+    mockCookiesGet.mockImplementationOnce((name: string) => (name === "next" ? { value: "/cart" } : undefined));
+    await signUp(VALID_INPUT);
+    const [, value] = mockCookiesSet.mock.calls.find(([name]) => name === "pending_signup")!;
+    expect(JSON.parse(value).next).toBe("/cart");
+  });
+
   it("stores next param in cookie when provided", async () => {
     await signUp({ ...VALID_INPUT, next: "/dashboard" });
 

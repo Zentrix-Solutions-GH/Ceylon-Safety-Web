@@ -4,7 +4,6 @@ import { useRef, useState, useEffect } from "react";
 import { resizeImage } from "@/lib/content/image-resize";
 import { useMediaUpload } from "@/hooks/useMediaUpload";
 import { t } from "@/messages/en";
-import type { AllowedImageMime } from "@/types/media";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_ALT_LENGTH = 200;
@@ -31,7 +30,6 @@ export default function ImageUploadField({ onInsert, onCancel }: ImageUploadFiel
   const [resizeStatus, setResizeStatus] = useState<"idle" | "resizing">("idle");
   const [previewSrc, setPreviewSrc] = useState("");
   const [pendingMediaId, setPendingMediaId] = useState<string | null>(null);
-  const originalMimeRef = useRef<AllowedImageMime>("image/jpeg");
   const variantsRef = useRef<Awaited<ReturnType<typeof resizeImage>> | null>(null);
   const blobUrlRef = useRef<string | null>(null);
 
@@ -64,7 +62,6 @@ export default function ImageUploadField({ onInsert, onCancel }: ImageUploadFiel
     try {
       const variants = await resizeImage(file);
       variantsRef.current = variants;
-      originalMimeRef.current = file.type as AllowedImageMime;
 
       // Build local preview from the smallest variant; revoke the previous blob URL
       const smallest = variants.reduce((a, b) => (a.width <= b.width ? a : b));
@@ -74,7 +71,7 @@ export default function ImageUploadField({ onInsert, onCancel }: ImageUploadFiel
       setPreviewSrc(newUrl);
 
       setResizeStatus("idle");
-      await upload(variants, file.type as AllowedImageMime);
+      await upload(variants);
     } catch (err: unknown) {
       setResizeStatus("idle");
       const msg = err instanceof Error ? err.message : "";

@@ -119,7 +119,7 @@ export async function getDownloadPageData(
 ): Promise<ActionResult<DownloadPageData>> {
   const { orderItemId, userId } = params;
 
-  if (!z.string().uuid().safeParse(orderItemId).success) {
+  if (!z.guid().safeParse(orderItemId).success) {
     return { ok: false, code: "not_found" };
   }
 

@@ -1,5 +1,6 @@
 ﻿import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readTokenClaims } from "@/lib/auth/token-claims";
 import { ProfileForm } from "@/components/profile/ProfileForm";
 import type { BillingAddress } from "@/types/user";
 
@@ -24,8 +25,7 @@ export default async function Page() {
   const isGoogleOnly = !(user.identities ?? []).some((i) => i.provider === "email");
 
   // Staff check: JWT claim (may be ~1 hour stale; sufficient for hide-button decision)
-  const appMeta = user.app_metadata as Record<string, unknown> | undefined;
-  const isStaff = Boolean(appMeta?.user_role);
+  const isStaff = Boolean((await readTokenClaims(supabase, user.id)).user_role);
 
   return (
     <div className="container max-w-2xl py-10 px-4">

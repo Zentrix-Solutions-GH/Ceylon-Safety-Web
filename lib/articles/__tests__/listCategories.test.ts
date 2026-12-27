@@ -62,3 +62,28 @@ describe("listCategories — AC9", () => {
     expect(result).toEqual([]);
   });
 });
+
+describe("listCategories — L-011 B12", () => {
+  function makeFilterChain() {
+    const contains = vi.fn();
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "order"]) chain[m] = vi.fn(() => chain);
+    contains.mockImplementation(() => chain);
+    chain.contains = contains;
+    chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: CAT_ROWS, error: null });
+    (createSupabaseAnonClient as ReturnType<typeof vi.fn>).mockReturnValue({ from: vi.fn().mockReturnValue(chain) });
+    return contains;
+  }
+
+  it("filters to video categories when asked", async () => {
+    const contains = makeFilterChain();
+    await listCategories({ appliesTo: "video" });
+    expect(contains).toHaveBeenCalledWith("applies_to", ["video"]);
+  });
+
+  it("does not filter by default", async () => {
+    const contains = makeFilterChain();
+    expect(await listCategories()).toHaveLength(2);
+    expect(contains).not.toHaveBeenCalled();
+  });
+});

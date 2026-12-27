@@ -59,7 +59,7 @@ describe("useMediaUpload — AC1: presign → PUT → confirm in order", () => {
     const { result } = renderHook(() => useMediaUpload({ onSuccess }));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480), fakeVariant(1200)], "image/webp");
+      await result.current.upload([fakeVariant(480), fakeVariant(1200)]);
     });
 
     expect(callOrder).toEqual(["presign", "put", "put", "confirm"]);
@@ -83,7 +83,7 @@ describe("useMediaUpload — EC3: network failure during R2 PUT", () => {
     const { result } = renderHook(() => useMediaUpload({ onError }));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480)], "image/webp");
+      await result.current.upload([fakeVariant(480)]);
     });
 
     expect(result.current.status).toBe("error");
@@ -103,7 +103,7 @@ describe("useMediaUpload — EC3: network failure during R2 PUT", () => {
     const { result } = renderHook(() => useMediaUpload({}));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480)], "image/webp");
+      await result.current.upload([fakeVariant(480)]);
     });
 
     expect(result.current.status).toBe("error");
@@ -135,7 +135,7 @@ describe("useMediaUpload — rate_limited", () => {
     const { result } = renderHook(() => useMediaUpload({ onError }));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480)], "image/webp");
+      await result.current.upload([fakeVariant(480)]);
     });
 
     expect(result.current.status).toBe("error");
@@ -165,7 +165,7 @@ describe("useMediaUpload — EC4: confirm location_data_found", () => {
     const { result } = renderHook(() => useMediaUpload({ onUploadFailed }));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480)], "image/webp");
+      await result.current.upload([fakeVariant(480)]);
     });
 
     expect(result.current.status).toBe("upload_failed");
@@ -195,7 +195,7 @@ describe("useMediaUpload — AC7: confirm upload_failed", () => {
     const { result } = renderHook(() => useMediaUpload({ onUploadFailed }));
 
     await act(async () => {
-      await result.current.upload([fakeVariant(480)], "image/webp");
+      await result.current.upload([fakeVariant(480)]);
     });
 
     expect(result.current.status).toBe("upload_failed");

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fakeSession } from "../../helpers/access-token";
 
 const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
@@ -10,7 +11,7 @@ const mockGetAuthenticatorAssuranceLevel = vi.fn().mockResolvedValue({
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
-    auth: { getUser: mockGetUser, mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
+    auth: { getUser: mockGetUser, getSession: async () => fakeSession((await mockGetUser()).data.user), mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel } },
     from: mockFrom,
     rpc: mockRpc,
   })),

@@ -66,6 +66,12 @@ const nextConfig: NextConfig = {
           ...privateStaticHeaders,
         ],
       },
+      // Admin also uploads images straight to R2. Listed after the private entry:
+      // for the same header key, the last match wins.
+      ...["/admin", "/admin/:path*"].map((source) => ({
+        source,
+        headers: [{ key: headerName, value: buildPrivateCsp("/admin") }],
+      })),
     ];
   },
 };

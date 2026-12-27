@@ -152,7 +152,7 @@ function setupEmptyQueues() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockWriteSessionStart.mockResolvedValue(undefined);
-  // Default: service role returns empty rows (bank_transfer_queue + user_roles cache)
+  // Default: service role returns empty rows (bank_transfer_queue + user_roles)
   mockServiceRoleFrom.mockImplementation((table: string) => {
     if (table === "user_roles") return qb({ rows: [] });
     return qb({ count: 0, oldest: null });
@@ -362,10 +362,6 @@ describe("AC3: noStore() is called", () => {
 
 describe("super-admin exclusion: non-empty saIds filters counts", () => {
   it("applies NOT IN filter when super_admin IDs are present", async () => {
-    // Expire the module-level _saIdCache so getSuperAdminIds() re-fetches
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(6 * 60 * 1000);
-
     setupAdminWithAllPerms();
     const SA_ID = "11111111-1111-1111-1111-111111111111";
     // Track all query-builder instances returned by mockFrom so we can inspect .not() calls
@@ -382,7 +378,6 @@ describe("super-admin exclusion: non-empty saIds filters counts", () => {
       return chain;
     });
     const result = await getAdminToday();
-    vi.useRealTimers();
 
     expect(result).toMatchObject({ ok: true });
 
@@ -415,41 +410,16 @@ describe("countTodayOrders: grossCents > 0", () => {
   });
 });
 
-// ─── getSuperAdminIds: cache hit / miss ───────────────────────────────────────
+// ─── getSuperAdminIds: never cached ───────────────────────────────────────────
 
-describe("getSuperAdminIds: cache behaviour", () => {
-  it("calls service-role DB after TTL expires (stale cache)", async () => {
-    // Advance time 15 minutes to expire whatever cache is loaded from prior tests
-    // (prior tests may have advanced fake timers, so use a large margin)
-    vi.useFakeTimers();
-    vi.advanceTimersByTime(15 * 60 * 1000);
+describe("getSuperAdminIds", () => {
+  it("is read once for every call, so a new Super Admin is left out of the counts at once", async () => {
     setupAdminWithAllPerms();
     setupEmptyQueues();
-    mockServiceRoleFrom.mockClear();
-    await getAdminToday();
-    const userRoleCalls = mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles");
-    expect(userRoleCalls.length).toBeGreaterThanOrEqual(1);
-    vi.useRealTimers();
-  });
-
-  it("does not call DB again within the 5-minute TTL (warm cache)", async () => {
-    setupAdminWithAllPerms();
-    setupEmptyQueues();
-    // First call populates cache
-    await getAdminToday();
-
-    // Reset only the call count, not the implementation
-    mockServiceRoleFrom.mockClear();
-    mockServiceRoleFrom.mockImplementation((table: string) => {
-      if (table === "user_roles") return qb({ rows: [] });
-      return qb({ count: 0, oldest: null });
-    });
-    setupAdminWithAllPerms();
-
-    await getAdminToday();
-    const userRoleCallsSecond = mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles").length;
-    // Cache hit: no additional user_roles DB call
-    expect(userRoleCallsSecond).toBe(0);
+    for (const expected of [1, 2]) {
+      await getAdminToday();
+      expect(mockServiceRoleFrom.mock.calls.filter((c) => c[0] === "user_roles")).toHaveLength(expected);
+    }
   });
 });
 
@@ -479,5 +449,283 @@ describe("AC4/EC3: Sri Lanka day boundary", () => {
     const orderAt = new Date("2026-11-24T18:31:00Z"); // 00:01 Colombo 25 Nov
     expect(orderAt >= new Date(start) && orderAt < new Date(end)).toBe(false);
     vi.useRealTimers();
+  });
+});
+
+// ─── L-003 / 8.5: failedPaymentsToday (RED — field does not exist yet) ───────
+// Design doc 2026-12-23-ceylonsafety-admin-today-design.md §5.2, §8.1, §8.2, §8.5.
+//
+// `countFailedPaymentsToday` mirrors `countTodayOrders`: one head-count query
+// plus one total_cents.sum() aggregate, filtered status = 'failed' and
+// updated_at in [start, end). Gated behind the existing orders.read permission.
+
+/**
+ * Builds a mock "orders" table query-builder that inspects the `eq()` filters
+ * actually passed by the implementation (status, and any date columns via
+ * gte/lt) so today-orders and failed-payments queries can be told apart,
+ * unlike the generic `qb()` helper above which ignores filter arguments.
+ */
+function ordersFilterAwareMock(byStatus: Record<string, { count: number; grossCents: number }>) {
+  return () => {
+    const filters: Record<string, unknown> = {};
+    let isHead = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const chain: Record<string, any> = {};
+    const passthrough = ["order", "limit", "single", "not", "in", "is", "neq"];
+    for (const m of passthrough) chain[m] = vi.fn(() => chain);
+    chain.gte = vi.fn((col: string, val: unknown) => {
+      filters[`gte:${col}`] = val;
+      return chain;
+    });
+    chain.lt = vi.fn((col: string, val: unknown) => {
+      filters[`lt:${col}`] = val;
+      return chain;
+    });
+    chain.eq = vi.fn((col: string, val: unknown) => {
+      filters[col] = val;
+      return chain;
+    });
+    chain.select = vi.fn((cols: string, options?: { head?: boolean }) => {
+      if (options?.head) isHead = true;
+      filters.__cols = cols;
+      return chain;
+    });
+    chain.maybeSingle = vi.fn(() => Promise.resolve({ data: null, error: null }));
+    chain.then = (resolve: (v: unknown) => void) => {
+      const status = (filters.status as string) ?? "paid";
+      const bucket = byStatus[status] ?? { count: 0, grossCents: 0 };
+      const isSum = typeof filters.__cols === "string" && (filters.__cols as string).includes("sum()");
+      const result = isHead
+        ? { data: null, count: bucket.count, error: null }
+        : isSum
+          ? { data: [{ gross: bucket.grossCents }], error: null }
+          : { data: null, error: null };
+      return Promise.resolve(result).then(resolve);
+    };
+    return chain;
+  };
+}
+
+describe("L-003 8.5: failedPaymentsToday (data layer, not yet implemented)", () => {
+  it("is present in the result for a caller with orders.read permission", async () => {
+    setupAdminWithAllPerms();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        return ordersFilterAwareMock({
+          paid: { count: 0, grossCents: 0 },
+          failed: { count: 2, grossCents: 7800 },
+        })();
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 2, grossCents: 7800 });
+  });
+
+  it("is absent (undefined) for a caller without orders.read", async () => {
+    mockRequireStaff.mockResolvedValue({ ok: true, user: ADMIN_USER });
+    // Only comments.moderate permitted — orders.read denied.
+    mockRpc.mockImplementation((_fn: string, { p_action }: { p_action: string }) =>
+      Promise.resolve({ data: p_action === "comments.moderate", error: null })
+    );
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toBeUndefined();
+  });
+
+  it("does NOT count a cancelled order", async () => {
+    setupAdminWithAllPerms();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        return ordersFilterAwareMock({
+          paid: { count: 0, grossCents: 0 },
+          failed: { count: 0, grossCents: 0 },
+          cancelled: { count: 1, grossCents: 5000 },
+        })();
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+  });
+
+  it("does NOT count a chargeback order", async () => {
+    setupAdminWithAllPerms();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        return ordersFilterAwareMock({
+          paid: { count: 0, grossCents: 0 },
+          failed: { count: 0, grossCents: 0 },
+          chargeback: { count: 1, grossCents: 9900 },
+        })();
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+  });
+
+  it("failed-payments query filters on updated_at, not paid_at (design doc §5.2)", async () => {
+    setupAdminWithAllPerms();
+    const capturedFilterSets: Array<Record<string, unknown>> = [];
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        const filters: Record<string, unknown> = {};
+        let isHead = false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const chain: Record<string, any> = {};
+        const passthrough = ["order", "limit", "single", "not", "in", "is", "neq"];
+        for (const m of passthrough) chain[m] = vi.fn(() => chain);
+        chain.eq = vi.fn((col: string, val: unknown) => { filters[col] = val; return chain; });
+        chain.gte = vi.fn((col: string, val: unknown) => { filters[`gte:${col}`] = val; return chain; });
+        chain.lt = vi.fn((col: string, val: unknown) => { filters[`lt:${col}`] = val; return chain; });
+        chain.select = vi.fn((cols: string, options?: { head?: boolean }) => {
+          if (options?.head) isHead = true;
+          filters.__cols = cols;
+          return chain;
+        });
+        chain.maybeSingle = vi.fn(() => Promise.resolve({ data: null, error: null }));
+        chain.then = (resolve: (v: unknown) => void) => {
+          capturedFilterSets.push({ ...filters });
+          const isSum = typeof filters.__cols === "string" && (filters.__cols as string).includes("sum()");
+          const result = isHead
+            ? { data: null, count: 0, error: null }
+            : isSum
+              ? { data: [{ gross: 0 }], error: null }
+              : { data: null, error: null };
+          return Promise.resolve(result).then(resolve);
+        };
+        return chain;
+      }
+      return qb({ count: 0, oldest: null });
+    });
+
+    await getAdminToday();
+
+    // The failed-payments query (status === "failed") must filter on updated_at,
+    // not paid_at — a failed order has no paid_at (design doc §5.2).
+    const failedFilters = capturedFilterSets.filter((f) => f.status === "failed");
+    expect(failedFilters.length).toBeGreaterThan(0);
+    for (const f of failedFilters) {
+      const gteKeys = Object.keys(f).filter((k) => k.startsWith("gte:"));
+      const ltKeys = Object.keys(f).filter((k) => k.startsWith("lt:"));
+      expect(gteKeys).toEqual(["gte:updated_at"]);
+      expect(ltKeys).toEqual(["lt:updated_at"]);
+    }
+  });
+
+  it("does NOT count a failed order whose updated_at was yesterday (Colombo day boundary)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-24T10:00:00Z")); // 15:30 Colombo, 24 Nov
+    setupAdminWithAllPerms();
+
+    // A filter-aware mock that only counts a failed row when the gte/lt bounds
+    // passed by the implementation actually bracket "today" — a failed order
+    // updated yesterday must fall outside [start, end) and not be summed.
+    const YESTERDAY_UPDATED_AT = "2026-11-23T10:00:00.000Z"; // 23 Nov Colombo
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        const filters: Record<string, unknown> = {};
+        let isHead = false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const chain: Record<string, any> = {};
+        const passthrough = ["order", "limit", "single", "not", "in", "is", "neq"];
+        for (const m of passthrough) chain[m] = vi.fn(() => chain);
+        chain.eq = vi.fn((col: string, val: unknown) => {
+          filters[col] = val;
+          return chain;
+        });
+        chain.gte = vi.fn((col: string, val: unknown) => {
+          filters[`gte_${col}`] = val;
+          return chain;
+        });
+        chain.lt = vi.fn((col: string, val: unknown) => {
+          filters[`lt_${col}`] = val;
+          return chain;
+        });
+        chain.select = vi.fn((cols: string, options?: { head?: boolean }) => {
+          if (options?.head) isHead = true;
+          filters.__cols = cols;
+          return chain;
+        });
+        chain.maybeSingle = vi.fn(() => Promise.resolve({ data: null, error: null }));
+        chain.then = (resolve: (v: unknown) => void) => {
+          const status = filters.status as string;
+          const inRange =
+            status === "failed" &&
+            filters.gte_updated_at &&
+            filters.lt_updated_at &&
+            YESTERDAY_UPDATED_AT >= (filters.gte_updated_at as string) &&
+            YESTERDAY_UPDATED_AT < (filters.lt_updated_at as string);
+          const count = inRange ? 1 : 0;
+          const gross = inRange ? 5000 : 0;
+          const isSum = typeof filters.__cols === "string" && (filters.__cols as string).includes("sum()");
+          const result = isHead
+            ? { data: null, count: status === "paid" ? 0 : count, error: null }
+            : isSum
+              ? { data: [{ gross: status === "paid" ? 0 : gross }], error: null }
+              : { data: null, error: null };
+          return Promise.resolve(result).then(resolve);
+        };
+        return chain;
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    vi.useRealTimers();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+  });
+
+  it("counts a failed order whose updated_at is today, summing total_cents into grossCents", async () => {
+    setupAdminWithAllPerms();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "user_roles") return qb({ rows: [] });
+      if (table === "orders") {
+        return ordersFilterAwareMock({
+          paid: { count: 0, grossCents: 0 },
+          failed: { count: 3, grossCents: 12345 },
+        })();
+      }
+      return qb({ count: 0, oldest: null });
+    });
+    const result = await getAdminToday();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((result as any).failedPaymentsToday).toEqual({ count: 3, grossCents: 12345 });
+  });
+
+  it("returns { count: 0, grossCents: 0 } for zero failed orders today, never an error/throw", async () => {
+    setupAdminWithAllPerms();
+    setupEmptyQueues();
+    const result = await expect(getAdminToday()).resolves.toMatchObject({ ok: true });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = (await getAdminToday()) as any;
+    expect(r.failedPaymentsToday).toEqual({ count: 0, grossCents: 0 });
+    void result;
   });
 });

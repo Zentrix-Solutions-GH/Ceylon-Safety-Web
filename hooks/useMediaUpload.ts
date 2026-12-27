@@ -4,7 +4,7 @@ import { useState, useCallback, useRef } from "react";
 import { getImageUploadLink } from "@/lib/media/actions/getImageUploadLink";
 import { confirmImageUpload } from "@/lib/media/actions/confirmImageUpload";
 import type { ResizedVariant } from "@/lib/content/image-resize";
-import type { AllowedImageMime, GetImageUploadLinkInput } from "@/types/media";
+import type { GetImageUploadLinkInput } from "@/types/media";
 
 export type UploadStatus = "idle" | "uploading" | "pending" | "ready" | "error" | "upload_failed";
 export type UploadErrorCode = "rate_limited" | "not_allowed" | "validation_failed" | "network" | "server_error" | "location_data_found" | null;
@@ -18,7 +18,7 @@ interface UseMediaUploadOptions {
 interface UseMediaUploadReturn {
   status: UploadStatus;
   errorCode: UploadErrorCode;
-  upload: (variants: ResizedVariant[], originalMime: AllowedImageMime) => Promise<void>;
+  upload: (variants: ResizedVariant[]) => Promise<void>;
   retry: () => Promise<void>;
 }
 
@@ -34,28 +34,42 @@ export function useMediaUpload(options: UseMediaUploadOptions): UseMediaUploadRe
 
   // Keep last upload args for retry
   const lastVariantsRef = useRef<ResizedVariant[] | null>(null);
-  const lastMimeRef = useRef<AllowedImageMime | null>(null);
   const pendingMediaIdRef = useRef<string | null>(null);
 
   const runUpload = useCallback(
-    async (variants: ResizedVariant[], originalMime: AllowedImageMime, existingMediaId?: string) => {
+    async (variants: ResizedVariant[], existingMediaId?: string) => {
       uploadIdRef.current += 1;
       const thisUploadId = uploadIdRef.current;
+      // True once a newer upload has started (rapid file re-pick): this run must change nothing.
+      const isStale = () => uploadIdRef.current !== thisUploadId;
+      const failWithNetworkError = () => {
+        setStatus("error");
+        setErrorCode("network");
+        optionsRef.current.onError?.("network");
+      };
 
       setStatus("uploading");
       setErrorCode(null);
 
       const input: GetImageUploadLinkInput = {
-        mimeType: originalMime,
+        // Declare what is actually sent: the encoded blob, not the source file.
+        mimeType: variants[0].mimeType,
         variants: variants.map((v) => ({
           width: v.width,
-          sizeCap: v.width <= 480 ? 120 * 1024 : 400 * 1024,
+          sizeCap: v.blob.size,
           mimeType: v.mimeType,
         })) as GetImageUploadLinkInput["variants"],
         ...(existingMediaId ? { mediaId: existingMediaId } : {}),
       };
 
-      const linkResult = await getImageUploadLink(input);
+      let linkResult: Awaited<ReturnType<typeof getImageUploadLink>>;
+      try {
+        linkResult = await getImageUploadLink(input);
+      } catch {
+        if (!isStale()) failWithNetworkError();
+        return;
+      }
+      if (isStale()) return;
 
       if (!linkResult.ok) {
         const code = linkResult.code as UploadErrorCode;
@@ -84,18 +98,21 @@ export function useMediaUpload(options: UseMediaUploadOptions): UseMediaUploadRe
           })
         );
       } catch {
-        setStatus("error");
-        setErrorCode("network");
-        optionsRef.current.onError?.("network");
+        if (!isStale()) failWithNetworkError();
         return;
       }
 
+      if (isStale()) return;
       setStatus("pending");
 
-      const confirmResult = await confirmImageUpload(mediaId);
-
-      // Discard result if a newer upload has started (rapid file re-pick)
-      if (uploadIdRef.current !== thisUploadId) return;
+      let confirmResult: Awaited<ReturnType<typeof confirmImageUpload>>;
+      try {
+        confirmResult = await confirmImageUpload(mediaId);
+      } catch {
+        if (!isStale()) failWithNetworkError();
+        return;
+      }
+      if (isStale()) return;
 
       if (!confirmResult.ok) {
         setStatus("upload_failed");
@@ -111,22 +128,17 @@ export function useMediaUpload(options: UseMediaUploadOptions): UseMediaUploadRe
   );
 
   const upload = useCallback(
-    async (variants: ResizedVariant[], originalMime: AllowedImageMime) => {
+    async (variants: ResizedVariant[]) => {
       lastVariantsRef.current = variants;
-      lastMimeRef.current = originalMime;
       pendingMediaIdRef.current = null;
-      await runUpload(variants, originalMime);
+      await runUpload(variants);
     },
     [runUpload]
   );
 
   const retry = useCallback(async () => {
-    if (!lastVariantsRef.current || !lastMimeRef.current) return;
-    await runUpload(
-      lastVariantsRef.current,
-      lastMimeRef.current,
-      pendingMediaIdRef.current ?? undefined
-    );
+    if (!lastVariantsRef.current) return;
+    await runUpload(lastVariantsRef.current, pendingMediaIdRef.current ?? undefined);
   }, [runUpload]);
 
   return { status, errorCode, upload, retry };

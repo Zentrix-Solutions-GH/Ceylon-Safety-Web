@@ -106,3 +106,17 @@ describe("listAuthors — AC1", () => {
     });
   });
 });
+
+describe("listAuthors — audit of refusals", () => {
+  it.each([
+    ["not_allowed", 1],
+    ["account_suspended", 1],
+    ["reauth_required", 0],
+    ["mfa_required", 0],
+    ["unknown", 0],
+  ])("%s writes %i permission.denied rows", async (code, rows) => {
+    (requireStaff as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code });
+    await listAuthors({});
+    expect(writeAuditRow).toHaveBeenCalledTimes(rows);
+  });
+});

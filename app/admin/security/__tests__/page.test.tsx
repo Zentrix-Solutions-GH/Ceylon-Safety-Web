@@ -63,7 +63,7 @@ describe("SecurityPageClient — AC1: renders QR and secret", () => {
     });
   });
 
-  it("AC1: falls back to /admin/dashboard when next is /", async () => {
+  it("AC1: falls back to /admin when next is /", async () => {
     mockConfirmMFAEnrolment.mockResolvedValue({ ok: true });
     const hrefSetter = vi.fn();
     const loc = { href: "/admin/security" };
@@ -76,7 +76,7 @@ describe("SecurityPageClient — AC1: renders QR and secret", () => {
     await user.click(screen.getByRole("button", { name: /confirm/i }));
 
     await waitFor(() => {
-      expect(hrefSetter).toHaveBeenCalledWith("/admin/dashboard");
+      expect(hrefSetter).toHaveBeenCalledWith("/admin");
     });
   });
 

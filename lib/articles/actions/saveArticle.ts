@@ -14,14 +14,14 @@ import type { AuditEventName } from "@/types/audit";
 import type { Json } from "@/types/database";
 
 const InputSchema = z.object({
-  articleId: z.string().uuid().optional(),
+  articleId: z.guid().optional(),
   title: z.string().min(1, "title is required").max(150, "title must be at most 150 characters"),
   excerpt: z.string().max(300).optional(),
   slug: z.string().max(80).optional(),
   coverImageKey: z.string().optional(),
   coverImageAlt: z.string().max(200).optional(),
-  authorId: z.string().uuid(),
-  categoryId: z.string().uuid(),
+  authorId: z.guid(),
+  categoryId: z.guid(),
   publishedAt: z.string().optional(),
   body: z.record(z.string(), z.unknown()),
   bodyVersion: z.number().int().min(0),

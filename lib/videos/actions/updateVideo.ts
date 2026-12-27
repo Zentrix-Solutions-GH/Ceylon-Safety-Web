@@ -4,24 +4,13 @@ import { requireStaff } from "@/lib/auth/server";
 import { writeAuditRow } from "@/lib/audit/index";
 import { updateVideoSchema } from "@/lib/validation/video";
 import { validateMediaAsset } from "@/lib/media/validateMediaAsset";
+import { denyVideoWrite } from "@/lib/videos/denyVideoWrite";
 import { mapRow, type VideoRow } from "@/lib/videos/mapRow";
-import { ANON_ACTOR } from "@/lib/engagement/actions/constants";
 import type { UpdateVideoInput, UpdateVideoResult } from "@/types/video";
 
 export async function updateVideo(input: UpdateVideoInput): Promise<UpdateVideoResult> {
   const auth = await requireStaff("videos.*");
-  if (!auth.ok) {
-    try {
-      await writeAuditRow({
-        action: "permission.denied",
-        actorId: ANON_ACTOR,
-        entityType: "video",
-        entityId: input.id ?? "",
-        after: { permission: "videos.*" },
-      });
-    } catch {}
-    return { ok: false, code: "not_allowed" };
-  }
+  if (!auth.ok) return { ok: false, code: await denyVideoWrite(auth.code, input?.id) };
 
   const actorId = auth.user.id;
 
@@ -60,12 +49,18 @@ export async function updateVideo(input: UpdateVideoInput): Promise<UpdateVideoR
     }
   }
 
+  // Nothing to change: PostgREST would match no row and report a false conflict.
+  if (Object.keys(updates).length === 0) {
+    return { ok: false, code: "validation_failed", field: "id" };
+  }
+
   const { data, error } = await supabase
     .from("videos")
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .update(updates as any)
     .eq("id", id)
     .eq("updated_at", updatedAt)
+    .is("deleted_at", null)
     .select("id, youtube_id, title, description, category_id, thumbnail_key, thumbnail_source, locale, status, published_at, updated_at, created_at")
     .single();
 
@@ -73,11 +68,14 @@ export async function updateVideo(input: UpdateVideoInput): Promise<UpdateVideoR
     if ((error as { code?: string }).code === "PGRST116") {
       const { data: exists } = await supabase
         .from("videos")
-        .select("id")
+        .select("id, deleted_at")
         .eq("id", id)
         .maybeSingle();
-      if (!exists) return { ok: false, code: "not_found" };
+      if (!exists || exists.deleted_at) return { ok: false, code: "not_found" };
       return { ok: false, code: "version_conflict" };
+    }
+    if ((error as { code?: string }).code === "23503") {
+      return { ok: false, code: "validation_failed", field: "categoryId" };
     }
     return { ok: false, code: "unknown" };
   }
@@ -92,7 +90,9 @@ export async function updateVideo(input: UpdateVideoInput): Promise<UpdateVideoR
       entityId: video.id,
       after: updates,
     });
-  } catch {}
+  } catch {
+    console.error(`[video] audit write failed: video.update ${video.id}`);
+  }
 
   return { ok: true, video };
 }

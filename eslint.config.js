@@ -21,6 +21,16 @@ const config = [
     plugins: { local: { rules: { "no-raw-colors": noRawColorsRule } } },
     rules: { "local/no-raw-colors": "error" },
   },
+  // zod's uuid(), uuidv4() and the like refuse ids Postgres accepts (no RFC version digits), such as the seeded ones
+  {
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "CallExpression[callee.property.name=/^uuid/]", message: "Use z.guid() for ids." },
+      ],
+    },
+  },
 ];
 
 export default config;

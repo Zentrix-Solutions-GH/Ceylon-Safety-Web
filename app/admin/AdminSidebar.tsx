@@ -206,6 +206,9 @@ export default function AdminSidebar({ role, badgeCounts, ordersNeedingReview = 
                       <li key={item.href} className="group/nav-item">
                         <Link
                           href={item.href}
+                          // Middleware saves the page it redirects from; a prefetch
+                          // would replace the page the person asked for.
+                          prefetch={false}
                           aria-current={isActive ? "page" : undefined}
                           className={[
                             "flex items-center justify-between px-4 py-1.5 text-sm rounded-sm mx-2",

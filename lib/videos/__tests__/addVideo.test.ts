@@ -119,10 +119,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLxxx", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) {
-      expect(insertCall.youtube_id).toBe("dQw4w9WgXcQ");
-      expect(insertCall.youtube_id).not.toContain("http");
-    }
+    expect(insertCall.youtube_id).toBe("dQw4w9WgXcQ");
   });
 
   it("always creates row as draft", async () => {
@@ -130,7 +127,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://youtu.be/dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) expect(insertCall.status).toBe("draft");
+    expect(insertCall.status).toBe("draft");
   });
 
   it("writes locale = 'en'", async () => {
@@ -138,7 +135,7 @@ describe("addVideo — AC2: validation", () => {
     await addVideo({ youtubeLink: "https://youtu.be/dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results[0].value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
-    if (insertCall) expect(insertCall.locale).toBe("en");
+    expect(insertCall.locale).toBe("en");
   });
 });
 
@@ -266,5 +263,71 @@ describe("addVideo — EC7: markup in title/description stored as plain text", (
     const supabase = vi.mocked(createSupabaseServiceRoleClient).mock.results.at(-1)!.value;
     const insertCall = vi.mocked(supabase.from).mock.results[0]?.value?.insert?.mock?.calls?.[0]?.[0];
     expect(insertCall?.description).toBe(xssDesc);
+  });
+});
+
+describe("addVideo — L-011 B7: bare video id", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(requireStaff).mockResolvedValue(STAFF as never);
+    vi.mocked(writeAuditRow).mockResolvedValue(undefined);
+    vi.mocked(copyYouTubeThumbnail).mockResolvedValue({
+      ok: true,
+      thumbnailKey: "thumbnails/dQw4w9WgXcQ.jpg",
+      thumbnailSource: "youtube_copy",
+    });
+  });
+
+  it.each(["dQw4w9WgXcQ", "  dQw4w9WgXcQ  "])("accepts %j", async (youtubeLink) => {
+    const supabase = makeSupabase();
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(supabase);
+    const result = await addVideo({ youtubeLink, title: "T", categoryId: CAT_ID });
+    expect(result.ok).toBe(true);
+    const insert = vi.mocked(supabase.from).mock.results[0]!.value.insert;
+    expect(insert.mock.calls[0][0].youtube_id).toBe("dQw4w9WgXcQ");
+  });
+});
+
+describe("addVideo — L-011: unknown category", () => {
+  it("maps a foreign key error to the categoryId field", async () => {
+    vi.mocked(requireStaff).mockResolvedValue(STAFF as never);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(
+      makeSupabase({ insertData: null, insertError: { code: "23503" } })
+    );
+    const result = await addVideo({ youtubeLink: "dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
+    expect(result).toEqual({ ok: false, code: "validation_failed", field: "categoryId" });
+  });
+});
+
+describe("addVideo — L-011: audit write failure", () => {
+  it("keeps the change and logs the action and id only", async () => {
+    vi.mocked(requireStaff).mockResolvedValue(STAFF as never);
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(makeSupabase());
+    vi.mocked(writeAuditRow).mockRejectedValue(new Error("db down"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await addVideo({ youtubeLink: "dQw4w9WgXcQ", title: "T", categoryId: CAT_ID });
+    expect(result.ok).toBe(true);
+    expect(log).toHaveBeenCalledWith(`[video] audit write failed: video.add ${SAVED_ROW.id}`);
+    log.mockRestore();
+  });
+});
+
+describe("addVideo — L-011: server trims title and description", () => {
+  beforeEach(() => {
+    vi.mocked(requireStaff).mockResolvedValue(STAFF as never);
+    vi.mocked(writeAuditRow).mockResolvedValue(undefined);
+  });
+
+  it("refuses a title of only spaces", async () => {
+    const result = await addVideo({ youtubeLink: "dQw4w9WgXcQ", title: "   ", categoryId: CAT_ID });
+    expect(result).toEqual({ ok: false, code: "validation_failed", field: "title" });
+  });
+
+  it("stores trimmed values", async () => {
+    const supabase = makeSupabase();
+    vi.mocked(createSupabaseServiceRoleClient).mockReturnValue(supabase);
+    await addVideo({ youtubeLink: "dQw4w9WgXcQ", title: "  T  ", description: "  D  ", categoryId: CAT_ID });
+    const insert = vi.mocked(supabase.from).mock.results[0]!.value.insert;
+    expect(insert.mock.calls.at(-1)[0]).toMatchObject({ title: "T", description: "D" });
   });
 });

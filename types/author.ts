@@ -46,4 +46,4 @@ export type ListAuthorsInput = {
 
 export type ListAuthorsResult =
   | { ok: true; authors: Author[] }
-  | { ok: false; code: "not_allowed" | "unknown" };
+  | { ok: false; code: "not_allowed" | "mfa_required" | "reauth_required" | "unknown" };

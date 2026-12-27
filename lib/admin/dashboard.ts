@@ -4,7 +4,7 @@ import { unstable_noStore as noStore } from "next/cache";
 
 import { requireStaff } from "@/lib/auth/server";
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
-import { countComments, getSuperAdminIds } from "@/lib/admin/today";
+import { countComments, getSuperAdminIdsStrict } from "@/lib/admin/today";
 import { excludeSuperAdmins } from "@/lib/admin/super-admin-filter";
 import type { ActionResult } from "@/types/auth";
 import type {
@@ -81,7 +81,13 @@ export async function getAdminDashboard(): Promise<ActionResult<AdminDashboardRe
   const sr = createSupabaseServiceRoleClient();
 
   // Same exclusion list as the Today list and the sidebar badge (§6).
-  const saIds = await getSuperAdminIds();
+  // The preview shows comment text, so without the list the page fails.
+  let saIds: string[];
+  try {
+    saIds = await getSuperAdminIdsStrict();
+  } catch {
+    return { ok: false, code: "unknown" };
+  }
   const publishedBy = new Date().toISOString();
 
   function pendingComments(table: "article_comments" | "video_comments") {

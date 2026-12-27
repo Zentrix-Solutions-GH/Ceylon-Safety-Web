@@ -1,5 +1,9 @@
 # CeylonSafety - Decisions, Whole-Project Schedule and Remaining Fixes
 
+> **Superseded, 2026-11-03 (Q62 and Q63 CONFIRMED).** The Maintainer role is now **Editor**: it has seeded
+> permissions and reaches the admin panel. Ignore any statement below that it has no rows, no access, or
+> gets "not found". See REQ-130e, REQ-130f and `lib/auth/permissions.ts`.
+
 Status: DRAFT v1 - documentation only (no code). A summary; it does not replace any design document.
 Date: 2026-10-17
 

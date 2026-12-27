@@ -121,6 +121,7 @@ describe("verifyEmail — AC4: happy path", () => {
   it("clears pending cookie on success", async () => {
     await verifyEmail(VALID_INPUT);
     expect(mockCookiesDelete).toHaveBeenCalledWith("pending_signup");
+    expect(mockCookiesDelete).toHaveBeenCalledWith("next");
   });
 });
 

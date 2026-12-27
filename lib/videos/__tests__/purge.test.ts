@@ -57,6 +57,11 @@ describe("purgeVideo — AC8", () => {
     expect(revalidateTag).toHaveBeenCalledWith(`article:${ARTICLE_ID}`);
   });
 
+  it("clears the popup cache tag video:{id} — L-011 B8", async () => {
+    await purgeVideo(VIDEO_ID);
+    expect(revalidateTag).toHaveBeenCalledWith(`video:${VIDEO_ID}`);
+  });
+
   it("returns ok:true when all tags succeed", async () => {
     const result = await purgeVideo(VIDEO_ID);
     expect(result.ok).toBe(true);

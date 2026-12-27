@@ -40,7 +40,7 @@ function colomboMidnightUtc(daysAgo: number): string {
 
 const CursorSchema = z.object({
   publishedAt: z.string().datetime(),
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 export async function listArticles(input: ArticleListInput): Promise<ArticleListResponse> {

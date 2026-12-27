@@ -291,8 +291,8 @@ SELECT throws_ok(
 
 SELECT has_index('public', 'article_comments', 'idx_article_comments_article_status_date',
   'AC4: article_comments index on (article_id, status, created_at)');
-SELECT has_index('public', 'article_comments', 'idx_article_comments_pending',
-  'AC4: article_comments partial index WHERE status=pending');
+SELECT hasnt_index('public', 'article_comments', 'idx_article_comments_pending',
+  'L-010: the pending-only index is replaced by (status, created_at, id)');
 SELECT has_index('public', 'article_comments', 'idx_article_comments_user_pending',
   'AC4: article_comments partial index on (user_id) WHERE status=pending');
 

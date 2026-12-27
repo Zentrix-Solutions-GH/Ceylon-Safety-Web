@@ -1,5 +1,6 @@
 import "server-only";
 
-// Sentinel UUID written to audit rows when no authenticated actor is available
-// (e.g. a permission.denied row recorded before auth succeeds).
-export const ANON_ACTOR = "00000000-0000-0000-0000-000000000000";
+// Actor for audit rows written when nobody is known to be signed in (a refused
+// requireStaff does not say who it refused). It stays empty: actor_id references
+// profiles, so a made-up id fails the foreign key and the row is lost.
+export const ANON_ACTOR = undefined;

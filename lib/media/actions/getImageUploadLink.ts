@@ -6,6 +6,7 @@ import { checkRateLimit } from "@/lib/ratelimit/index";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { presignedPut } from "@/lib/r2/storage";
 import { variantKey } from "@/lib/media/variantKey";
+import { maxBytesForWidth } from "@/lib/media/variantCaps";
 import { r2Config } from "@/lib/config";
 import type {
   GetImageUploadLinkInput,
@@ -22,7 +23,8 @@ const VariantSchema = z.object({
   width: z.number().int().min(1).max(1200),
   sizeCap: z.number().int().min(1),
   mimeType: ALLOWED_MIME_SCHEMA,
-});
+// The size is signed into the URL, so R2 accepts exactly the bytes approved here.
+}).refine((v) => v.sizeCap <= maxBytesForWidth(v.width), { message: "Variant is too large" });
 
 const GetImageUploadLinkSchema = z.object({
   mimeType: ALLOWED_MIME_SCHEMA,
@@ -34,7 +36,7 @@ const GetImageUploadLinkSchema = z.object({
       (vs) => new Set(vs.map((v) => v.width)).size === vs.length,
       { message: "Variant widths must be unique" }
     ),
-  mediaId: z.string().uuid().optional(),
+  mediaId: z.guid().optional(),
 });
 
 export async function getImageUploadLink(
@@ -92,7 +94,8 @@ export async function getImageUploadLink(
           variantKey(existing.file_key as string, v.width),
           v.mimeType,
           PRESIGN_TTL,
-          v.sizeCap
+          v.sizeCap,
+          { signContentType: true }
         ),
       }))
     );
@@ -133,7 +136,8 @@ export async function getImageUploadLink(
         variantKey(fileKey, v.width),
         v.mimeType,
         PRESIGN_TTL,
-        v.sizeCap
+        v.sizeCap,
+        { signContentType: true }
       ),
     }))
   );
